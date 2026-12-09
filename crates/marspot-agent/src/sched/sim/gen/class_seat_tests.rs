@@ -1,7 +1,9 @@
 //! The generator keeps a pane's recorded class with its other-model use,
-//! keeps the seats of panes open at a trace's end taken, and with its
-//! births holds no more panes open than the trace did.
+//! keeps an unknown class unknown, keeps the seats of panes open at a
+//! trace's end taken, and with its births holds no more panes open than
+//! the trace did.
 
+use super::fit::Usage;
 use super::line::{Out, records};
 use super::*;
 use crate::sched::sim::world::world;
@@ -95,4 +97,29 @@ fn sim_seats_and_births_hold_no_more_panes_open_than_the_record() {
         let open = mean_open(&made, MON + WEEK, MON + 6 * WEEK);
         assert!(open <= 1.25 * record && open >= 0.75 * record, "seed {seed}: {open:.2} panes open against the record's {record:.2}");
     }
+}
+
+#[test]
+fn sim_a_group_that_named_no_class_and_used_nothing_has_an_unknown_fable_share() {
+    let mut l: Vec<(i64, String)> = Vec::new();
+    for k in 0..2 {
+        let base = |at: i64, kind: &str| Out::new(at, kind).kv("agent", "alpha").kv("sid", 100 + k);
+        l.push(base(MON, "pane").kv("acct", "P1").kv("proj", "proj-00").done());
+        let mut t = MON + 240;
+        while t + 60 < MON + 72 * H {
+            l.push(base(t, "turn").kv("state", "busy").done());
+            l.push(base(t + 60, "turn").kv("state", "rest").done());
+            l.push(base(t, "use").kv("class", "other").kv("pts", 0.0).done());
+            t += 300;
+        }
+    }
+    marspot_sort::by_key(&mut l, |x| x.0);
+    let text: String = l.into_iter().map(|x| x.1).collect();
+    let fit = fit(&text).unwrap();
+    let Usage::Points { fable_panes, .. } = &fit.groups[0].usage else { panic!("the panes have points") };
+    assert_eq!(*fable_panes, None, "no pane's class is known");
+    let made: String = generate(&fit, world("base").unwrap(), 3, 1).into_iter().map(|l| l.1).collect();
+    let recs = records(&made);
+    let born: Vec<_> = recs.iter().filter(|r| r.kind == "pane" && r.get("end").is_none()).collect();
+    assert!(!born.is_empty() && born.iter().all(|r| r.get("class").is_none()), "a generated pane names no class");
 }
