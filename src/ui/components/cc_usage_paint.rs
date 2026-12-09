@@ -51,14 +51,10 @@ fn paint_bar(p: &mut ViewPainter, rect: Rect, util: Option<f32>) {
     }
 }
 
-/// Width of the mark that stands for a window of unknown length: its
-/// reset, with nothing drawn back from it.
-pub(crate) const RESET_MARK_PT: f64 = 2.0;
-
 /// The mark of a window whose length is not known, ending at its reset:
 /// coloured by its reading, the track's colour without one.
 fn paint_reset_mark(p: &mut ViewPainter, rect: Rect, util: Option<f32>) {
-    let w = spec::px(RESET_MARK_PT);
+    let w = spec::px(metric::RESET_MARK_PT);
     let color = util.map_or(palette::track(), |u| palette::severity_color(util_severity(u)));
     fill(p, Rect { x: rect.x + rect.w - w, w, ..rect }, color);
 }
