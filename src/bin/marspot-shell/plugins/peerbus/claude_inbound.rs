@@ -60,7 +60,7 @@ pub(super) fn reconcile_file(path: &Path) -> Option<String> {
     let mut read = match std::fs::read_to_string(path) {
         Ok(text) => Some(text),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(_) => return None,
+        Err(e) => return Some(format!("could not be read, {KEY} left out: {e}")),
     };
     // claude code writes the same file; what it wrote meanwhile is
     // merged with again rather than replaced
@@ -72,7 +72,7 @@ pub(super) fn reconcile_file(path: &Path) -> Option<String> {
         match crate::plugins::claudecode::replace_unless_changed(path, read.as_deref(), &new_text) {
             Ok(Replaced::Done) => return Some(format!("{KEY} set to accept")),
             Ok(Replaced::Changed(now)) => read = now,
-            Err(e) => return Some(e.to_string()),
+            Err(e) => return Some(format!("could not be written, {KEY} left out: {e}")),
         }
     }
     Some(format!("changed by another writer on each of {ATTEMPTS} tries; {KEY} left out until the next pass"))
@@ -181,6 +181,21 @@ mod tests {
         assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
         let v = json::parse(&std::fs::read_to_string(&link).unwrap()).unwrap();
         assert_eq!((v.str_at("model"), v.str_at(KEY)), (Some("opus"), Some("accept")));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// The note is logged with the file's path in front of it.
+    #[test]
+    fn a_file_that_cannot_be_written_says_why() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = dir();
+        let f = d.join("settings.json");
+        std::fs::write(&f, "{}\n").unwrap();
+        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o500)).unwrap();
+        let note = reconcile_file(&f);
+        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(note.as_deref().is_some_and(|n| n.starts_with("could not be written, crossSessionInbound left out: ") && n.contains("ermission denied")), "{note:?}");
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "{}\n");
         std::fs::remove_dir_all(&d).unwrap();
     }
 
