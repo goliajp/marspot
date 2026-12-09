@@ -546,7 +546,7 @@ mod tests {
             label: "fable".to_string(),
             util: Some(1.0),
             reset_unix: None,
-            span_secs: 0,
+            span_secs: None,
             reset_hm: reset_hm.to_string(),
         }
     }

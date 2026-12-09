@@ -101,8 +101,10 @@ fn no_balance_a_balance_of_nothing_and_paying_switched_off_stay_apart() {
 
 #[test]
 fn the_spark_windows_are_its_own_and_a_passed_renewal_reads_as_nothing_used() {
-    let five = CcWindow { label: "5h".into(), util: Some(0.4), reset: Some(NOW - 1), span_secs: 18_000 };
-    let spark = CcWindow { label: "spark".into(), util: None, reset: None, span_secs: 604_800 };
-    assert_eq!(window(&five, FEED_AT, NOW), Window { span: Span::FiveHour, scope: Scope::Model("spark".into()), used: Some(0.0), renews_at: None, observed_at: FEED_AT, inside: None });
-    assert_eq!(window(&spark, FEED_AT, NOW), Window { span: Span::Week, scope: Scope::Model("spark".into()), used: None, renews_at: None, observed_at: FEED_AT, inside: None });
+    let five = CcWindow { label: "5h".into(), util: Some(0.4), reset: Some(NOW - 1), span_secs: Some(18_000) };
+    let spark = CcWindow { label: "spark".into(), util: None, reset: None, span_secs: Some(604_800) };
+    assert_eq!(window(&five, FEED_AT, NOW), Some(Window { span: Span::FiveHour, scope: Scope::Model("spark".into()), used: Some(0.0), renews_at: None, observed_at: FEED_AT, inside: None }));
+    assert_eq!(window(&spark, FEED_AT, NOW), Some(Window { span: Span::Week, scope: Scope::Model("spark".into()), used: None, renews_at: None, observed_at: FEED_AT, inside: None }));
+    // a window of unknown length is not counted as one of a guessed length
+    assert_eq!(window(&CcWindow { span_secs: None, ..spark }, FEED_AT, NOW), None);
 }

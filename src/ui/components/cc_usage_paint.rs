@@ -51,6 +51,18 @@ fn paint_bar(p: &mut ViewPainter, rect: Rect, util: Option<f32>) {
     }
 }
 
+/// Width of the mark that stands for a window of unknown length: its
+/// reset, with nothing drawn back from it.
+pub(crate) const RESET_MARK_PT: f64 = 2.0;
+
+/// The mark of a window whose length is not known, ending at its reset:
+/// coloured by its reading, the track's colour without one.
+fn paint_reset_mark(p: &mut ViewPainter, rect: Rect, util: Option<f32>) {
+    let w = spec::px(RESET_MARK_PT);
+    let color = util.map_or(palette::track(), |u| palette::severity_color(util_severity(u)));
+    fill(p, Rect { x: rect.x + rect.w - w, w, ..rect }, color);
+}
+
 /// Which part of the timeline a node of the panel's tree stands for.
 /// Each is shown whole or not at all as the content scrolls, so a row
 /// half out of view is left out rather than drawn across the frame.
@@ -73,7 +85,7 @@ pub(crate) fn plot_span(cc: &CcUsageRender) -> (f64, f64) {
         .accounts
         .iter()
         .flat_map(|a| a.windows.iter())
-        .filter_map(|w| w.reset_unix.map(|r| (r - w.span_secs, r)));
+        .filter_map(|w| w.reset_unix.map(|r| (w.span_secs.map_or(r, |s| r - s), r)));
     let (t0, t1) = timeline_range(cc.clock.now_unix, extents);
     cc.clock.snap_to_days(t0, t1)
 }
@@ -123,13 +135,20 @@ pub(crate) fn paint_timeline_part(
                 // No reset means no extent: the card still names the
                 // window, but there is nothing here to draw it against.
                 let Some(reset) = w.reset_unix else { continue };
-                let (start, end) = ((reset - w.span_secs) as f64, reset as f64);
+                // A window of unknown length has no start: drawing it a
+                // week (or any guessed length) long would state one, so
+                // only its reset is marked.
+                let end = reset as f64;
+                let start = w.span_secs.map_or(end, |s| (reset - s) as f64);
                 // The track is the window's whole extent; the colour
                 // covers the used part of it.  Whole or not at all, as
                 // a card's bars are.
                 let bar = t.bar(row, idx, a.windows.len(), cell.h, frac(start), frac(end));
                 if view.holds(bar.y_top, bar.h) {
-                    paint_bar(p, bar, w.util);
+                    match w.span_secs {
+                        Some(_) => paint_bar(p, bar, w.util),
+                        None => paint_reset_mark(p, bar, w.util),
+                    }
                 }
                 scratch.clear();
                 w.write_tag(scratch);

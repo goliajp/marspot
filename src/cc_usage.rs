@@ -141,24 +141,6 @@ pub fn parse(body: &str) -> Option<CcUsage> {
     Some(CcUsage { generated_at, accounts })
 }
 
-/// The `model_limits` array of one account object, if it has one.
-fn model_limits(obj: &str) -> Vec<CcModelLimit> {
-    let Some(arr) = top_level_value(obj, "model_limits") else {
-        return Vec::new();
-    };
-    objects_in_array(arr)
-        .into_iter()
-        .map(|m| CcModelLimit {
-            label: str_field(m, "label").unwrap_or_default(),
-            util: num_field(m, "utilization"),
-            // `"reset": null` is not a time; a model nobody has touched
-            // has no window to reset.  `num_field` fails on `null`,
-            // which is the answer.
-            reset: num_field(m, "reset").map(|t| t as i64),
-        })
-        .collect()
-}
-
 /// Every `{...}` directly inside the array `s` starts with, with
 /// nesting respected.
 ///
@@ -491,9 +473,9 @@ mod tests {
         // Each window keeps its OWN reset and its own length — the 5h
         // row is not the weekly's bar drawn short.
         assert_eq!(a.windows[0].reset, Some(1788813201));
-        assert_eq!(a.windows[0].span_secs, 300 * 60);
+        assert_eq!(a.windows[0].span_secs, Some(300 * 60));
         assert_eq!(a.windows[1].reset, Some(1789219014));
-        assert_eq!(a.windows[1].span_secs, WEEK_SECS);
+        assert_eq!(a.windows[1].span_secs, Some(WEEK_SECS));
         assert_eq!(a.windows[2].reset, Some(1789219017), "the account's own weekly");
     }
 
@@ -544,9 +526,9 @@ mod tests {
         let u = parse(NESTED_FEED).expect("the claude fixture parses");
         let w = u.accounts[1].windows();
         assert_eq!(w[0].label, "5h");
-        assert_eq!(w[0].span_secs, 5 * 3_600);
+        assert_eq!(w[0].span_secs, Some(5 * 3_600));
         assert_eq!(w[1].label, "7d");
-        assert_eq!(w[1].span_secs, WEEK_SECS);
+        assert_eq!(w[1].span_secs, Some(WEEK_SECS));
         assert!(w.len() > 2, "the model caps follow the account's own");
         assert_eq!(w[2].label, w[2].label.to_lowercase(), "panel labels are lower case");
     }

@@ -1,5 +1,6 @@
 //! A Codex feed row reduced to the windows the panel draws.
 
+use super::account::window_secs;
 use super::{num_field, objects_in_array, str_field, top_level_value, CcWindow, WEEK_SECS};
 
 /// A bucket's model codename, without the window span.
@@ -30,29 +31,26 @@ pub(super) fn codex_windows(obj: &str) -> Vec<CcWindow> {
         name: String,
         util: Option<f64>,
         reset: Option<i64>,
-        span: i64,
+        span: Option<i64>,
     }
     let buckets: Vec<Bucket> = match top_level_value(obj, "model_limits") {
         None => Vec::new(),
         Some(arr) => objects_in_array(arr)
             .into_iter()
-            .map(|m| {
-                let minutes = num_field(m, "window_minutes").unwrap_or(0.0) as i64;
-                Bucket {
-                    name: codex_model_name(&str_field(m, "label").unwrap_or_default()),
-                    util: num_field(m, "utilization"),
-                    reset: num_field(m, "reset").map(|t| t as i64),
-                    span: minutes * 60,
-                }
+            .map(|m| Bucket {
+                name: codex_model_name(&str_field(m, "label").unwrap_or_default()),
+                util: num_field(m, "utilization"),
+                reset: num_field(m, "reset").map(|t| t as i64),
+                span: window_secs(m),
             })
             .collect(),
     };
-    let is_sub_day = |b: &&Bucket| b.span > 0 && b.span <= 86_400;
+    let is_sub_day = |b: &&Bucket| b.span.is_some_and(|s| s <= 86_400);
     let row = |label: &str, b: &Bucket| CcWindow {
         label: label.to_string(),
         util: b.util,
         reset: b.reset,
-        span_secs: if b.span > 0 { b.span } else { WEEK_SECS },
+        span_secs: b.span,
     };
     let weekly_named = |n: &str| buckets.iter().find(|b| !is_sub_day(b) && b.name == n);
 
@@ -69,7 +67,7 @@ pub(super) fn codex_windows(obj: &str) -> Vec<CcWindow> {
         label: "astra".into(),
         util: num_field(obj, "utilization_7d"),
         reset: num_field(obj, "reset_7d").map(|t| t as i64),
-        span_secs: WEEK_SECS,
+        span_secs: Some(WEEK_SECS),
     });
     if let Some(b) = weekly_named("reserve") {
         out.push(row("reserve", b));

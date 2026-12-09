@@ -44,7 +44,7 @@ pub(super) fn measured(result: &mut ScanResult, rising: &[(&str, f64)]) {
             .filter_map(|a| {
                 let (_, speed) = rising.iter().find(|(m, _)| *m == a.email)?;
                 let u = a.util_7d? - speed * k as f64 / 12.0;
-                let fable = vec![CcModelLimit { label: "Fable".into(), util: Some(0.1), reset: a.reset_7d }];
+                let fable = vec![CcModelLimit { label: "Fable".into(), util: Some(0.1), reset: a.reset_7d, span_secs: Some(604_800) }];
                 Some(CcAccount { util_7d: Some(u), collected_at: at, model_limits: fable, ..a.clone() })
             })
             .collect();

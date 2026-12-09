@@ -32,7 +32,7 @@ fn five_rising(result: &mut ScanResult, mail: &str, per_hour: f64) {
             .iter()
             .filter(|a| a.email == mail)
             .map(|a| {
-                let fable = vec![CcModelLimit { label: "Fable".into(), util: Some(0.1), reset: a.reset_7d }];
+                let fable = vec![CcModelLimit { label: "Fable".into(), util: Some(0.1), reset: a.reset_7d, span_secs: Some(604_800) }];
                 CcAccount { util_5h: a.util_5h.map(|u| u - per_hour * k as f64 / 12.0), util_7d: a.util_7d.map(|u| u - per_hour / 9.0 * k as f64 / 12.0), collected_at: at, model_limits: fable, ..a.clone() }
             })
             .collect();

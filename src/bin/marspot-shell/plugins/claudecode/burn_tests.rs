@@ -14,7 +14,7 @@ fn row(u7: f64, fable: f64, at: i64, reset: i64) -> CcAccount {
         util_7d: Some(u7),
         reset_5h: None,
         reset_7d: Some(reset),
-        model_limits: vec![CcModelLimit { label: "Fable".into(), util: Some(fable), reset: Some(reset) }],
+        model_limits: vec![CcModelLimit { label: "Fable".into(), util: Some(fable), reset: Some(reset), span_secs: Some(604_800) }],
         collected_at: at,
         limits_as_of: None,
         as_of_5h: None,
