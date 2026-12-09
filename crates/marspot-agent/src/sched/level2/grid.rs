@@ -194,8 +194,8 @@ impl Grid {
         self.admits(input, p, j) && lasts_high(input, &self.on, j, Some(p)) >= input.limits.lasts_h
     }
 
-    /// Every filter but how long the target lasts.
-    pub fn admits(&self, input: &Input, p: usize, j: usize) -> bool {
+    /// Every filter but how long the target lasts and the last percent.
+    pub(super) fn admits_read(&self, input: &Input, p: usize, j: usize) -> bool {
         let pane = &input.panes[p];
         let a = &input.accounts[j];
         let q = &a.q;

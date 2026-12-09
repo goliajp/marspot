@@ -202,11 +202,13 @@ impl Sim {
                 t.lapsed += self.r[j].max(0.0);
                 self.j.lapsed_w += self.r[j].max(0.0);
                 self.j.lapsed_v += self.f[j].max(0.0);
+                t.lapsed_window += self.phi(j);
                 self.r[j] = 1.0;
                 self.f[j] = c.input.window_full;
                 self.renewed[j] = true;
             } else if c.grid.renews_f[j] == Some(s) && !self.renewed[j] {
                 self.j.lapsed_v += self.f[j].max(0.0);
+                t.lapsed_window += self.phi(j);
                 self.f[j] = c.input.window_full;
             }
         }
