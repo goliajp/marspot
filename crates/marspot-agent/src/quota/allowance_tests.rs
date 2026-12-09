@@ -111,7 +111,8 @@ fn allowance_held_work_reserves_its_own_length_not_the_window() {
     let ask = Ask { model: None, kappa: 1.0, rate: 0.0067, hours: 0.5, stop_at: None };
     assert!(matches!(judge(&r, &as_pane, &ask, NOW), Err(Out::AtStop { .. })));
     let fit = judge(&r, &held, &ask, NOW).unwrap();
-    assert!(near(fit.spare, (0.95 - 0.91) - 0.0067 * 0.5 - 0.0067 * 0.5), "{fit:?}");
+    // the stop clamped at STOP_MOST leaves the held work room above it: only the ask comes off
+    assert!(near(fit.spare, (0.95 - 0.91) - 0.0067 * 0.5), "{fit:?}");
 }
 
 /// Under a default stop that held work moved without reaching a bound,
@@ -127,4 +128,22 @@ fn allowance_held_work_under_an_unclamped_stop_counts_once() {
     // an asked stop keeps nothing above it: the held work's use comes off the room under it
     let asked = Ask { stop_at: Some(0.9), ..ask };
     assert!(matches!(judge(&room(0.85, None, "allowed", 60), &held, &asked, NOW), Err(Out::Short { .. })));
+}
+
+/// A default stop clamped at STOP_MOST leaves more above it than the held
+/// work needs, so none of it comes off the room under it, and the room
+/// does not jump where the clamp lets go; clamped at STOP_LEAST, only what
+/// does not fit above the stop comes off.
+#[test]
+fn allowance_held_work_under_a_clamped_stop_counts_what_the_stop_leaves_out() {
+    let ask = Ask { model: None, kappa: 1.0, rate: 0.001, hours: 1.0, stop_at: None };
+    let spare = |held: f64, reading: f64| {
+        let around = Around { held: Load { restricted: 0.0, plain: held }, week_h: 39.0, cap_h: 39.0, ..Around::default() };
+        judge(&room(reading, None, "allowed", 60), &around, &ask, NOW).map(|f| f.spare)
+    };
+    // unclamped 0.951 is held at 0.95, which leaves 0.05 above it, more than 0.049
+    assert!(spare(0.049, 0.5).is_ok_and(|s| near(s, 0.45 - 0.001)), "{:?}", spare(0.049, 0.5));
+    assert!(spare(0.05, 0.5).is_ok_and(|s| near(s, 0.45 - 0.001)), "{:?}", spare(0.05, 0.5));
+    // unclamped 0.4 is held at 0.5: 0.5 of the 0.6 held fits above it, 0.1 comes off
+    assert!(spare(0.6, 0.2).is_ok_and(|s| near(s, 0.3 - 0.1 - 0.001)), "{:?}", spare(0.6, 0.2));
 }

@@ -95,7 +95,9 @@ fn runs_an_ended_run_stops_counting() {
     let before = p5(&a, &placed).expect("P5 fits");
     assert!(matches!(pick(&a, &run(7), &mut placed), Pick::Account(_)));
     let during = p5(&a, &placed).expect("P5 fits");
-    assert!(during.spare < before.spare, "{during:?} {before:?}");
+    // P5's stop is clamped at its highest, which leaves the run's held use room above it
+    assert!(during.spare <= before.spare, "{during:?} {before:?}");
+    assert_eq!(placed.runs().len(), 1);
     assert!(!placed.run_done(8), "another run's end clears nothing");
     assert!(placed.run_done(7));
     assert_eq!(p5(&a, &placed), Ok(before));

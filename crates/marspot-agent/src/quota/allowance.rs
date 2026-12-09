@@ -155,8 +155,13 @@ pub fn default_stop(around: &Around, capped: bool, full: f64) -> f64 {
 
 /// [`default_stop`] before it is held between the bounds.
 fn unclamped_stop(around: &Around, capped: bool, full: f64) -> f64 {
-    let reserve = if capped { around.load.restricted * around.cap_h + around.held.restricted } else { around.load.total() * around.week_h + around.held.total() };
-    1.0 - reserve / full
+    1.0 - reserve(around, capped) / full
+}
+
+/// What the panes of `around` use until the binding window renews, and
+/// the work held there.
+fn reserve(around: &Around, capped: bool) -> f64 {
+    if capped { around.load.restricted * around.cap_h + around.held.restricted } else { around.load.total() * around.week_h + around.held.total() }
 }
 
 /// Whether `room`, with `around`, can take `ask` at `now`.
@@ -174,8 +179,8 @@ pub fn judge(room: &Room, around: &Around, ask: &Ask, now: i64) -> Result<Fit, O
     }
     let reading = (1.0 - left / full).clamp(0.0, 1.0);
     let stop_at = ask.stop_at.unwrap_or_else(|| default_stop(around, capped, full)).min(STOP_MOST);
-    // a default stop between the bounds already keeps the held work's use above it
-    let held_above = ask.stop_at.is_none() && (STOP_LEAST..=STOP_MOST).contains(&unclamped_stop(around, capped, full));
+    // a default stop keeps the held work's use above it, all of it unless the stop was clamped at STOP_LEAST
+    let held_uncovered = if ask.stop_at.is_none() { (reserve(around, capped) - full * (1.0 - stop_at)).max(0.0) } else { f64::INFINITY };
     if reading >= stop_at {
         return Err(Out::AtStop { reading, stop_at });
     }
@@ -187,7 +192,7 @@ pub fn judge(room: &Room, around: &Around, ask: &Ask, now: i64) -> Result<Fit, O
     };
     // the work stops at its stop, which the panes and the held work there move it toward too
     let (theirs, held) = if capped { (around.load.restricted, around.held.restricted) } else { (around.load.total(), around.held.total()) };
-    let room_to_stop = full * (stop_at - reading) - theirs * h - if held_above { 0.0 } else { held };
+    let room_to_stop = full * (stop_at - reading) - theirs * h - held.min(held_uncovered);
     let need = ask.rate * h;
     let spare = after.min(room_to_stop) - need;
     if spare < 0.0 {
