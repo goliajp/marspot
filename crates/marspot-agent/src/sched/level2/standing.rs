@@ -245,6 +245,14 @@ impl Standing {
     }
 
     fn adopt(&mut self, plan: &Plan, structure: &[(u64, u8, u8)], digest: u64, now: i64) -> Verdict {
+        // a search after the standing windows stopped holding can find the
+        // standing structure again: new windows, the same plan and id
+        let mut held: Vec<(u64, u8, u8)> = self.switches.iter().map(|s| (s.sid, s.to, s.order)).collect();
+        marspot_sort::all(&mut held);
+        if !held.is_empty() && held == structure {
+            self.retime(plan, now);
+            return Verdict::Adopted { changed: 0 };
+        }
         let changed = structure.len().max(self.switches.len());
         self.id = plan_id(self.id, digest, structure);
         self.retime(plan, now);
@@ -295,5 +303,25 @@ mod tests {
         assert!(pass::retime(&mut untold, &input(&a, &p), at).is_some_and(|r| r.ended.missed == vec![10]));
         let r = pass::retime(&mut st, &input(&a, &p), at).expect("the structure holds");
         assert!(r.ended.missed.is_empty() && r.plan.switches.iter().any(|s| s.sid == 10 && s.to == to), "{:?}", r.ended);
+    }
+
+    /// A search with no standing plan worked out, as after its windows
+    /// stopped holding, that finds the standing structure again changes
+    /// nothing and keeps the id; another structure is a change.
+    #[test]
+    fn sched_level2_the_standing_structure_found_again_is_no_change() {
+        let mut a = [acct(1, 0.4, 0.4, 100.0), acct(2, 0.6, 0.0, 120.0)];
+        a[0].spare = 0.0;
+        let p = [pane(10, 1, false, 0.0, 0.004)];
+        let mut st = Standing::default();
+        let first = pass::full(&mut st, &input(&a, &p), 1, 1000);
+        assert!(matches!(first.verdict, Some(Verdict::Adopted { changed: 1 })), "{:?}", first.verdict);
+        let id = st.id;
+        assert_eq!(st.weigh(&first.plan, None, false, 2, 1002), Verdict::Adopted { changed: 0 });
+        assert_eq!(st.id, id);
+        assert!(st.switches.iter().all(|s| s.open_at >= 1002), "re-timed from the search's windows");
+        st.switches.clear();
+        assert_eq!(st.weigh(&first.plan, None, false, 3, 1004), Verdict::Adopted { changed: 1 });
+        assert_ne!(st.id, id);
     }
 }
