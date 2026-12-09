@@ -1,30 +1,11 @@
-//! Which two panes hold a helper and the session that started it, and
-//! what becomes of that when the parent pane is handed to another agent.
+//! The parent conversation a helper belongs to, and how it follows the
+//! parent pane when that pane is handed to another agent.
 
 use marspot_proc::{ProcId, ProcRow};
 
 use super::table::{Event, Helper, Table};
 use super::{SHARED, Shared};
 use crate::plugins::peerbus::{Conversation, conversation_of};
-
-/// Whether one of two panes is a helper started by the conversation the
-/// other is in now, or by one that was handed over to it.
-pub(in crate::plugins) fn is_pair(a: u64, b: u64, conversation_of: impl Fn(u64) -> Option<Conversation>) -> bool {
-    SHARED.get().is_some_and(|s| pair_in(s, a, b, conversation_of))
-}
-
-/// A pane outlives the conversation in it: another one there did not
-/// start the helper.  The helper's own pane needs no such look, as it is
-/// closed when its agent leaves it.  One waiting for the name of the
-/// conversation its parent was handed to is settled by the worker alone
-/// (`names`), which sees the first one.
-fn pair_in(s: &Shared, a: u64, b: u64, conversation_of: impl Fn(u64) -> Option<Conversation>) -> bool {
-    let Some(h) = s.table().helper_of_pair(a, b).cloned() else { return false };
-    if h.conv.is_none() {
-        return true;
-    }
-    conversation_of(h.started.parent).is_some_and(|c| h.conv == Some(c.id))
-}
 
 /// The helpers waiting for the agent their parent was handed to follow
 /// the conversation `now`, if that agent is in one.

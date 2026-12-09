@@ -64,7 +64,8 @@ fn an_idle_notice_codex_refused_is_handed_over_later() {
     assert!(inputs.iter().any(|t| t.contains("Cross-session idle notice") || t.contains("idle")), "{inputs:?}");
 }
 
-/// A message the Codex session turns away for its class fails in the
+/// A message the Codex session turns away (here: relayed through too
+/// many sessions; a sender of another class is let in) fails in the
 /// record at once, and its sender is told, in its own pane.
 #[test]
 fn a_message_turned_away_fails_and_its_sender_is_told() {
@@ -73,8 +74,10 @@ fn a_message_turned_away_fails_and_its_sender_is_told() {
     let mut w = w0.worker();
     w0.panes(&mut w, &asker);
     let f = format!("uds:{}", asker.socket.display());
-    let h = Header { from: f.clone(), from_name: Some("asker".into()), from_mode: Some(Mode::Prompting) };
-    send(&w0.addr(CODEX), &frame::user_line(&envelope::encode(&h, "do it"), &f, Priority::Next, "q-class"));
+    let chain = ["0123456789abcdef01234567"; 9].join(",");
+    let content = format!("<{} from=\"{f}\" hop-chain=\"{chain}\" from-name=\"asker\" from-mode=\"prompting\">\ndo it\n</{}>", envelope::TAG, envelope::TAG);
+    assert_eq!(envelope::parse(&content).and_then(|e| e.hop_chain).map(|h| h.len()), Some(9));
+    send(&w0.addr(CODEX), &frame::user_line(&content, &f, Priority::Next, "q-class"));
     pump(&mut w, 1);
     assert!(wait(|| events_of("failed").iter().any(|v| v.str_at("id") == Some("q-class")).then_some(())).is_some());
     let mut told = false;

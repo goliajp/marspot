@@ -59,13 +59,6 @@ pub(super) fn answer_pane(f: &UserFrame) -> Option<String> {
     env.from_name.filter(|n| !n.is_empty())
 }
 
-/// marspot's own notice: asks for nothing, so its class is not weighed.
-pub(super) fn is_notice(f: &UserFrame) -> bool {
-    envelope::parse(&f.content).is_some_and(|e| {
-        e.from_name.as_deref() == Some("marspot") && e.from.as_deref().is_some_and(|a| a.ends_with(&format!("/{}", letter::NOTICE_SENDER)))
-    })
-}
-
 impl Worker {
     /// The address of pane `sid`, while the message process serves it.
     pub(super) fn pane_address(&self, sid: u64) -> Option<String> {

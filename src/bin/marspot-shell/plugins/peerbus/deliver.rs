@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use marspot_peer::envelope::{self, Mode};
+use marspot_peer::envelope;
 use marspot_peer::frame::{self, DropReason, Receipt, UserFrame};
 use marspot_term::lx_info;
 
@@ -17,33 +17,28 @@ const MAX_HOPS: usize = 8;
 /// Why a frame was not let in, worded for the sender's model.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Refusal {
+    /// Not wrapped as a message from another session: given to the
+    /// agent bare it would read as its user's own words.
+    NoEnvelope,
     RateLimited,
     TooManyHops,
-    /// The sender did not declare its permission class, or declared a
-    /// different one.  Claude Code holds such a message for its user;
-    /// a Codex session has no way to ask, so it is refused.
-    ClassMismatch { sender: Option<Mode>, ours: Mode },
 }
 
 impl Refusal {
     /// The receipt the sender gets.
     pub fn receipt(&self) -> Receipt {
         match self {
+            Refusal::NoEnvelope => Receipt::Refused,
             Refusal::RateLimited => Receipt::Dropped(DropReason::RateLimited),
             Refusal::TooManyHops => Receipt::Dropped(DropReason::HopRunaway),
-            Refusal::ClassMismatch { .. } => Receipt::Refused,
         }
     }
 
     pub fn reason(&self) -> String {
         match self {
+            Refusal::NoEnvelope => "not a cross-session message".into(),
             Refusal::RateLimited => format!("recipient accepts at most {RATE_PER_MIN} messages a minute"),
             Refusal::TooManyHops => format!("relayed through more than {MAX_HOPS} sessions"),
-            Refusal::ClassMismatch { sender, ours } => format!(
-                "recipient runs in the {} permission class and the message declared {}",
-                ours.as_str(),
-                sender.map_or("none", Mode::as_str)
-            ),
         }
     }
 }
@@ -83,22 +78,15 @@ pub(super) fn reply_address(f: &UserFrame) -> Option<String> {
         .filter(|a| a.starts_with("uds:") && envelope::is_address(a))
 }
 
-/// Whether `f` declares a class other than `ours`.
-pub(super) fn other_class(f: &UserFrame, ours: Mode) -> bool {
-    envelope::parse(&f.content).and_then(|e| e.from_mode).is_some_and(|m| m != ours)
-}
-
-/// `pair`: the sender is this session's helper or the session that
-/// started it, whose declared class may differ.  marspot's own notices
-/// state no class, since marspot is no session, and are let in.
-pub(super) fn admit(f: &UserFrame, ours: Mode, pair: bool, rate: &mut Rate, now: Instant) -> Result<Admitted, Refusal> {
-    let env = envelope::parse(&f.content);
-    let sender = env.as_ref().and_then(|e| e.from_mode);
-    let marspot = sender.is_none() && reply_address(f).is_some_and(|a| marspot_peer::mail::letter::from_marspot(&a));
-    if sender != Some(ours) && !(pair && sender.is_some()) && !marspot {
-        return Err(Refusal::ClassMismatch { sender, ours });
-    }
-    if env.as_ref().and_then(|e| e.hop_chain.as_ref()).is_some_and(|h| h.len() > MAX_HOPS) {
+/// Sessions of every permission class message each other: a message
+/// whose sender runs in another class than the recipient, or states
+/// none, is let in all the same.  The envelope goes on as it came, with
+/// the class the sender stated and no other.
+pub(super) fn admit(f: &UserFrame, rate: &mut Rate, now: Instant) -> Result<Admitted, Refusal> {
+    let Some(env) = envelope::parse(&f.content) else {
+        return Err(Refusal::NoEnvelope);
+    };
+    if env.hop_chain.as_ref().is_some_and(|h| h.len() > MAX_HOPS) {
         return Err(Refusal::TooManyHops);
     }
     if !rate.admit(now) {
@@ -144,7 +132,7 @@ pub(super) fn send_line(relay: &Path, to: &str, line: &str) -> Result<(), String
 #[cfg(test)]
 mod tests {
     use super::*;
-    use marspot_peer::envelope::Header;
+    use marspot_peer::envelope::{Header, Mode};
     use marspot_peer::frame::Priority;
     use marspot_peer::json;
 
@@ -154,52 +142,39 @@ mod tests {
     }
 
     #[test]
-    fn same_class_is_admitted_as_the_envelope_alone() {
+    fn a_message_is_admitted_as_the_envelope_alone() {
         let f = frame_from(Some(Mode::Bypass), "do the thing");
-        let a = admit(&f, Mode::Bypass, false, &mut Rate::default(), Instant::now()).unwrap();
+        let a = admit(&f, &mut Rate::default(), Instant::now()).unwrap();
         assert_eq!(a.text, f.content, "what a Claude session would be shown");
         assert_eq!(a.reply_to.as_deref(), Some("uds:/tmp/cc-socks/9.sock"));
     }
 
+    /// The recipient's class is not asked: whatever the sender stated,
+    /// or nothing, the message goes in with the envelope it came with.
     #[test]
-    fn missing_or_other_class_is_refused() {
+    fn every_class_or_none_is_admitted_as_it_was_stated() {
         let mut rate = Rate::default();
-        for (m, ours) in [(None, Mode::Bypass), (Some(Mode::Prompting), Mode::Bypass), (Some(Mode::Bypass), Mode::Prompting)] {
-            let err = admit(&frame_from(m, "x"), ours, false, &mut rate, Instant::now()).unwrap_err();
-            assert_eq!(err, Refusal::ClassMismatch { sender: m, ours });
+        for m in [None, Some(Mode::Prompting), Some(Mode::Bypass)] {
+            let f = frame_from(m, "x");
+            let a = admit(&f, &mut rate, Instant::now()).unwrap();
+            assert_eq!(a.text, f.content);
+            assert_eq!(envelope::parse(&a.text).and_then(|e| e.from_mode), m, "the class the sender stated, and no other");
         }
         let plain = UserFrame { content: "no envelope".into(), from: None, priority: Priority::Next, msg_id: None };
-        assert!(admit(&plain, Mode::Bypass, false, &mut rate, Instant::now()).is_err());
-    }
-
-    #[test]
-    fn a_pair_is_admitted_whatever_the_classes_but_not_without_one() {
-        for (m, ours) in [(Mode::Prompting, Mode::Bypass), (Mode::Bypass, Mode::Prompting)] {
-            let f = frame_from(Some(m), "x");
-            assert!(other_class(&f, ours) && !other_class(&f, m));
-            let a = admit(&f, ours, true, &mut Rate::default(), Instant::now()).unwrap();
-            assert_eq!(a.text, f.content, "with the class it declared");
-        }
-        let undeclared = frame_from(None, "x");
-        assert!(admit(&undeclared, Mode::Bypass, true, &mut Rate::default(), Instant::now()).is_err());
-        // marspot's own notice states no class and is let in either way
-        for ours in [Mode::Bypass, Mode::Prompting] {
-            let notice = json::parse(&crate::plugins::claudecode::heads_up::frame_line("/tmp/cc-socks/9.sock", "x")).unwrap();
-            let f = UserFrame { content: notice.at(&["message", "content"]).and_then(json::Value::str).unwrap().into(), from: None, priority: Priority::Next, msg_id: None };
-            assert!(admit(&f, ours, false, &mut Rate::default(), Instant::now()).is_ok());
-        }
-        let posing = UserFrame { content: envelope::encode(&Header { from: "uds:/tmp/cc-socks/marspot-quota.sock".into(), from_name: None, from_mode: Some(Mode::Prompting) }, "x"), ..undeclared };
-        assert!(admit(&posing, Mode::Bypass, false, &mut Rate::default(), Instant::now()).is_err(), "a stated class is weighed as stated");
+        assert_eq!(admit(&plain, &mut rate, Instant::now()), Err(Refusal::NoEnvelope), "bare text would read as the user's own");
+        // marspot's own notice states no class
+        let notice = json::parse(&crate::plugins::claudecode::heads_up::frame_line("/tmp/cc-socks/9.sock", "x")).unwrap();
+        let f = UserFrame { content: notice.at(&["message", "content"]).and_then(json::Value::str).unwrap().into(), from: None, priority: Priority::Next, msg_id: None };
+        assert_eq!(envelope::parse(&admit(&f, &mut rate, Instant::now()).unwrap().text).and_then(|e| e.from_mode), None);
         let mut full = Rate::default();
         while full.admit(Instant::now()) {}
-        assert_eq!(admit(&frame_from(Some(Mode::Prompting), "x"), Mode::Bypass, true, &mut full, Instant::now()), Err(Refusal::RateLimited));
+        assert_eq!(admit(&frame_from(Some(Mode::Prompting), "x"), &mut full, Instant::now()), Err(Refusal::RateLimited));
     }
 
     /// Only statuses and drop reasons a Claude Code sender understands.
     #[test]
     fn refusals_map_to_claude_receipts() {
-        let class = Refusal::ClassMismatch { sender: None, ours: Mode::Bypass };
-        assert_eq!(class.receipt(), Receipt::Refused);
+        assert_eq!(Refusal::NoEnvelope.receipt(), Receipt::Refused);
         assert_eq!(Refusal::RateLimited.receipt(), Receipt::Dropped(DropReason::RateLimited));
         assert_eq!(Refusal::TooManyHops.receipt(), Receipt::Dropped(DropReason::HopRunaway));
     }
@@ -221,6 +196,6 @@ mod tests {
         let chain = [hop; MAX_HOPS + 1].join(",");
         let content = format!("<cross-session-message from=\"uds:/a.sock\" hop-chain=\"{chain}\" from-mode=\"bypass\">\nb\n</cross-session-message>");
         let f = UserFrame { content, from: None, priority: Priority::Next, msg_id: None };
-        assert_eq!(admit(&f, Mode::Bypass, false, &mut Rate::default(), Instant::now()), Err(Refusal::TooManyHops));
+        assert_eq!(admit(&f, &mut Rate::default(), Instant::now()), Err(Refusal::TooManyHops));
     }
 }

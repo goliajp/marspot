@@ -57,7 +57,7 @@ pub struct Submit {
     pub expect_reply: bool,
     /// What the sender's pane is called, for text.
     pub name: Option<String>,
-    /// Why the checks before this one refused it (class, rate, store).
+    /// Why the checks before this one refused it (rate, store).
     pub refuse: Option<String>,
 }
 

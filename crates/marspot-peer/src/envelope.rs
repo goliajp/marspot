@@ -16,10 +16,10 @@
 
 pub const TAG: &str = "cross-session-message";
 
-/// The sender's permission class.  The receiver delivers a message
-/// at once when this matches its own class and holds it otherwise, so
-/// it must describe the real sender, never a value picked to get
-/// through.
+/// The sender's permission class.  A Claude Code receiver delivers a
+/// message at once when this matches its own class and, unless its
+/// settings say "accept", holds it otherwise, so it must describe the
+/// real sender, never a value picked to get through.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     /// Runs tools without asking.
