@@ -106,22 +106,26 @@ impl Embed {
             if when == When::IfIdle && live.state != State::AwaitingInput {
                 return Err(refused(Refusal::NotIdle { s }));
             }
-            if live.backlog >= inner.limits.say_backlog {
+            // a helper's messages not yet taken are a backlog too: its
+            // count of `say()`s is cleared when its agent waits for input
+            if live.backlog >= inner.limits.say_backlog || live.said.pending.len() >= inner.limits.say_backlog as usize {
                 return Err(refused(Refusal::Limit { which: LimitKind::SayBacklog, cap: inner.limits.say_backlog }));
             }
             live.backlog += 1;
             // set before the write: the state change the message causes
             // may be read before the write returns
             let before = std::mem::replace(&mut live.tag, tag.clone());
-            // read before the write: the prompt that takes the message
-            // is written after the agent reads it, so past this length
-            let said = helper.then(|| crate::claude::transcript_len(&live.meta));
-            let said_before = if helper { std::mem::replace(&mut live.said_at, said) } else { live.said_at };
-            (live.meta.clone(), before, said, said_before)
+            let n = inner.tickets.fetch_add(1, Ordering::Relaxed) + 1;
+            let msg_id = format!("embed-{}-{n}", std::process::id());
+            if helper {
+                // pending before the write: the agent may take it at once
+                live.said.add(msg_id.clone(), || crate::claude::transcript_len(&live.meta));
+            }
+            (live.meta.clone(), before, n, msg_id)
         };
-        let (meta, before, said, said_before) = meta;
-        let e = match deliver(inner, &meta, text, when) {
-            Ok(n) => return Ok(Ticket(n)),
+        let (meta, before, n, msg_id) = meta;
+        let e = match deliver(inner, &meta, text, when, n, &msg_id) {
+            Ok(()) => return Ok(Ticket(n)),
             Err(e) => e,
         };
         if let Some(live) = inner.table().sessions.get_mut(&s.0) {
@@ -130,9 +134,7 @@ impl Embed {
             if live.tag == tag {
                 live.tag = before;
             }
-            if helper && live.said_at == said {
-                live.said_at = said_before;
-            }
+            live.said.drop_id(&msg_id);
         }
         Err(e.unwrap_or_else(not_found))
     }
@@ -188,18 +190,18 @@ fn start_held(inner: &Inner, spec: SessionSpec, args: Vec<String>) -> Result<Ses
     Ok(id)
 }
 
-/// One line into the inbox of `meta`'s agent, the fact logged first;
-/// `Err(None)`: the agent has no inbox now.
-fn deliver(inner: &Inner, meta: &Meta, text: &str, when: When) -> Result<u64, Option<Error>> {
+/// One line into the inbox of `meta`'s agent, message `n` with id
+/// `msg_id`, the fact logged first; `Err(None)`: the agent has no inbox
+/// now.
+fn deliver(inner: &Inner, meta: &Meta, text: &str, when: When, n: u64, msg_id: &str) -> Result<(), Option<Error>> {
     let socket = crate::claude::record(meta).and_then(|r| r.socket).ok_or(None)?;
-    let n = inner.tickets.fetch_add(1, Ordering::Relaxed) + 1;
     let priority = if when == When::Now { Priority::Now } else { Priority::Next };
     let from = inner.host.as_str().to_string();
-    let line = user_line(text, &from, priority, &format!("embed-{}-{n}", std::process::id()));
+    let line = user_line(text, &from, priority, msg_id);
     crate::root::log_fact(&inner.root, &format!("say\t{}\t{n}", meta.id.0)).map_err(|e| Some(e.into()))?;
     marspot_peer::inbox::write_in(&[crate::claude::registry_dir(meta)], &socket, &line)
         .map_err(|e| Some(Error::Io(std::io::Error::other(e))))?;
-    Ok(n)
+    Ok(())
 }
 
 /// Place `meta`'s session on an account, record it, and launch it,

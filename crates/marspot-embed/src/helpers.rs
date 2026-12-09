@@ -198,9 +198,15 @@ pub(crate) fn list(inner: &Inner, keep: impl Fn(Parent) -> bool) -> Vec<HelperIn
 }
 
 /// Report what changed in each helper's `result.md`, and queue the end
-/// of each whose agent waits for input with a result written, or whose
-/// budget ran out.
-pub(crate) fn look(inner: &Inner, t: &mut Table) {
+/// of each whose agent waits for input with a result written and no
+/// message pending, or whose budget ran out.  `said`: what
+/// [`crate::said::read`] found of the messages pending.
+pub(crate) fn look(inner: &Inner, t: &mut Table, said: Vec<(u64, u64, crate::said::Scan)>) {
+    for (id, from, scan) in said {
+        if let Some(live) = t.sessions.get_mut(&id) {
+            live.said.apply(from, &scan);
+        }
+    }
     let now = SystemTime::now();
     for (&id, live) in t.sessions.iter_mut() {
         let Some(h) = &live.meta.helper else { continue };
@@ -213,12 +219,9 @@ pub(crate) fn look(inner: &Inner, t: &mut Table) {
             let state = helper_state(live);
             inner.emit(Event::HelperState { h: HelperId(id), state, tag: h.tag.clone() });
         }
-        if let Some(at) = live.said_at {
-            live.said_at = crate::claude::prompt_after(&live.meta, at);
-        }
         // a turn that ends with the result written is the end only when
-        // no message handed to the helper is still waiting for its turn
-        if len > 0 && live.state == State::AwaitingInput && live.said_at.is_none() {
+        // no message handed to the helper still waits in its inbox
+        if len > 0 && live.state == State::AwaitingInput && live.said.pending.is_empty() {
             live.ending = true;
             inner.queue(Job::EndHelper(id, EndWhy::Done));
         } else if deadline(&live.meta).is_some_and(|d| d <= now) {
@@ -236,14 +239,14 @@ pub(crate) fn deadline(m: &Meta) -> Option<SystemTime> {
 /// End helper `id` for `why`, running or queued: its result and last
 /// screen are taken first, then its process is hung up and its records
 /// removed.  False when no such helper is known, or when it is ended
-/// as done while a message handed to it still waits for its turn.
+/// as done while a message handed to it is not yet taken.
 pub(crate) fn finish(inner: &Inner, id: u64, why: EndWhy) -> bool {
     let taken = {
         let mut t = inner.table();
         match t.sessions.get_mut(&id) {
-            // a `say` handed over after this end was queued waits for
-            // its turn: the helper is not done
-            Some(l) if l.meta.helper.is_some() && why == EndWhy::Done && l.said_at.is_some() => {
+            // a `say` handed over after this end was queued is not
+            // taken yet: the helper is not done
+            Some(l) if l.meta.helper.is_some() && why == EndWhy::Done && !l.said.pending.is_empty() => {
                 l.ending = false;
                 None
             }

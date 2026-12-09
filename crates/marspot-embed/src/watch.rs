@@ -155,6 +155,7 @@ pub(crate) fn image_of(inner: &Inner) -> Option<(u64, u64)> {
 
 /// Read every session's state again and report the ones that changed.
 pub(crate) fn refresh(inner: &Inner) {
+    let said = crate::said::read(inner);
     let mut t = inner.table();
     let Table { sessions, prompts, .. } = &mut *t;
     for (&id, live) in sessions.iter_mut() {
@@ -188,7 +189,7 @@ pub(crate) fn refresh(inner: &Inner) {
             inner.state_event(SessionId(id), live);
         }
     }
-    crate::helpers::look(inner, &mut t);
+    crate::helpers::look(inner, &mut t, said);
     let routed = crate::names::routed(&t);
     drop(t);
     crate::divert::sync(inner, &routed);

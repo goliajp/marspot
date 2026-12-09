@@ -129,7 +129,8 @@ fn embed_a_say_to_a_helper_lands_between_turns() {
 /// The same, with an agent that takes its next message a second after
 /// its turn ends: the result is written and the agent waits for input
 /// in that second, and the helper must not be ended with the message
-/// still in its inbox.
+/// still in its inbox.  Without the messages pending kept, it ends the
+/// helper in that second on every run.
 #[test]
 fn embed_a_helper_is_not_ended_before_it_takes_a_say() {
     let mut sb = Sandbox::new();
@@ -137,8 +138,47 @@ fn embed_a_helper_is_not_ended_before_it_takes_a_say() {
     say_between_turns(sb);
 }
 
-fn say_between_turns(sb: Sandbox) {
+/// Two says handed over in one turn are both taken, each its own turn,
+/// with an agent slow to take each next message; then the helper is
+/// done.
+#[test]
+fn embed_two_says_in_one_turn_are_both_taken_before_the_helper_is_done() {
+    let mut sb = Sandbox::new();
+    sb.extra_env.push(("FAKE_EMBED_TAKE_S".into(), "1".into()));
     let mut h = sb.host();
+    let id = held_helper(&sb, &mut h);
+    for text in ["first-say", "second-say"] {
+        let said = h.cmd(&format!("sayh {id} next - {text}"));
+        assert!(said.starts_with("ok sayh"), "{said}");
+    }
+    std::fs::remove_file(sb.hold()).unwrap();
+    let ended = h.wait_line(30, |l| l.contains(&format!("HelperEnded {{ h: HelperId({id})")));
+    assert!(ended.contains("why: Done"), "{ended}");
+    let turns = sb.logged("turn");
+    assert!(turns.len() == 3 && turns[1].ends_with("\tfirst-say") && turns[2].ends_with("\tsecond-say"), "{turns:?}");
+}
+
+/// A say the agent takes into the turn under way, as claude takes a
+/// message sent mid-turn (a `queued_command` attachment, no prompt of
+/// its own), is taken: the helper is done when that turn ends.
+#[test]
+fn embed_a_say_taken_into_the_turn_under_way_lets_the_helper_end() {
+    let mut sb = Sandbox::new();
+    sb.extra_env.push(("FAKE_EMBED_QUEUED".into(), "1".into()));
+    let mut h = sb.host();
+    let id = held_helper(&sb, &mut h);
+    let said = h.cmd(&format!("sayh {id} now - mid-turn"));
+    assert!(said.starts_with("ok sayh"), "{said}");
+    assert!(log_has(&sb, "queued\t", 20), "{:?}", sb.logged("queued"));
+    std::fs::remove_file(sb.hold()).unwrap();
+    let ended = h.wait_line(20, |l| l.contains(&format!("HelperEnded {{ h: HelperId({id})")));
+    assert!(ended.contains("why: Done"), "{ended}");
+    assert_eq!(sb.logged("turn").len(), 1, "no turn of its own: {:?}", sb.logged("turn"));
+}
+
+/// A helper started on "a long task" whose first turn is under way and
+/// held there.
+fn held_helper(sb: &Sandbox, h: &mut Host) -> u64 {
     std::fs::write(sb.hold(), "").unwrap();
     let a = h.cmd(&format!("helper host {} tb a long task", sb.work().display()));
     let id: u64 = a.strip_prefix("ok helper ").unwrap_or_else(|| panic!("{a}")).trim().parse().unwrap();
@@ -150,6 +190,12 @@ fn say_between_turns(sb: Sandbox) {
         assert!(Instant::now() < deadline, "{:?}", sb.logged("start"));
         std::thread::sleep(Duration::from_millis(50));
     }
+    id
+}
+
+fn say_between_turns(sb: Sandbox) {
+    let mut h = sb.host();
+    let id = held_helper(&sb, &mut h);
     let wrong = h.cmd(&format!("say {id} next - not a session"));
     assert!(wrong.starts_with("err say") && wrong.contains(&format!("no session {id}")), "{wrong}");
     let said = h.cmd(&format!("sayh {id} next t2 between-turns"));
@@ -159,4 +205,6 @@ fn say_between_turns(sb: Sandbox) {
     assert!(log_has(&sb, "between-turns", 20), "{:?}", sb.logged("turn"));
     let turns = sb.logged("turn");
     assert!(turns[0].contains("Read the task in") && turns[1].ends_with("\tbetween-turns"), "{turns:?}");
+    let ended = h.wait_line(20, |l| l.contains(&format!("HelperEnded {{ h: HelperId({id})")));
+    assert!(ended.contains("why: Done"), "{ended}");
 }
