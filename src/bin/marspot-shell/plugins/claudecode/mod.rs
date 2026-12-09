@@ -109,6 +109,8 @@ pub(crate) use settings_hook::{cc_settings_files, hook_command, sh_quote, sh_spl
 #[cfg(test)]
 pub(crate) use settings_hook::reconcile_statusline_in;
 pub(crate) use settings_write::{Replaced, replace_unless_changed, write_through_symlink};
+#[cfg(test)]
+pub(crate) use settings_write::BEFORE_RENAME;
 use {idle::*, idle_rule::*, model::*};
 use {settings_hook::*, statusline::*};
 use worker::*;

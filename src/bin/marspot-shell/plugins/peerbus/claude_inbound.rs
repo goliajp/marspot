@@ -214,18 +214,93 @@ mod tests {
         std::fs::remove_dir_all(&d).unwrap();
     }
 
+    /// Makes the directory writable again and removes it, also when the
+    /// test panics before its end.
+    struct Writable(PathBuf);
+
+    impl Drop for Writable {
+        fn drop(&mut self) {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o700));
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     /// The note is logged with the file's path in front of it.
     #[test]
     fn a_file_that_cannot_be_written_says_why() {
         use std::os::unix::fs::PermissionsExt;
+        let d = Writable(dir());
+        let f = d.0.join("settings.json");
+        std::fs::write(&f, "{}\n").unwrap();
+        std::fs::set_permissions(&d.0, std::fs::Permissions::from_mode(0o500)).unwrap();
+        let note = reconcile_file(&f);
+        let left = std::fs::read_to_string(&f);
+        drop(d);
+        assert!(note.as_deref().is_some_and(|n| n.starts_with("could not be written, crossSessionInbound left out: ") && n.contains("ermission denied")), "{note:?}");
+        assert_eq!(left.unwrap(), "{}\n");
+    }
+
+    /// `change` runs where another writer could change the file: after
+    /// the temp file is written, before the check that precedes the
+    /// rename.  Cleared again when the test ends, panic or not.
+    struct BeforeRename;
+
+    impl BeforeRename {
+        fn set(change: impl FnMut(&Path) + 'static) -> BeforeRename {
+            crate::plugins::claudecode::BEFORE_RENAME.with(|h| *h.borrow_mut() = Some(Box::new(change)));
+            BeforeRename
+        }
+    }
+
+    impl Drop for BeforeRename {
+        fn drop(&mut self) {
+            crate::plugins::claudecode::BEFORE_RENAME.with(|h| *h.borrow_mut() = None);
+        }
+    }
+
+    #[test]
+    fn a_write_by_another_writer_is_merged_with_on_the_next_try() {
+        let d = dir();
+        let f = d.join("settings.json");
+        std::fs::write(&f, "{\n  \"model\": \"opus\"\n}\n").unwrap();
+        let tries = std::rc::Rc::new(std::cell::Cell::new(0));
+        let seen = tries.clone();
+        let hook = BeforeRename::set(move |p| {
+            seen.set(seen.get() + 1);
+            if seen.get() == 1 {
+                std::fs::write(p, "{\n  \"model\": \"opus\",\n  \"theme\": \"dark\"\n}\n").unwrap();
+            }
+        });
+        let note = reconcile_file(&f);
+        drop(hook);
+        assert_eq!(note.as_deref(), Some("crossSessionInbound set to accept"));
+        assert_eq!(tries.get(), 2, "one try lost to the other writer, the second one taken");
+        let text = std::fs::read_to_string(&f).unwrap();
+        assert_eq!(text, "{\n  \"model\": \"opus\",\n  \"theme\": \"dark\",\n  \"crossSessionInbound\": \"accept\"\n}\n");
+        let left: Vec<_> = std::fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(left, [std::ffi::OsString::from("settings.json")], "no temp file is left behind");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_file_changed_on_every_try_is_left_alone_with_a_note() {
         let d = dir();
         let f = d.join("settings.json");
         std::fs::write(&f, "{}\n").unwrap();
-        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o500)).unwrap();
+        let tries = std::rc::Rc::new(std::cell::Cell::new(0));
+        let seen = tries.clone();
+        let hook = BeforeRename::set(move |p| {
+            seen.set(seen.get() + 1);
+            std::fs::write(p, format!("{{\"n\": {}}}\n", seen.get())).unwrap();
+        });
         let note = reconcile_file(&f);
-        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o700)).unwrap();
-        assert!(note.as_deref().is_some_and(|n| n.starts_with("could not be written, crossSessionInbound left out: ") && n.contains("ermission denied")), "{note:?}");
-        assert_eq!(std::fs::read_to_string(&f).unwrap(), "{}\n");
+        drop(hook);
+        assert_eq!(note.as_deref(), Some("changed by another writer on each of 3 tries; crossSessionInbound left out until the next pass"));
+        assert_eq!(tries.get(), ATTEMPTS);
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "{\"n\": 3}\n", "what the other writer wrote last");
+        let left: Vec<_> = std::fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(left, [std::ffi::OsString::from("settings.json")], "no temp file is left behind");
         std::fs::remove_dir_all(&d).unwrap();
     }
 
