@@ -64,6 +64,27 @@ pub fn placed_of(agent: Agent, leases: &[Lease]) -> Vec<(u8, ModelClass, u32)> {
     out
 }
 
+/// The leases of `agent` in `leases` of work that runs until it is
+/// ended, as [`placed_of`] counts them: what is weighed as sessions.
+pub fn sessions_of(agent: Agent, leases: &[Lease]) -> Vec<(u8, ModelClass, u32)> {
+    let open: Vec<Lease> = leases.iter().filter(|l| l.hours.is_none()).cloned().collect();
+    placed_of(agent, &open)
+}
+
+/// What the leases of `agent` in `leases` of work of a known length use
+/// in all, weeks of the account, per account and class.
+pub fn held_of(agent: Agent, leases: &[Lease]) -> Vec<(u8, ModelClass, f64)> {
+    let mut out: Vec<(u8, ModelClass, f64)> = Vec::new();
+    for l in leases.iter().filter(|l| l.agent == agent) {
+        let Some(h) = l.hours else { continue };
+        match out.iter_mut().find(|(p, c, _)| *p == l.profile && *c == l.class) {
+            Some((_, _, u)) => *u += l.rate * h,
+            None => out.push((l.profile, l.class, l.rate * h)),
+        }
+    }
+    out
+}
+
 /// Pick an account for `spec` and write its lease, under the lock.
 pub fn pick_account(dir: &Dir, spec: &Spec) -> Result<Lease, Error> {
     dir.create()?;
@@ -103,6 +124,7 @@ pub fn pick_locked(dir: &Dir, spec: &Spec, leases: &[Lease], now: i64, _held: &F
         session: spec.session,
         at: now,
         until: spec.until,
+        hours: None,
         name: String::new(),
     };
     let l = lease::write(dir, l)?;
@@ -112,16 +134,20 @@ pub fn pick_locked(dir: &Dir, spec: &Spec, leases: &[Lease], now: i64, _held: &F
 
 /// Whether account `q` still has room for one more session of `class`
 /// for `HELPER_LAST_H` once the leases on it (`leases`, every one of
-/// this agent) have used theirs: the leases' rates over that horizon
-/// come off what the readings leave, on the week and, for a restricted
-/// session, on the model's own window.
+/// this agent) have used theirs: what each uses over that horizon, or
+/// over its own length where that is shorter, comes off what the
+/// readings leave, on the week and, for a restricted session, on the
+/// model's own window.
 pub fn fits(q: &marspot_agent::quota::Quant, class: ModelClass, agent: Agent, leases: &[Lease]) -> bool {
     let h = HELPER_LAST_H;
     let on = leases.iter().filter(|l| l.agent == agent && l.profile == q.id);
-    let (all, restricted) = on.fold((0.0, 0.0), |(a, r), l| (a + l.rate, if l.class == ModelClass::Restricted { r + l.rate } else { r }));
+    let (all, restricted) = on.fold((0.0, 0.0), |(a, r), l| {
+        let used = l.use_within(h);
+        (a + used, if l.class == ModelClass::Restricted { r + used } else { r })
+    });
     let need = RHO0 * h;
-    let week_ok = q.r - all * h >= need - EPS;
-    week_ok && (class == ModelClass::Plain || q.phi() - restricted * h >= need - EPS)
+    let week_ok = q.r - all >= need - EPS;
+    week_ok && (class == ModelClass::Plain || q.phi() - restricted >= need - EPS)
 }
 
 /// Whether account `n` takes one more session of `class`: an account

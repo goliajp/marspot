@@ -24,6 +24,7 @@ pub(crate) fn sample(pid: i32) -> Lease {
         session: 17,
         at: 1_795_000_000,
         until: None,
+        hours: None,
         name: String::new(),
     }
 }
@@ -33,7 +34,10 @@ fn a_lease_reads_back_as_written() {
     let l = sample(me());
     assert_eq!(parse(&l.to_json()), Parsed::Lease(l.clone()));
     let l2 = Lease { model: None, until: Some(5), holder: Holder::App, class: ModelClass::Plain, ..l };
-    assert_eq!(parse(&l2.to_json()), Parsed::Lease(l2));
+    assert_eq!(parse(&l2.to_json()), Parsed::Lease(l2.clone()));
+    let run = Lease { hours: Some(0.5), ..l2 };
+    assert!(run.to_json().contains("\"hours\":0.5"), "{}", run.to_json());
+    assert_eq!(parse(&run.to_json()), Parsed::Lease(run));
 }
 
 #[test]

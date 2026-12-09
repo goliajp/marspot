@@ -65,6 +65,7 @@ fn what_this_build_writes_has_all_the_first_build_reads() {
         session: 3,
         at: 1,
         until: Some(2),
+        hours: None,
         name: String::new(),
     };
     let written = marspot_json::parse(&ours.to_json()).unwrap();

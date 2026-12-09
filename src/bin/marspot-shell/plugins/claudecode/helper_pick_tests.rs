@@ -236,7 +236,7 @@ fn helper_pick_a_run_is_not_settled_by_a_pane() {
     placed.note(1, Class::Plain, 1_001);
     assert_eq!(placed.counts(), [(1, Class::Plain, 2)]);
     assert_eq!(placed.helper_counts(), [(1, Class::Plain, 1)]);
-    assert_eq!(placed.leased(), [(1, Class::Plain, 1_001), (1, Class::Plain, 1_000)]);
+    assert_eq!(placed.leased(), [(1, Class::Plain, 1_001, None), (1, Class::Plain, 1_000, Some(0.5))]);
     placed.settle(&[(3, 1, Class::Plain)], 1_010);
     assert!(placed.helper_counts().is_empty());
     placed.settle(&[(3, 1, Class::Plain), (4, 1, Class::Plain)], 1_020);

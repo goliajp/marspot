@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1499"  # a run's report to the app waits a second for its answer, not thirty
+shell   = "0.7.1500"  # a run's lease in the shared accounts directory says how long it runs
 core    = "0.12.981"  # version_hint gains clear() for tests that start from no handover
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock

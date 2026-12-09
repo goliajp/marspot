@@ -154,3 +154,22 @@ fn a_lease_handed_to_another_process_lives_with_it_and_a_session_gives_all_back(
     }
     let _ = std::fs::remove_dir_all(d.root());
 }
+
+/// A lease of work of a known length takes what it uses in that length
+/// off the account, not its rate over the whole horizon, and is held,
+/// not counted as a session.
+#[test]
+fn a_lease_of_known_length_uses_only_its_own_length() {
+    let now = crate::unix_now();
+    // room for one more session's two hours and a half-hour run, not a second session
+    let q = scene::quant(Agent::Claude, &account(1, 1.0 - RHO0 * 2.7, None, now), None, now);
+    let open = Lease { hours: None, profile: 1, class: ModelClass::Plain, rate: RHO0, ..lease::tests::sample(me()) };
+    let run = Lease { hours: Some(0.5), ..open.clone() };
+    assert!(!fits(&q, ModelClass::Plain, Agent::Claude, std::slice::from_ref(&open)));
+    assert!(fits(&q, ModelClass::Plain, Agent::Claude, std::slice::from_ref(&run)));
+    let both = [open, run];
+    assert_eq!(sessions_of(Agent::Claude, &both), vec![(1, ModelClass::Plain, 1)]);
+    assert_eq!(placed_of(Agent::Claude, &both), vec![(1, ModelClass::Plain, 2)]);
+    let held = held_of(Agent::Claude, &both);
+    assert!(held.len() == 1 && (held[0].2 - RHO0 * 0.5).abs() < 1e-12, "{held:?}");
+}

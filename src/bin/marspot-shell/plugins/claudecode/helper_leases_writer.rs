@@ -27,8 +27,9 @@ const MOVES_CAP: usize = 64;
 /// change before trying again anyway.
 const RETRY: Duration = Duration::from_secs(5);
 
-/// A tally entry: account, class, when it was placed.
-pub(in crate::plugins) type Entry = (u8, Class, i64);
+/// A tally entry: account, class, when it was placed, and how long it
+/// runs where that is known (a batch command), hours.
+pub(in crate::plugins) type Entry = (u8, Class, i64, Option<f64>);
 
 /// A pane moved: session, account, class, when.
 type Move = (u64, u8, Class, i64);
@@ -210,16 +211,16 @@ fn apply_tally(pool: Pool, entries: &[Entry], lock: &FileLock) {
     let agent = super::agent_of(pool);
     let mut have: Vec<&Lease> = own.iter().filter(|l| l.agent == agent && l.session == 0).collect();
     let mut add = Vec::new();
-    for (n, c, at) in entries {
-        match have.iter().position(|l| l.profile == *n && l.class == *c && l.at == *at) {
+    for (n, c, at, hours) in entries {
+        match have.iter().position(|l| l.profile == *n && l.class == *c && l.at == *at && l.hours == *hours) {
             Some(i) => {
                 have.swap_remove(i);
             }
-            None => add.push((*n, *c, *at)),
+            None => add.push((*n, *c, *at, *hours)),
         }
     }
-    for (n, c, at) in add {
-        write(d, super::app_lease(agent, n, c, 0, at));
+    for (n, c, at, hours) in add {
+        write(d, super::app_lease(agent, n, c, 0, at, hours));
     }
     for l in have {
         if let Err(e) = lease::remove(d, &l.name) {
@@ -231,7 +232,7 @@ fn apply_tally(pool: Pool, entries: &[Entry], lock: &FileLock) {
 /// Replace the app's lease of pane `sid`, if any, with one on its new account.
 fn apply_move((sid, to, class, at): Move, lock: &FileLock) {
     let (Some(d), Some(own)) = (super::dir(), own(lock)) else { return };
-    write(d, super::app_lease(Agent::Claude, to, class, sid, at));
+    write(d, super::app_lease(Agent::Claude, to, class, sid, at, None));
     for l in own.iter().filter(|l| l.agent == Agent::Claude && l.session == sid) {
         if let Err(e) = lease::remove(d, &l.name) {
             marspot::lx_warn!("accounts.lease_remove_failed", &format!("{}: {e}", l.name));
