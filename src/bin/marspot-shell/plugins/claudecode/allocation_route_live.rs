@@ -30,24 +30,32 @@ pub(in crate::plugins) struct Caller<'a> {
 /// What the table says of a placement: the account, whether it is at
 /// its last percent for the class while another had room
 /// (`Placed::last`), and whether no account had room for it
-/// (`Placed::short`), which the caller passes on to `used` as they are.
+/// (`Placed::short`), which the caller passes on to `used` as they are;
+/// `seq` is its placement line's `seq=`, for the `routed` fact.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::plugins) enum Pick {
     None,
-    To { to: u8, last: bool, short: bool },
+    To { to: u8, last: bool, short: bool, seq: u64 },
 }
 
 impl Pick {
+    pub(super) fn numbered(self, seq: u64) -> Pick {
+        match self {
+            Pick::To { to, last, short, .. } => Pick::To { to, last, short, seq },
+            Pick::None => Pick::None,
+        }
+    }
+
     /// The account picked, when `ok` lets the caller act on it: then the
     /// placement is noted as used at `now` and written as `by`'s
     /// `routed` fact.
     pub(in crate::plugins) fn used_if(self, ok: impl Fn(u8) -> bool, now: i64, by: &Caller) -> Option<u8> {
-        let Pick::To { to, last, short } = self else { return None };
+        let Pick::To { to, last, short, seq } = self else { return None };
         if !ok(to) {
             return None;
         }
         used(to, last, short, now);
-        record(by, to, last, short, now);
+        record(by, to, last, short, seq, now);
         Some(to)
     }
 }
@@ -96,12 +104,13 @@ fn used(to: u8, last: bool, short: bool, now: i64) {
 }
 
 /// `<at> claude <sid> routed <to> <class> for=<kind> today=P<n>|-
-/// last=0|1 short=0|1 did=<did>`: the one durable record of a live
-/// placement.  `did` says the caller accepted the pick and is about to
-/// start or move there, not that the start or move completed: a badge
-/// click's `switch_by_hand` may still fail afterwards.
-fn record(by: &Caller, to: u8, last: bool, short: bool, now: i64) {
-    let detail = format!("for={} today={} last={} short={} did={}", by.kind, acct_word(by.today), u8::from(last), u8::from(short), by.did);
+/// last=0|1 short=0|1 did=<did> seq=<n>`: the one durable record of a
+/// live placement, `seq` its placement line's.  `did` says the caller
+/// accepted the pick and is about to start or move there, not that the
+/// start or move completed: a badge click's `switch_by_hand` may still
+/// fail afterwards.
+fn record(by: &Caller, to: u8, last: bool, short: bool, seq: u64, now: i64) {
+    let detail = format!("for={} today={} last={} short={} did={} seq={seq}", by.kind, acct_word(by.today), u8::from(last), u8::from(short), by.did);
     let ev = Event { at: now, sid: by.sid, kind: ROUTED.into(), profile: Some(to), class: class_word(by.class).into(), detail };
     if let Err(e) = EventLog::new(by.dir.to_path_buf()).append(&ev) {
         marspot::lx_warn!("alloc.events_failed", &format!("{ROUTED} P{to}: {e}"));

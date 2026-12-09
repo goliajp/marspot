@@ -40,9 +40,9 @@ const KIB: u64 = 1 << 10;
 /// busy and rest 54, bound 24, moved 15; leave_plan at most
 /// `LEAVE_PLAN_DAY` by its own rate; session, a helper's session named
 /// once it is known, twice `OTHER` so a busy helper day keeps them;
-/// routed, one line of about 80 bytes per live placement of the
-/// routing table, about twice the busiest day's helpers and moved
-/// panes (122 and 41, 13 KiB) had the table placed every one.  With
+/// routed, one line of about 90 bytes per live placement of the
+/// routing table, nearly twice the busiest day's helpers and moved
+/// panes (122 and 41, 15 KiB) had the table placed every one.  With
 /// `OTHER_KINDS` unnamed kinds the shares leave 4 KiB under `HARD`,
 /// so a new named kind takes its bytes from another share.
 pub(super) const SHARES: [(&str, u64); 14] = [

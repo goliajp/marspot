@@ -35,14 +35,17 @@
 //! another had room says `last=1`; the order never makes one, and a live
 //! one the caller acts on rolls the ladder back (`take_placed_last`).
 //! Each live pick the caller acts on is written to `alloc_events` as a
-//! `routed` fact whose time is the placement line's `at=`, so a live
-//! placement can be paired with its `sched.route.shadow` line later.
+//! `routed` fact whose time is the placement line's `at=` and whose
+//! `seq=` is the line's, so a live placement can be paired with its
+//! `sched.route.shadow` line later.
 
 use marspot_agent::sched::forecast::Forecast;
 use marspot_agent::sched::level1::Scenarios;
 use marspot_agent::sched::level2::evidence::{Decision, Source};
 use marspot_agent::sched::level2::route::{Newcomer, OTHERS_CAP, Placed, RefusedTo, Routing};
 use marspot_agent::sched::level2::{H2, Input, Plan};
+
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::host::published::Published;
 use crate::plugins::allocation::{Class, RHO0};
@@ -88,6 +91,16 @@ struct Route {
 }
 
 static ROUTE: Published<Route> = Published::new();
+
+/// The last `seq=` given to a placement line that can become a `routed`
+/// fact.  `at=` is whole seconds and a helper's line has no sid, so
+/// picks in one second are told apart by it; the lines and the facts
+/// are both written by this process, and it restarts with the shell.
+static SEQ: AtomicU64 = AtomicU64::new(0);
+
+fn next_seq() -> u64 {
+    SEQ.fetch_add(1, Ordering::Relaxed) + 1
+}
 
 /// A pass's table from its plan, priced by level 1's demand scenarios
 /// (`scen`), with the placements still kept and the other agents' line:
@@ -158,7 +171,7 @@ fn place(kind: Source, sid: Option<u64>, class: Class, rate: f64, life_h: Option
                 if r.decided.len() < NOTED_CAP {
                     r.decided.push(Decision { kind, at: now, sid, class, table: p.to, today, wrong: wrong(class, &p) });
                 }
-                let pick = if p.short && Some(p.to) == today { Pick::None } else { Pick::To { to: p.to, last: p.last, short: p.short } };
+                let pick = if p.short && Some(p.to) == today { Pick::None } else { Pick::To { to: p.to, last: p.last, short: p.short, seq: 0 } };
                 (placed_words(&p) + &priced, pick)
             }
             None => (format!("table=-{priced}"), Pick::None),
@@ -199,7 +212,8 @@ fn acct_word(to: Option<u8>) -> String {
 
 /// A Claude helper today's rule would start on `to`, with the other
 /// agents' line; the table's account when the table is live.  `now` is
-/// the line's `at=`, the time its `routed` fact must get.  Reads the
+/// the line's `at=`, the time its `routed` fact must get, and the pick
+/// carries the line's `seq=` for the fact.  Reads the
 /// other agents' feeds: off the shell's main loop.
 pub(in crate::plugins) fn shadow_helper(class: Class, rate: f64, to: Option<u8>, now: i64) -> Pick {
     let others = others_now(now);
@@ -215,21 +229,27 @@ pub(in crate::plugins) fn shadow_helper(class: Class, rate: f64, to: Option<u8>,
     });
     let (placed, picked) = place(Source::Helper, None, class, rate, None, None, to, now);
     let others: Vec<String> = others.iter().map(|(a, l)| format!("{a}={:.1}", 100.0 * l)).collect();
-    let line = format!("kind=helper class={} today={} {placed} agent={agent} others={} at={now}", class_word(class), acct_word(to), if others.is_empty() { "-".into() } else { others.join(",") });
+    let seq = next_seq();
+    let line = format!("kind=helper class={} today={} {placed} agent={agent} others={} at={now} seq={seq}", class_word(class), acct_word(to), if others.is_empty() { "-".into() } else { others.join(",") });
     marspot::lx_info!("sched.route.shadow", &line);
-    live_pick(picked)
+    live_pick(picked).numbered(seq)
 }
 
 /// A pane that appeared on `on`, or a pane a badge click or a refusal
 /// (`kind` "refused") moves off `from` to `to`: the line, and the table's
 /// pick when the table is live and the pane moves.  `now` is the line's
-/// `at=`, the time its `routed` fact must get.
+/// `at=`, the time its `routed` fact must get; the line of a pane that
+/// moves also has the `seq=` its pick carries for the fact.
 pub(super) fn shadow_pane(kind: &str, sid: u64, class: Class, rate: f64, from: Option<u8>, to: Option<u8>, now: i64) -> (String, Pick) {
     let rate = if rate > 0.0 { rate } else { RHO0 };
     let source = Source::of(kind).unwrap_or(Source::Pane);
     let (placed, picked) = place(source, Some(sid), class, rate, Some(H2), from, to, now);
     let line = format!("kind={kind} sid={sid} class={} today={} {placed} at={now}", class_word(class), acct_word(to));
-    (line, if from.is_some() { live_pick(picked) } else { Pick::None })
+    if from.is_none() {
+        return (line, Pick::None);
+    }
+    let seq = next_seq();
+    (format!("{line} seq={seq}"), live_pick(picked).numbered(seq))
 }
 
 #[path = "allocation_route_live.rs"]
