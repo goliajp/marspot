@@ -80,4 +80,17 @@ mod tests {
         assert_eq!(lapsed_in(&feed("Codex 2", "null", ok), LoginAgent::Codex, "Codex 2", NOW), None, "no login object");
         assert_eq!(lapsed(Path::new("/nonexistent/feed.json"), LoginAgent::Gemini, "Gemini", NOW), None);
     }
+
+    /// A gemini row the shell writes once the account refused is
+    /// `rejected` with nothing collected: a quota, not a login, so the
+    /// column stays as the login says.
+    #[test]
+    fn a_gemini_refusal_in_the_feed_is_no_lapse() {
+        let ok = r#"{"status":"not_collected","until":null,"cli_renew":null}"#;
+        let used = feed("Gemini 1", &login(60, true, 30), ok).replace(r#""status":"unknown""#, r#""status":"rejected""#);
+        assert!(used.contains(r#""status":"rejected""#));
+        assert_eq!(lapsed_in(&used, LoginAgent::Gemini, "Gemini 1", NOW), None);
+        let unused = feed("Gemini 1", &login(60, true, 160), ok).replace(r#""status":"unknown""#, r#""status":"rejected""#);
+        assert_eq!(lapsed_in(&unused, LoginAgent::Gemini, "Gemini 1", NOW), Some(NOW - 60), "an unused login still is");
+    }
 }

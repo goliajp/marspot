@@ -1,5 +1,6 @@
 use super::*;
 use crate::observe::tests::session_with;
+use crate::observe::Proc;
 use std::sync::Arc;
 
 fn proc(pid: i32, ppid: i32, argv: &[&str]) -> Proc {

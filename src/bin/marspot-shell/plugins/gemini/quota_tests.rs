@@ -17,7 +17,7 @@ fn gemini_quota_the_daily_quota_error_is_a_refusal_and_capacity_is_not() {
     let daily = "[API Error: You have exhausted your daily quota on this model.]";
     let r = from_error(daily, NOW, Some("gemini-3-pro-preview")).expect("a refusal");
     assert_eq!(r.scope, Scope::Model("gemini-3-pro-preview".into()), "the session's model");
-    assert_eq!((r.how, r.resets_at), (How::Error, iso("2026-11-26T08:00:00Z")), "the next Pacific midnight");
+    assert_eq!((r.how, r.resets_at, r.stated), (How::Error, iso("2026-11-26T08:00:00Z"), false), "the next Pacific midnight, not said");
 
     let reason = r#"[API Error: {"error":{"code":429,"message":"Quota exceeded","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"QUOTA_EXHAUSTED"}]}}]"#;
     assert_eq!(from_error(reason, NOW, None).unwrap().scope, Scope::Any, "no model known: the whole account");
@@ -25,7 +25,8 @@ fn gemini_quota_the_daily_quota_error_is_a_refusal_and_capacity_is_not() {
     assert!(from_error(per_day, NOW, None).is_some());
 
     let after = "[API Error: You have exhausted your daily quota on this model. Your quota will reset after 2h31m5s.]";
-    assert_eq!(from_error(after, NOW, None).unwrap().resets_at, NOW + 2 * 3600 + 31 * 60 + 5);
+    let after = from_error(after, NOW, None).unwrap();
+    assert_eq!((after.resets_at, after.stated), (NOW + 2 * 3600 + 31 * 60 + 5, true));
 
     let full = "[API Error: You have exhausted your capacity on this model. MODEL_CAPACITY_EXHAUSTED]";
     assert_eq!(from_error(full, NOW, None), None, "a full server is not this account's quota");
@@ -36,7 +37,7 @@ fn gemini_quota_the_daily_quota_error_is_a_refusal_and_capacity_is_not() {
 fn gemini_quota_a_fallback_switch_refuses_the_model_before_it() {
     let r = from_info("Switched to fallback model gemini-3-flash-preview", NOW, Some("gemini-3-pro-preview")).unwrap();
     assert_eq!(r.scope, Scope::Model("gemini-3-pro-preview".into()));
-    assert_eq!((r.how, r.resets_at), (How::Fallback, iso("2026-11-26T08:00:00Z")));
+    assert_eq!((r.how, r.resets_at, r.stated), (How::Fallback, iso("2026-11-26T08:00:00Z"), false));
     assert_eq!(from_info("Switched to fallback model x", NOW, None).unwrap().scope, Scope::Any);
     assert_eq!(from_info("Model set to pro", NOW, None), None);
 }
@@ -70,7 +71,7 @@ const EMPTY: &str = "\
 fn gemini_quota_the_dialogs_on_screen_are_refusals_and_say_which() {
     let plain = from_screen(PLAIN, NOW).unwrap();
     assert_eq!((plain.scope.clone(), plain.how), (Scope::Pro, How::Dialog));
-    assert_eq!(plain.resets_at, iso("2026-11-26T00:30:00Z"), "4:30 PM PST after 2 AM PST");
+    assert_eq!((plain.resets_at, plain.stated), (iso("2026-11-26T00:30:00Z"), true), "4:30 PM PST after 2 AM PST");
     assert!(plain.scope.covers(Some("gemini-3-pro-preview")) && !plain.scope.covers(Some("gemini-3-flash-preview")));
 
     let over = from_screen(OVERAGE, NOW).unwrap();
@@ -78,7 +79,7 @@ fn gemini_quota_the_dialogs_on_screen_are_refusals_and_say_which() {
     assert_eq!(over.resets_at, iso("2026-11-26T00:05:00Z"), "9:05 AM in GMT+9, the next one after 7 PM there");
 
     let empty = from_screen(EMPTY, NOW).unwrap();
-    assert_eq!((empty.how, empty.resets_at), (How::EmptyWallet, iso("2026-11-26T08:00:00Z")));
+    assert_eq!((empty.how, empty.resets_at, empty.stated), (How::EmptyWallet, iso("2026-11-26T08:00:00Z"), false));
     assert_eq!(from_screen("> write the tests\n  gemini-3-pro | 12% context", NOW), None);
 }
 
@@ -127,4 +128,12 @@ fn gemini_quota_a_boxed_or_wrapped_model_name_is_the_name_alone() {
     assert_eq!(whole.scope, Scope::Model("gemini-3-pro-preview".into()));
     let pro = from_screen(&dialog("│ Usage limit reached for all Pro │\n│ models.                         │"), NOW).unwrap();
     assert_eq!(pro.scope, Scope::Pro);
+}
+
+#[test]
+fn gemini_quota_a_scope_label_reads_back_as_the_scope() {
+    for scope in [Scope::Any, Scope::Pro, Scope::Model("gemini-2.5-pro".into())] {
+        assert_eq!(Scope::of_label(&scope.label()), scope);
+    }
+    assert_eq!((Scope::Any.label(), Scope::Pro.label()), ("all models".to_string(), "pro models".to_string()));
 }

@@ -1,15 +1,16 @@
 //! The gemini panes, as each plugin tick sees them, handed to the
 //! allocation, and its moves made when `gemini.allocation` is `live`.
 //!
-//! Off (the default) gathers and reads none of it.  The screen is read
-//! for what the session file does not record: gemini's quota dialog,
-//! a tool approval and typed text.  Once per quiet stretch: when the
-//! session file has gone twenty seconds without a write, and again only
-//! after it has been written, unless gemini still looked busy then: a
-//! quota failure can come after retries that write nothing, so a busy
-//! screen is read again after [`REREAD`] and then left.  A live move
-//! reads it once more just before it is made.  A move never answers the dialog: the gemini
-//! behind it is stopped, so no paid choice is ever made.
+//! Off (the default) reads the refusals for the usage feed and allocates
+//! nothing.  The screen is read for what the session file does not
+//! record: gemini's quota dialog, a tool approval and typed text.  Once
+//! per quiet stretch: when the session file has gone twenty seconds
+//! without a write, and again only after it has been written, unless
+//! gemini still looked busy then: a quota failure can come after retries
+//! that write nothing, so a busy screen is read again after [`REREAD`]
+//! and then left.  A live move reads it once more just before it is
+//! made, and never answers the dialog: the gemini behind it is stopped,
+//! so no paid choice is ever made.
 
 use marspot_term::id_hash::IdMap;
 use std::collections::HashMap;
@@ -23,8 +24,9 @@ use super::alloc::{GeminiAlloc, Move, PaneIn, Snapshot, events_dir};
 use super::pane::{config_dir, handoff_homes, profile_switch_op};
 use super::quota::{How, Refusal, Scope, from_screen};
 use super::screen::{asks_approval, has_typed, is_busy};
-use super::{GeminiPlugin, is_gemini, session_by_id};
-use crate::observe::{Observation, Session};
+pub(super) use super::see::tool_running;
+use super::{GeminiPlugin, session_by_id};
+use crate::observe::Observation;
 use crate::plugins::claudecode::with_helpers::HelperRoles;
 use crate::plugins::pidtree::ProcId;
 use crate::plugins::switch_guard::Gate;
@@ -39,11 +41,6 @@ const QUIET: Duration = Duration::from_secs(20);
 /// only once its session file has been quiet this long and the user is
 /// in another pane, as a resting claude is.
 const AWAY: Duration = Duration::from_secs(60);
-
-/// A child the worker starts this long after itself is a tool's run;
-/// the ones it starts with are its MCP servers, which live as long as
-/// it does.
-const TOOL_AFTER_US: u64 = 10_000_000;
 
 /// The gaps between reads of a screen that still showed gemini busy,
 /// within one quiet stretch; after the last, it is not read again.
@@ -68,7 +65,8 @@ pub(super) struct AllocSeen {
     pub helper: bool,
 }
 
-/// The tick's gathering of [`AllocSeen`]: nothing at all when off.
+/// The tick's gathering of [`AllocSeen`]; off, no pane is a helper and
+/// no tool's process is looked for.
 pub(super) struct Gather {
     on: Option<(HelperRoles, Arc<Observation>)>,
     pub(super) seen: Vec<AllocSeen>,
@@ -81,16 +79,10 @@ impl Gather {
     }
 
     pub(super) fn push(&mut self, sid: u64, gemini: ProcId, worker: ProcId, refused: Option<&Refusal>, written: Option<SystemTime>) {
-        let Some((roles, obs)) = &self.on else { return };
-        let tool_running = obs.sessions.iter().find(|s| s.entry.id == sid).is_some_and(|s| tool_running(s, worker));
-        let (started_at, helper) = ((gemini.start_us / 1_000_000) as i64, roles.is_helper(sid));
+        let tool_running = self.on.as_ref().is_some_and(|(_, obs)| obs.session(sid).is_some_and(|s| tool_running(s, worker)));
+        let (started_at, helper) = ((gemini.start_us / 1_000_000) as i64, self.on.as_ref().is_some_and(|(roles, _)| roles.is_helper(sid)));
         self.seen.push(AllocSeen { sid, started_at, refused: refused.cloned(), written, tool_running, helper });
     }
-}
-
-/// Does gemini's worker have a tool's process under it?
-pub(super) fn tool_running(s: &Session, worker: ProcId) -> bool {
-    s.descendants.iter().any(|p| p.row.ppid == worker.pid && !is_gemini(p) && p.row.start_us > worker.start_us + TOOL_AFTER_US)
 }
 
 /// One read of a pane's screen, good while its gemini and its session
@@ -213,10 +205,6 @@ fn holds(dir: &Path, cwd: &str, session: &str) -> bool {
 impl GeminiPlugin {
     /// One pass of the allocation over the gemini panes.
     pub(super) fn allocate(&mut self, host: &dyn PluginHost, mode: AgentAllocation, seen: Vec<AllocSeen>, now: i64) {
-        if mode == AgentAllocation::Off {
-            return;
-        }
-        let homes = handoff_homes();
         let live: Vec<u64> = seen.iter().map(|s| s.sid).collect();
         self.alloc.looks.retain(|sid, _| live.contains(sid));
         self.alloc.dialog_since.retain(|sid, _| live.contains(sid));
@@ -239,6 +227,11 @@ impl GeminiPlugin {
             }
             panes.push(PaneIn { sid: s.sid, profile, started_at: s.started_at, model, refused: s.refused, on_screen, quiet, held, helper: s.helper });
         }
+        super::account::hear(&panes);
+        if mode == AgentAllocation::Off {
+            return;
+        }
+        let homes = handoff_homes();
         let snap = Snapshot { now, homes: homes.iter().map(|(n, _)| *n).collect(), panes };
         let dir = self.alloc.dir.clone().unwrap_or_else(|| events_dir(&marspot::paths::state_root()));
         let core = self.alloc.core.get_or_insert_with(|| GeminiAlloc::new(dir));
