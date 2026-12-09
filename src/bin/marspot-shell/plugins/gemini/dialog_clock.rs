@@ -14,10 +14,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use super::quota::Scope;
 use crate::plugins::usage::gemini::Refused;
 
-/// How long a refusal with no reset gemini gave stands, as the usage
-/// feed keeps it.
-const DAY_S: i64 = 86_400;
-
 #[derive(Default)]
 pub(super) struct DialogClock {
     /// Per pane, while its dialog stays up on the same gemini: the
@@ -49,8 +45,7 @@ impl DialogClock {
     /// The earliest refusal of the feed at start that this dialog is.
     fn earlier(&self, on: &On, scope: &Scope, now: i64) -> Option<i64> {
         let written = on.written?.duration_since(UNIX_EPOCH).ok()?.as_secs() as i64;
-        let stands = |r: &Refused| r.resets.map_or(r.at + DAY_S > now, |t| t > now);
-        let same = |r: &&Refused| r.profile == on.profile && r.scope == *scope && r.at >= on.started && r.at > written && stands(r);
+        let same = |r: &&Refused| r.profile == on.profile && r.scope == *scope && r.at >= on.started && r.at > written && r.stands(now);
         self.before.iter().filter(same).map(|r| r.at).min()
     }
 

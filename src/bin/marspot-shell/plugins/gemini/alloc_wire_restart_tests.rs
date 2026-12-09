@@ -104,3 +104,43 @@ fn gemini_dialog_keeps_its_time_across_a_failed_read_but_not_across_a_screen_wit
     assert!(p.read(SID, 1, STARTED, written, SEEN + 60).dialog.is_none(), "no dialog on screen");
     assert_eq!(p.read(SID, 1, STARTED, written, SEEN + 120).dialog.map(|d| d.at), Some(SEEN + 120));
 }
+
+/// A refusal in the feed whose stated reset has passed by the time its
+/// dialog is read again no longer stands: the dialog then is another
+/// refusal, timed when it is seen.
+#[test]
+fn gemini_dialog_after_a_restart_is_not_the_refusal_whose_reset_has_passed() {
+    let screen: fn(u64) -> Option<String> = |_| Some(RESET_AFTER.into());
+    let feed = feed_before(screen);
+    let mut p = after_restart(screen, &feed);
+    assert_eq!(p.dialogs.before.len(), 1, "it stood when the shell started");
+    let after_reset = SEEN + 7_200;
+    let d = p.read(SID, 1, STARTED, at_unix(SEEN - 60), after_reset).dialog.unwrap();
+    assert_eq!((d.at, d.resets_at), (after_reset, after_reset + 7_200));
+}
+
+/// The feed keeps the latest refusal of an account and models, so after
+/// another pane on the same account was refused later, this pane's own
+/// refusal is gone from it.  The dialog takes the earliest refusal that
+/// stands after its gemini started and its session file was last
+/// written: that later one, still earlier than now.
+#[test]
+fn gemini_dialog_after_a_restart_takes_the_earliest_standing_refusal_after_its_last_write() {
+    let screen: fn(u64) -> Option<String> = |_| Some(NO_RESET.into());
+    let later = SEEN + 1_000;
+    let newer = feed_with(vec![Refused { profile: 1, scope: Scope::Pro, at: later, resets: None }], later);
+    let mut p = after_restart(screen, &newer);
+    assert_eq!(p.read(SID, 1, STARTED, at_unix(SEEN - 60), NOW).dialog.unwrap().at, later);
+
+    let refused = |at| Refused { profile: 1, scope: Scope::Pro, at, resets: None };
+    let cases = [
+        ("both stand: the earlier", vec![refused(later), refused(SEEN)], SEEN - 60, SEEN),
+        ("the earlier is before the last write", vec![refused(later), refused(SEEN)], SEEN + 60, later),
+        ("the earlier is before its gemini started", vec![refused(later), refused(STARTED - 60)], SEEN - 60, later),
+    ];
+    for (why, before, written, at) in cases {
+        let mut p = AllocPass { screen, ..AllocPass::default() };
+        p.dialogs.before = before;
+        assert_eq!(p.read(SID, 1, STARTED, at_unix(written), NOW).dialog.unwrap().at, at, "{why}");
+    }
+}

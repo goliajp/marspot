@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1545"  # a failed screen read leaves the gemini dialog its first time
+shell   = "0.7.1546"  # the gemini dialog clock uses the usage feed's rule for a standing refusal
 core    = "0.12.988"  # the reset mark width moves to the accounts panel metrics
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock
