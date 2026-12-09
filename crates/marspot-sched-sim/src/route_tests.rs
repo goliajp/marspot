@@ -100,6 +100,44 @@ fn sched_sim_route_pairs_two_close_helpers_each_with_its_own_line() {
     assert!(r.ends_with("placements=2 agree=2 mismatched=0 no_shadow=0\n"), "each line paired once, with its own: {r}");
 }
 
+fn line_at_seq(ms: i64, to: u8, at: i64, seq: u64) -> String {
+    log(ms, "sched.route.shadow", &format!("kind=helper class=plain today=P{to} table=P{to} room=1>0 priced=P{to} agent=claude others=- at={at} seq={seq}"))
+}
+
+#[test]
+fn sched_sim_route_pairs_a_helper_by_seq_past_a_declined_pick_in_its_second() {
+    // a pick the caller declined logged first in the same second, then
+    // the accepted one; each line names a different account
+    let events = "1000100\tclaude\t0\trouted\t8\tplain\tfor=helper today=P8 last=0 short=0 did=start seq=5\n";
+    let logs = vec![line_at_seq(1_000_100_200, 3, 1_000_100, 4) + &line_at_seq(1_000_100_300, 8, 1_000_100, 5)];
+    let r = report(events, &logs, (i64::MIN, i64::MAX));
+    assert!(r.contains("at=1000100 helper to=P8 today=P8 last=0 short=0 did=start seq=5 shadow=2026-12-09T00:00:00.000Z table=P8 agree"), "{r}");
+    assert!(r.ends_with("placements=1 agree=1 mismatched=0 no_shadow=0\n"), "{r}");
+}
+
+#[test]
+fn sched_sim_route_pairs_a_pane_by_sid_and_at_among_its_lines_of_adjacent_seconds() {
+    // a fact and lines with at= and no seq=: the pane's own line is the
+    // middle one of three of its sid, and another sid shares its second
+    let events = "1000100\tclaude\t7\trouted\t5\tplain\tfor=refused today=P2 last=0 short=0 did=move\n";
+    let pane = |ms: i64, sid: u64, to: u8, at: i64| log(ms, "sched.route.shadow", &format!("kind=refused sid={sid} class=plain today=P2 table=P{to} room=1>0 priced=P{to} at={at}"));
+    let logs = vec![pane(1_000_099_900, 7, 3, 1_000_099) + &pane(1_000_100_050, 8, 4, 1_000_100) + &pane(1_000_100_400, 7, 5, 1_000_100) + &pane(1_000_101_100, 7, 6, 1_000_101)];
+    let r = report(events, &logs, (i64::MIN, i64::MAX));
+    assert!(r.contains("at=1000100 refused sid=7 to=P5") && r.contains("table=P5 agree"), "{r}");
+    assert!(r.ends_with("placements=1 agree=1 mismatched=0 no_shadow=0\n"), "{r}");
+}
+
+#[test]
+fn sched_sim_route_never_pairs_a_fact_with_seq_by_time_or_with_another_second() {
+    // the only lines: one of the next second with the same seq, and one
+    // without at= inside the time reach
+    let events = "1000100\tclaude\t0\trouted\t8\tplain\tfor=helper today=P8 last=0 short=0 did=start seq=3\n";
+    let logs = vec![helper_line(1_000_100_500, 8) + &line_at_seq(1_000_101_100, 8, 1_000_101, 3)];
+    let r = report(events, &logs, (i64::MIN, i64::MAX));
+    assert!(r.contains("seq=3 shadow=none"), "{r}");
+    assert!(r.ends_with("placements=1 agree=0 mismatched=0 no_shadow=1\n"), "{r}");
+}
+
 #[test]
 fn sched_sim_route_refuses_a_packed_log_and_no_log() {
     let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
