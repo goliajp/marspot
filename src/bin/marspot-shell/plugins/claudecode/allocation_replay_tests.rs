@@ -55,7 +55,7 @@ fn run(name: &str, accounts: Vec<AccountIn>, panes: Vec<PaneIn>) -> (Vec<(u64, S
         for ac in &mut accounts {
             ac.measured_at = now;
         }
-        Snapshot { now, feed_at: Some(now), accounts, panes: panes.clone(), live: live.clone() }
+        Snapshot { now, feed_at: Some(now), accounts, panes: panes.clone(), live: live.clone(), refused_five: Vec::new() }
     };
     a.observe(&at(NOW - 9000));
     a.observe(&at(NOW));
@@ -118,6 +118,7 @@ fn leaving(now: i64, plain: &[(u64, bool)]) -> Snapshot {
         accounts: vec![account(1, 0.1, 1.0, 50), account(2, 0.8, 0.0, 100)].into_iter().map(|mut ac| { ac.measured_at = now; ac }).collect(),
         live: panes.iter().map(|p| p.sid).collect(),
         panes,
+        refused_five: Vec::new(),
     }
 }
 

@@ -106,7 +106,7 @@ impl World {
         lines.extend(self.unattributed.lines(unattributed(&profiles, &ids, &usage)));
         let mut accounts = accounts_of(&profiles, &ids, &usage, now);
         lines.extend(self.alloc.settled(&mut accounts, now));
-        let snap = Snapshot { now, feed_at: Some(usage.generated_at), accounts, panes: Vec::new(), live: Vec::new() };
+        let snap = Snapshot { now, feed_at: Some(usage.generated_at), accounts, panes: Vec::new(), live: Vec::new(), refused_five: Vec::new() };
         self.alloc.record_more(&snap, &IdMap::default());
         lines
     }

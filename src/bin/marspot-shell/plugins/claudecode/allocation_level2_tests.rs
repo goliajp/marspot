@@ -29,7 +29,7 @@ fn scene() -> (Snapshot, View, Forecast) {
     let accounts = vec![account(3, 0.95), account(7, 0.4)];
     let panes = vec![pane(441, 3), pane(481, 3), pane(430, 3)];
     let live: Vec<u64> = panes.iter().map(|p| p.sid).collect();
-    let snap = Snapshot { now: NOW, feed_at: Some(NOW - 60), accounts, panes, live: live.clone() };
+    let snap = Snapshot { now: NOW, feed_at: Some(NOW - 60), accounts, panes, live: live.clone(), refused_five: Vec::new() };
     let rates = [(0.0, 0.006), (0.0, 0.004), (0.0, 0.003)];
     let view = View::from_rates(&snap, &rates, 0.0);
     let mut facts = Facts::default();

@@ -135,6 +135,7 @@ fn an_account_that_refused_a_pane_is_no_destination() {
         accounts: vec![account(1, 0.9, 4102444800), account(2, 0.2, 4103049600)],
         panes: vec![pane],
         live: vec![1],
+        refused_five: Vec::new(),
     };
     let view = super::super::allocation_view::View::of_defaults(&snap);
     let target = |seen: &mut seen::Seen| {

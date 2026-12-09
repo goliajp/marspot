@@ -20,16 +20,19 @@ fn today_word(t: Option<u8>) -> String {
 }
 
 impl Exec {
-    /// Routing evidence and refusals since the last scan, counted by the ladder.
+    /// Routing evidence and refusals since the last scan, counted by the
+    /// ladder.  A refusal of a pane the table placed short (no account
+    /// had room for it) is expected, and the table does not model the
+    /// five-hour window: neither counts against it.
     pub(super) fn count_routes(&mut self, a: &Allocation, snap: &Snapshot, refused: &[u64], log: &mut Vec<(&'static str, String)>) {
         self.count_evidence(snap, log);
         allocation_route::set_live(self.setting_live && self.ladder.routes_live());
         let placed = allocation_route::live_placed(snap.now);
-        for sid in refused {
+        for sid in refused.iter().filter(|s| !snap.refused_five.contains(s)) {
             let Some(p) = snap.panes.iter().find(|p| p.sid == *sid) else { continue };
             let bound = a.last.get(sid).and_then(|l| l.bound_at);
-            let hit = placed.iter().find(|(at, to)| *to == p.profile && bound.is_some_and(|b| b >= *at && b - at <= BIND_S));
-            if let Some((at, _)) = hit {
+            let hit = placed.iter().find(|(at, to, short)| !short && *to == p.profile && bound.is_some_and(|b| b >= *at && b - at <= BIND_S));
+            if let Some((at, _, _)) = hit {
                 let c = self.ladder.placed_refused(*at, snap.now);
                 self.changed(c, log);
             }

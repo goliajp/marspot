@@ -11,7 +11,10 @@
 //!   one starts the run again.
 //!   While the table places live below `C`, two panes it placed that
 //!   are refused within an hour of their placement, both refusals in any
-//!   24 hours, send the ladder back to `Shadow` (`PlacedRefused`); so
+//!   24 hours, send the ladder back to `Shadow` (`PlacedRefused`).  The
+//!   caller leaves out panes placed while no account had room for them
+//!   (`route::Placed::short`), whose refusal is expected, and refusals of
+//!   the five-hour window, which the table does not model.  So
 //!   does a single live placement on an account at its last percent for
 //!   the pane's class while another account it could go to had room for
 //!   the class (`PlacedLast`), which the table's order never makes.

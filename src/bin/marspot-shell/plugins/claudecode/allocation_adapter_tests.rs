@@ -30,7 +30,7 @@ fn pane(sid: u64, profile: u8, resting: bool) -> PaneIn {
 }
 
 fn snap(now: i64, panes: Vec<PaneIn>, live: Vec<u64>) -> Snapshot {
-    Snapshot { now, feed_at: Some(now), accounts: vec![account(1), account(2)], panes, live }
+    Snapshot { now, feed_at: Some(now), accounts: vec![account(1), account(2)], panes, live, refused_five: Vec::new() }
 }
 
 /// The kinds written by one more scan.

@@ -128,7 +128,7 @@ impl World {
             .map(|(sid, p)| PaneIn { sid: *sid, profile: p.profile, number: p.profile, class: p.class, marked_at: None, refused_at: p.refused_at, resting: p.resting, helper: false, out: p.refused_at.is_some(), transcript: Some(tx.join(format!("{sid}.jsonl"))), session: None, cwd: None })
             .collect();
         let feed_at = self.accounts.values().map(|a| a.measured_at).max();
-        Snapshot { now, feed_at, accounts: self.accounts.values().cloned().collect(), live: panes.iter().map(|p| p.sid).collect(), panes }
+        Snapshot { now, feed_at, accounts: self.accounts.values().cloned().collect(), live: panes.iter().map(|p| p.sid).collect(), panes, refused_five: Vec::new() }
     }
 }
 

@@ -4,24 +4,25 @@
 
 use super::{NOTED_CAP, ROUTE};
 
-/// What the table says of a placement: the account, and whether it is
-/// at its last percent for the class while another had room
-/// (`Placed::last`), which the caller passes on to `used` as it is.
+/// What the table says of a placement: the account, whether it is at
+/// its last percent for the class while another had room
+/// (`Placed::last`), and whether no account had room for it
+/// (`Placed::short`), which the caller passes on to `used` as they are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::plugins) enum Pick {
     None,
-    To { to: u8, last: bool },
+    To { to: u8, last: bool, short: bool },
 }
 
 impl Pick {
     /// The account picked, when `ok` lets the caller act on it: then the
     /// placement is noted as used at `now`.
     pub(in crate::plugins) fn used_if(self, ok: impl Fn(u8) -> bool, now: i64) -> Option<u8> {
-        let Pick::To { to, last } = self else { return None };
+        let Pick::To { to, last, short } = self else { return None };
         if !ok(to) {
             return None;
         }
-        used(to, last, now);
+        used(to, last, short, now);
         Some(to)
     }
 }
@@ -35,10 +36,11 @@ fn live() -> bool {
     ROUTE.get().is_some_and(|r| r.live)
 }
 
-/// The live placements of the last hour: when, and the account.
-pub(in crate::plugins) fn live_placed(now: i64) -> Vec<(i64, u8)> {
+/// The live placements of the last hour: when, the account, and
+/// whether it was placed short.
+pub(in crate::plugins) fn live_placed(now: i64) -> Vec<(i64, u8, bool)> {
     ROUTE.update(|r| {
-        r.live_placed.retain(|(at, _)| now - at < 3600);
+        r.live_placed.retain(|(at, _, _)| now - at < 3600);
         r.live_placed.clone()
     })
 }
@@ -49,16 +51,16 @@ pub(super) fn live_pick(p: Pick) -> Pick {
     if live() { p } else { Pick::None }
 }
 
-/// A live placement on `to` the caller acted on, `last` as its pick
-/// said: kept for the ladder's check of refusals after it, and of
-/// placements at the last percent.  A pick the caller filtered out
+/// A live placement on `to` the caller acted on, `last` and `short` as
+/// its pick said: kept for the ladder's check of refusals after it, and
+/// of placements at the last percent.  A pick the caller filtered out
 /// placed nothing and is not counted.
-fn used(to: u8, last: bool, now: i64) {
+fn used(to: u8, last: bool, short: bool, now: i64) {
     ROUTE.update(|r| {
         if r.live_placed.len() >= NOTED_CAP {
             r.live_placed.remove(0);
         }
-        r.live_placed.push((now, to));
+        r.live_placed.push((now, to, short));
         if last {
             if r.lasts.len() >= NOTED_CAP {
                 r.lasts.remove(0);

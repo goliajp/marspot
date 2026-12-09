@@ -29,7 +29,7 @@ fn pane(sid: u64, resting: bool, transcript: &Path) -> PaneIn {
 
 fn snap(now: i64, panes: Vec<PaneIn>, accounts: Vec<AccountIn>) -> Snapshot {
     let live = panes.iter().map(|p| p.sid).collect();
-    Snapshot { now, feed_at: Some(now), accounts, panes, live }
+    Snapshot { now, feed_at: Some(now), accounts, panes, live, refused_five: Vec::new() }
 }
 
 /// The rows of `kind` written so far: (at, detail).
@@ -146,7 +146,7 @@ fn allocation_turns_kept_through_a_scan_without_the_usage_feed() {
     a.record_more(&snap(NOW, vec![pane(441, false, &t)], Vec::new()), &holds);
     writeln!(f, r#"{{"type":"system","subtype":"compact_boundary","timestamp":"{}","compactMetadata":{{"trigger":"auto","preTokens":300000}}}}"#, stamp(5)).unwrap();
     writeln!(f, r#"{{"type":"assistant","timestamp":"{}","message":{{"usage":{{"input_tokens":10,"output_tokens":5}}}}}}"#, stamp(8)).unwrap();
-    let blind = Snapshot { now: NOW + 10, feed_at: None, accounts: Vec::new(), panes: Vec::new(), live: vec![441] };
+    let blind = Snapshot { now: NOW + 10, feed_at: None, accounts: Vec::new(), panes: Vec::new(), live: vec![441], refused_five: Vec::new() };
     a.record_more(&blind, &holds);
     a.record_more(&snap(NOW + 20, vec![pane(441, false, &t)], Vec::new()), &holds);
     assert_eq!(rows(&a, "compacted"), [(NOW + 20, format!("before=300000 after=15 trigger=auto at={}", NOW + 5))]);

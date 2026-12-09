@@ -45,12 +45,12 @@ fn sched_route_shadow_places_a_batch_across_passes_and_logs_the_table() {
     // caller acts on is kept for the ladder's check of refusals after it
     set_live(true);
     let (_, live) = shadow_pane("refused", 8, Class::Plain, 0.004, Some(2), Some(2), later + 1);
-    assert_eq!(live, Pick::To { to: 4, last: false });
+    assert_eq!(live, Pick::To { to: 4, last: false, short: false });
     assert!(live_placed(later + 1).is_empty(), "a pick the caller may still drop is not counted");
     assert_eq!(live.used_if(|t| t != 4, later + 1), None, "a pick the caller filters out is not used");
     assert!(live_placed(later + 1).is_empty());
     assert_eq!(live.used_if(|_| true, later + 1), Some(4));
-    assert_eq!(live_placed(later + 1), vec![(later + 1, 4)]);
+    assert_eq!(live_placed(later + 1), vec![(later + 1, 4, false)]);
     assert!(take_placed_last().is_empty(), "not at the last percent");
     assert!(live_placed(later + 3700).is_empty());
     set_live(false);
@@ -118,7 +118,7 @@ fn sched_route_shadow_places_a_batch_across_passes_and_logs_the_table() {
     let (said, pick) = shadow_pane("refused", 9, Class::Plain, 0.01, Some(9), None, later + 300);
     assert_eq!((said.as_str(), pick), ("kind=refused sid=9 class=plain today=- table=- priced=-", Pick::None));
     let (_, pick) = shadow_pane("badge", 9, Class::Plain, 0.01, Some(8), None, later + 300);
-    assert_eq!(pick, Pick::To { to: 9, last: false });
+    assert_eq!(pick, Pick::To { to: 9, last: false, short: true });
     set_live(false);
     let d = take_decided();
     assert!(d.iter().all(|d| d.kind != Source::Refused || d.table == 8), "a refused pane with no table pick is no decision: {d:?}");

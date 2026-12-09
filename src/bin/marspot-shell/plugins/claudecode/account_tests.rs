@@ -233,7 +233,7 @@ fn summaries(accounts: &[AccountIn], name: &str) -> Vec<String> {
     let pane = |sid: u64, profile: u8| PaneIn { sid, profile, number: profile, class: Class::Plain, marked_at: None, refused_at: None, resting: true, helper: false, out: false, transcript: None, session: None, cwd: None };
     let panes = vec![pane(441, 3), pane(481, 3), pane(430, 3), pane(402, 1)];
     let live: Vec<u64> = panes.iter().map(|p| p.sid).collect();
-    let snap = Snapshot { now: NOW, feed_at: Some(AT), accounts: accounts.to_vec(), panes, live: live.clone() };
+    let snap = Snapshot { now: NOW, feed_at: Some(AT), accounts: accounts.to_vec(), panes, live: live.clone(), refused_five: Vec::new() };
     let rates = [(0.0, 0.006), (0.0, 0.004), (0.0, 0.003), (0.0, 0.002)];
     let view = View::from_rates(&snap, &rates, 0.0);
     let mut facts = Facts::default();

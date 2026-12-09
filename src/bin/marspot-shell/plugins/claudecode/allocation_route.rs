@@ -73,8 +73,9 @@ struct Route {
     noted: Vec<bool>,
     /// Routing decisions not yet handed to the ladder.
     decided: Vec<Decision>,
-    /// Live placements of the last hour: when, and the account.
-    live_placed: Vec<(i64, u8)>,
+    /// Live placements of the last hour: when, the account, and whether
+    /// it was placed short.
+    live_placed: Vec<(i64, u8, bool)>,
     /// The table's account order when a probe was last noted.
     probed: [Vec<u8>; 2],
     /// Live placements the caller acted on at an account's last percent
@@ -154,7 +155,7 @@ fn place(kind: Source, sid: Option<u64>, class: Class, rate: f64, life_h: Option
                 if r.decided.len() < NOTED_CAP {
                     r.decided.push(Decision { kind, at: now, sid, class, table: p.to, today, wrong: wrong(class, &p) });
                 }
-                let pick = if p.short && Some(p.to) == today { Pick::None } else { Pick::To { to: p.to, last: p.last } };
+                let pick = if p.short && Some(p.to) == today { Pick::None } else { Pick::To { to: p.to, last: p.last, short: p.short } };
                 (placed_words(&p) + &priced, pick)
             }
             None => (format!("table=-{priced}"), Pick::None),

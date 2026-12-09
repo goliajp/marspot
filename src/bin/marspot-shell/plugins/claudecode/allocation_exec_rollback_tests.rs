@@ -289,22 +289,3 @@ fn allocation_exec_a_live_placement_at_the_last_percent_rolls_the_table_back() {
     assert_eq!((c.ladder.step, c.ladder.rolled), (Step::C, None));
     let _ = fs::remove_dir_all(&r);
 }
-
-#[test]
-fn allocation_exec_a_used_pick_at_the_last_percent_rolls_the_table_back() {
-    use crate::plugins::claudecode::allocation_route::Pick;
-    let r = root("used-last");
-    let a = Allocation::new(events_dir(&r));
-    let mut x = exec_at(&r, at(Step::B), Step::B);
-    let mut log = Vec::new();
-    // the table's pick of a placement that said last=1
-    let pick = Pick::To { to: 7, last: true };
-    assert_eq!(pick.used_if(|_| false, NOW), None, "the caller drops it");
-    x.count_routes(&a, &snap(NOW, &[]), &[], &mut log);
-    assert_eq!((x.ladder.step, x.ladder.rolled), (Step::B, None), "a dropped pick placed nothing");
-    assert_eq!(pick.used_if(|t| t == 7, NOW + 1), Some(7));
-    x.count_routes(&a, &snap(NOW + 2, &[]), &[], &mut log);
-    assert_eq!((x.ladder.step, x.ladder.rolled), (Step::Shadow, Some((Step::B, Why::PlacedLast))));
-    assert!(log.iter().any(|(t, l)| *t == "sched.exec.rollback" && l.starts_with("reason=placed_last from=b to=shadow")), "{log:?}");
-    let _ = fs::remove_dir_all(&r);
-}

@@ -36,7 +36,7 @@ fn scan(a: &mut Allocation, now: i64, logins: &[(u8, &str)], mut accounts: Vec<A
     let profiles: Vec<(u8, Option<String>)> = logins.iter().map(|(p, w)| (*p, Some(w.to_string()))).collect();
     let mut lines = a.logins(&profiles, now);
     lines.extend(a.settled(&mut accounts, now));
-    a.record_more(&Snapshot { now, feed_at: Some(now), accounts, panes: Vec::new(), live: Vec::new() }, &IdMap::default());
+    a.record_more(&Snapshot { now, feed_at: Some(now), accounts, panes: Vec::new(), live: Vec::new(), refused_five: Vec::new() }, &IdMap::default());
     lines
 }
 

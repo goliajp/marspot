@@ -129,6 +129,8 @@ impl Ladder {
     }
 
     /// A pane the table placed live at `placed_at` was refused at `at`.
+    /// The caller hands on neither a pane placed short nor a refusal of
+    /// the five-hour window (see the module of `ladder`).
     pub fn placed_refused(&mut self, placed_at: i64, at: i64) -> Option<Change> {
         if !self.routing_armed() || at - placed_at > PLACED_WINDOW_S {
             return None;
