@@ -24,7 +24,7 @@ fn window(w: &CcWindow) -> CcUsageWindowRender {
         label: w.label.clone(),
         util: w.util.map(|u| u as f32),
         reset_unix: w.reset,
-        span_secs: w.span_secs,
+        span_secs: Some(w.span_secs),
         reset_hm: w.reset.map(|at| {
             let (_, _, h, mi) = cc_usage::local_mdhm(at);
             format!("{h:02}:{mi:02}")

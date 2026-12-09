@@ -11,7 +11,7 @@ fn a_window_without_a_reading_prints_a_dash_and_zero_prints_zero() {
         label: "7d".into(),
         util,
         reset_unix: Some(1_794_538_799),
-        span_secs: 7 * 86_400,
+        span_secs: Some(7 * 86_400),
         reset_hm: "12:00".into(),
     };
     assert_eq!((window(None).percent(), window(None).tag()), ("—".to_string(), "7d — 12:00".to_string()));

@@ -37,7 +37,7 @@ fn cards(read: usize) -> Vec<CcUsageAccountRender> {
 }
 
 /// A frame of the panel with `accounts`, and its frame.
-fn draw(renderer: &mut MetalRenderer, accounts: Vec<CcUsageAccountRender>) -> (Vec<u8>, usize, Rect) {
+pub(super) fn draw(renderer: &mut MetalRenderer, accounts: Vec<CcUsageAccountRender>) -> (Vec<u8>, usize, Rect) {
     let surface = Rc::new(RefCell::new(CcUsageSurface::default()));
     let panes = [pane("api", "", SessionState::Idle), pane("web", "", SessionState::Idle)];
     let n = accounts.len();
@@ -56,7 +56,7 @@ fn draw(renderer: &mut MetalRenderer, accounts: Vec<CcUsageAccountRender>) -> (V
 }
 
 /// The columns and rows, first and last, where `a` and `b` differ.
-fn changed(a: &[u8], b: &[u8], w: usize, keep: impl Fn(usize, usize) -> bool) -> Option<((usize, usize), (usize, usize))> {
+pub(super) fn changed(a: &[u8], b: &[u8], w: usize, keep: impl Fn(usize, usize) -> bool) -> Option<((usize, usize), (usize, usize))> {
     let px = (0..a.len() / 4).filter(|i| a[i * 4..i * 4 + 3] != b[i * 4..i * 4 + 3]).map(|i| (i % w, i / w)).filter(|&(x, y)| keep(x, y));
     px.fold(None, |s, (x, y)| Some(s.map_or(((x, x), (y, y)), |((x0, x1), (y0, y1)): ((usize, usize), (usize, usize))| ((x0.min(x), x1.max(x)), (y0.min(y), y1.max(y))))))
 }

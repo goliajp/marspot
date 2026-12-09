@@ -239,9 +239,9 @@ pub struct CcUsageWindowRender {
     /// the card still draws the row, the timeline draws no bar, because
     /// there is no extent to draw.
     pub reset_unix: Option<i64>,
-    /// Window length in seconds; the timeline bar runs
-    /// `[reset - span, reset]`.
-    pub span_secs: i64,
+    /// Window length in seconds; the timeline bar runs `[reset - span,
+    /// reset]`.  `None`: the length is not known, only the reset is marked.
+    pub span_secs: Option<i64>,
     /// "11:50" — the bar's end label.
     pub reset_hm: String,
 }

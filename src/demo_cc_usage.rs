@@ -14,7 +14,7 @@ pub(crate) fn demo_cc_usage(rect: marspot_term::layout::Rect) -> marspot::ui::co
             label: label.to_string(),
             util: Some(util),
             reset_unix: Some(reset),
-            span_secs: span,
+            span_secs: Some(span),
             reset_hm: hm.to_string(),
         }
     };
