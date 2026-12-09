@@ -46,7 +46,9 @@ Environment:
   FAKE_EMBED_HOLD    while this file exists a turn does not end
   FAKE_EMBED_TAKE_S  seconds the stand-in waits after a turn ends before
                      it takes the next message, as an agent does on a
-                     loaded machine; default 0
+                     loaded machine; default 0.  A message it then takes
+                     is written in the shape described above, the one
+                     seen from the real claude
   FAKE_EMBED_QUEUED  when set, a message that arrives while a turn runs
                      is taken into that turn, as claude takes a message
                      sent mid-turn, logged (`queued<TAB>pid<TAB>text`),

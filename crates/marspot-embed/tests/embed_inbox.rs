@@ -6,7 +6,7 @@ mod support;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use support::{Host, Sandbox};
+use support::{Host, Sandbox, kill9_gone};
 
 /// `marspot-peer send --from tester <to> <text>`, retried until the
 /// name is there.
@@ -185,6 +185,37 @@ fn taken_into_the_turn(shape: &str) {
     let ended = h.wait_line(20, |l| l.contains(&format!("HelperEnded {{ h: HelperId({id})")));
     assert!(ended.contains("why: Done"), "{ended}");
     assert_eq!(sb.logged("turn").len(), 1, "no turn of its own: {:?}", sb.logged("turn"));
+}
+
+/// A say handed over after the helper's end as done was queued, while
+/// the slow thread that ends helpers is busy elsewhere, declines that
+/// end: the helper takes the say as its next turn and only then is
+/// done.  The slow thread is held in the 4 s it waits between two
+/// restores of a resident session whose process was killed twice; the
+/// agent takes its next message 6 s after a turn, so the say is still
+/// pending when the end is reached.
+#[test]
+fn embed_a_say_after_a_queued_done_declines_that_end() {
+    let mut sb = Sandbox::new();
+    sb.extra_env.push(("FAKE_EMBED_TAKE_S".into(), "6".into()));
+    let mut h = sb.host();
+    let w1 = h.start(&sb, "w1");
+    let id = held_helper(&sb, &mut h);
+    kill9_gone(sb.l3_pid(w1));
+    h.wait_line(20, |l| l.contains(&format!("SessionRestored {{ s: SessionId({w1}), how: Resumed }}")));
+    kill9_gone(sb.l3_pid(w1));
+    // the second restore is taken up and waits its spacing
+    std::thread::sleep(Duration::from_millis(300));
+    std::fs::remove_file(sb.hold()).unwrap();
+    h.wait_line(10, |l| l.contains(&format!("HelperState {{ h: HelperId({id}), state: AwaitingInput")));
+    let said = h.cmd(&format!("sayh {id} next - after-the-end"));
+    assert!(said.starts_with("ok sayh"), "{said}");
+    let ended = h.wait_line(40, |l| l.contains(&format!("HelperEnded {{ h: HelperId({id})")));
+    assert!(ended.contains("why: Done"), "{ended}");
+    let facts = std::fs::read_to_string(sb.state().join("events.log")).unwrap();
+    assert!(facts.contains(&format!("helper-end-declined\t{id}\tDone")), "{facts}");
+    let turns = sb.logged("turn");
+    assert!(turns.iter().any(|t| t.ends_with("\tafter-the-end")), "the say was its next turn: {turns:?}");
 }
 
 /// A helper whose agent never takes a say handed to it, waiting for

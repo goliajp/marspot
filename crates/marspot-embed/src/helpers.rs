@@ -249,11 +249,13 @@ pub(crate) fn deadline(m: &Meta) -> Option<SystemTime> {
 /// taken, the ids still pending are the ones reported.
 pub(crate) fn finish(inner: &Inner, id: u64, mut why: EndWhy) -> bool {
     let unread = crate::said::unread_limit(inner);
+    let mut declined = false;
     let taken = {
         let mut t = inner.table();
         match t.sessions.get_mut(&id) {
             Some(l) if l.meta.helper.is_some() && crate::said::declined(l, &why, unread) => {
                 l.ending = false;
+                declined = true;
                 None
             }
             Some(l) if l.meta.helper.is_some() => {
@@ -266,6 +268,9 @@ pub(crate) fn finish(inner: &Inner, id: u64, mut why: EndWhy) -> bool {
             None => crate::helper_queue::take(&mut t, id).map(Err),
         }
     };
+    if declined {
+        let _ = crate::root::log_fact(&inner.root, &format!("helper-end-declined\t{id}\t{why:?}"));
+    }
     let Some(taken) = taken else { return false };
     let (meta, last_screen) = match taken {
         Ok(live) => {
