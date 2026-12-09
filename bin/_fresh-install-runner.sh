@@ -203,8 +203,9 @@ echo "==> after yes for every CLI"
 
 codex_bin() { [ -x "$FRESH/.local/bin/codex" ] || ls "$FRESH"/.codex/packages/standalone/current/bin/codex >/dev/null 2>&1; }
 clis() { [ -x "$FRESH/.local/bin/claude" ] && codex_bin && [ -x "$FRESH/.kimi-code/bin/kimi" ]; }
+inbound() { grep -q '"crossSessionInbound": "accept"' "$SETTINGS" 2>/dev/null; }
 kimi_peer() { grep -q '"marspot"' "$FRESH/.kimi-code/mcp.json" 2>/dev/null && grep -q 'kimi-hook' "$FRESH/.kimi-code/config.toml" 2>/dev/null; }
-hooks() { grep -q 'cc-statusline' "$SETTINGS" 2>/dev/null && grep -q 'claude-hook' "$SETTINGS" 2>/dev/null && kimi_peer; }
+hooks() { grep -q 'cc-statusline' "$SETTINGS" 2>/dev/null && grep -q 'claude-hook' "$SETTINGS" 2>/dev/null && inbound && kimi_peer; }
 deadline=$(( $(date +%s) + WAIT ))
 until { clis && hooks; } || [ "$(date +%s)" -ge "$deadline" ] || ! kill -0 $SHELL_PID 2>/dev/null; do sleep 5; done
 
@@ -272,6 +273,7 @@ check "kimi has the peer server and the inbox hooks" kimi_peer
 check "kimi accepts the configuration it was given" kimi_doctor
 check "status-line hook in the new claude config" grep -q 'cc-statusline' "$SETTINGS"
 check "pane-name hooks in the new claude config" grep -q 'claude-hook' "$SETTINGS"
+check "messages from other sessions accepted in the new claude config" inbound
 check "claude settings still parse" plutil -convert xml1 -o /dev/null "$SETTINGS"
 check "profiles skill in the claude config" test -x "$CLAUDE_CONFIG/skills/marspot-profiles/profiles.sh"
 check "codex has the peer server" grep -q 'mcp_servers.marspot' "$FRESH/.codex/config.toml"
