@@ -1,0 +1,74 @@
+use std::time::{Duration, UNIX_EPOCH};
+
+use super::*;
+use crate::plugins::gemini::Scope;
+use crate::plugins::usage::gemini::{Refused, feed_with, standing_in};
+
+const NOW: i64 = 1_795_600_800;
+const SID: u64 = 77;
+const STARTED: i64 = NOW - 7_200;
+const SEEN: i64 = NOW - 3_000;
+const RESET_AFTER: &str = "│ Usage limit reached for all Pro models. Your quota will reset after 2h. │\n│ ● 1. Stop │";
+const NO_RESET: &str = "│ Usage limit reached for all Pro models. │\n│ ● 1. Stop │";
+
+fn at_unix(t: i64) -> Option<SystemTime> {
+    Some(UNIX_EPOCH + Duration::from_secs(t as u64))
+}
+
+/// The shell before the restart: it sees the dialog at `SEEN` on a
+/// session file last written before it, and hears it into the feed
+/// as the plugin does, the reset only when gemini gave it.
+fn feed_before(screen: fn(u64) -> Option<String>) -> String {
+    let mut p = AllocPass { screen, ..AllocPass::default() };
+    let d = p.read(SID, 1, STARTED, at_unix(SEEN - 60), SEEN).dialog.expect("the dialog");
+    feed_with(vec![Refused { profile: 1, scope: d.scope, at: d.at, resets: d.stated.then_some(d.resets_at) }], SEEN)
+}
+
+fn after_restart(screen: fn(u64) -> Option<String>, feed: &str) -> AllocPass {
+    let mut p = AllocPass { screen, ..AllocPass::default() };
+    p.dialogs.before = standing_in(feed, NOW);
+    p
+}
+
+/// A dialog still up after a shell restart is the refusal the feed
+/// holds: it keeps the time it was first seen, so a "reset after" in it
+/// and the day a refusal with no reset stands do not move later.
+#[test]
+fn gemini_dialog_still_up_after_a_restart_keeps_its_first_time() {
+    let screens: [(fn(u64) -> Option<String>, Option<i64>); 2] = [(|_| Some(RESET_AFTER.into()), Some(SEEN + 7_200)), (|_| Some(NO_RESET.into()), None)];
+    for (screen, reset) in screens {
+        let feed = feed_before(screen);
+        assert_eq!(standing_in(&feed, NOW), [Refused { profile: 1, scope: Scope::Pro, at: SEEN, resets: reset }], "{feed}");
+        let mut p = after_restart(screen, &feed);
+        let d = p.read(SID, 1, STARTED, at_unix(SEEN - 60), NOW).dialog.expect("still up");
+        assert_eq!((d.at, d.stated.then_some(d.resets_at)), (SEEN, reset), "{feed}");
+        let d = p.read(SID, 1, STARTED, at_unix(SEEN - 60), NOW + 600).dialog.unwrap();
+        assert_eq!(d.at, SEEN, "and on the reads after");
+        // what the plugin hears again is that refusal, not a newer one
+        let again = feed_with(vec![Refused { profile: 1, scope: d.scope, at: d.at, resets: d.stated.then_some(d.resets_at) }], NOW);
+        assert_eq!(standing_in(&again, NOW), standing_in(&feed, NOW));
+    }
+}
+
+/// With no refusal of its own standing in the feed, a dialog is timed
+/// when it is first seen, as before: none at all, another account's,
+/// other models, one from before its gemini started, one the session
+/// file was written after, or one whose day has passed.
+#[test]
+fn gemini_dialog_with_no_earlier_refusal_of_its_own_is_timed_when_seen() {
+    let screen: fn(u64) -> Option<String> = |_| Some(NO_RESET.into());
+    let feed = feed_before(screen);
+    let cases: [(&str, String, u8, i64, i64, i64); 6] = [
+        ("no feed", String::new(), 1, STARTED, SEEN - 60, NOW),
+        ("another account", feed.clone(), 2, STARTED, SEEN - 60, NOW),
+        ("other models", feed_with(vec![Refused { profile: 1, scope: Scope::Model("gemini-2.5-flash".into()), at: SEEN, resets: None }], SEEN), 1, STARTED, SEEN - 60, NOW),
+        ("a gemini started after it", feed.clone(), 1, SEEN + 60, SEEN - 60, NOW),
+        ("a turn written after it", feed.clone(), 1, STARTED, SEEN + 60, NOW),
+        ("its day has passed", feed.clone(), 1, STARTED, SEEN - 60, SEEN + 86_400),
+    ];
+    for (why, feed, profile, started, written, now) in cases {
+        let mut p = after_restart(screen, &feed);
+        let d = p.read(SID, profile, started, at_unix(written), now).dialog.expect("the dialog");
+        assert_eq!(d.at, now, "{why}");
+    }
+}

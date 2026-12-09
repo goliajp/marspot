@@ -257,3 +257,6 @@ fn allocation_level2_searches_finding_the_standing_structure_again_are_said_once
     assert_eq!(line, format!("plan=000000ab searches=1001 unheld=991 since={}", NOW + 2));
     assert_eq!(again.note("unheld", 0xab, NOW + 3602), None);
 }
+
+#[path = "allocation_level2_hold_tests.rs"]
+mod hold;

@@ -22,7 +22,8 @@ use marspot::settings::AgentAllocation;
 
 use super::alloc::{GeminiAlloc, Move, PaneIn, Snapshot, events_dir};
 use super::pane::{config_dir, handoff_homes, profile_switch_op};
-use super::quota::{How, Refusal, Scope, from_screen};
+use super::dialog_clock::{DialogClock, On};
+use super::quota::{How, Refusal, from_screen};
 use super::screen::{asks_approval, has_typed, is_busy};
 pub(super) use super::see::tool_running;
 use super::{GeminiPlugin, session_by_id};
@@ -105,9 +106,7 @@ pub(super) struct AllocPass {
     core: Option<GeminiAlloc>,
     pub(super) dir: Option<PathBuf>,
     looks: IdMap<u64, Look>,
-    /// When each pane's quota dialog was first seen, while it stays up
-    /// on the same gemini: the gemini's start, the dialog's scope, when.
-    dialog_since: IdMap<u64, (i64, Scope, i64)>,
+    pub(super) dialogs: DialogClock,
     moved_at: IdMap<u64, Instant>,
     pub(super) focused: Option<u64>,
     pub(super) screen: fn(u64) -> Option<String>,
@@ -116,28 +115,21 @@ pub(super) struct AllocPass {
 impl Default for AllocPass {
     fn default() -> AllocPass {
         let screen: fn(u64) -> Option<String> = |sid| marspot::pane_read::screen(sid, 0).ok();
-        AllocPass { core: None, dir: None, looks: IdMap::default(), dialog_since: IdMap::default(), moved_at: IdMap::default(), focused: None, screen }
+        AllocPass { core: None, dir: None, looks: IdMap::default(), dialogs: DialogClock::default(), moved_at: IdMap::default(), focused: None, screen }
     }
 }
 
 impl AllocPass {
-    fn read(&mut self, sid: u64, started: i64, written: Option<SystemTime>, now: i64) -> Look {
+    fn read(&mut self, sid: u64, profile: u8, started: i64, written: Option<SystemTime>, now: i64) -> Look {
         let got = (self.screen)(sid);
         let screen = got.as_deref().unwrap_or_default();
-        // timed from when it was first seen, so a "reset after" in it
-        // does not move with every read; a gemini just started has not
-        // drawn yet, and a dialog then is the one that ended the last
+        // a gemini just started has not drawn yet, and a dialog then is
+        // the one that ended the last
         let shown = (now - started >= DRAWN_S).then(|| from_screen(screen, now)).flatten();
         let dialog = match shown {
-            Some(d) => {
-                let kept = self.dialog_since.get(&sid).filter(|(by, scope, _)| *by == started && *scope == d.scope).map(|(_, _, t)| *t);
-                if kept.is_none() {
-                    self.dialog_since.insert(sid, (started, d.scope, now));
-                }
-                from_screen(screen, kept.unwrap_or(now))
-            }
+            Some(d) => from_screen(screen, self.dialogs.at(sid, &On { profile, started, written }, &d.scope, now)),
             None => {
-                self.dialog_since.remove(&sid);
+                self.dialogs.gone(sid);
                 None
             }
         };
@@ -160,7 +152,7 @@ impl AllocPass {
     /// last read showed gemini busy and its gap has passed.  A gemini
     /// that has not drawn yet shows the last one's screen: none of it is
     /// kept, or it would stand for the whole stretch.
-    fn look(&mut self, s: &AllocSeen, now: i64) -> Option<Look> {
+    fn look(&mut self, s: &AllocSeen, profile: u8, now: i64) -> Option<Look> {
         if self.looks.get(&s.sid).is_some_and(|l| l.written != s.written || l.started != s.started_at || l.at - l.started < DRAWN_S) {
             self.looks.remove(&s.sid);
         }
@@ -172,9 +164,9 @@ impl AllocPass {
             if !(l.busy && gap.is_some_and(|g| now - l.at >= *g)) {
                 return Some(l.clone());
             }
-            return Some(self.read(s.sid, s.started_at, s.written, now));
+            return Some(self.read(s.sid, profile, s.started_at, s.written, now));
         }
-        quiet_for(s).is_some_and(|q| q >= QUIET).then(|| self.read(s.sid, s.started_at, s.written, now))
+        quiet_for(s).is_some_and(|q| q >= QUIET).then(|| self.read(s.sid, profile, s.started_at, s.written, now))
     }
 
     /// Why pane `s` is to stay though quiet, if it is.
@@ -207,16 +199,16 @@ impl GeminiPlugin {
     pub(super) fn allocate(&mut self, host: &dyn PluginHost, mode: AgentAllocation, seen: Vec<AllocSeen>, now: i64) {
         let live: Vec<u64> = seen.iter().map(|s| s.sid).collect();
         self.alloc.looks.retain(|sid, _| live.contains(sid));
-        self.alloc.dialog_since.retain(|sid, _| live.contains(sid));
+        self.alloc.dialogs.retain(&live);
         self.alloc.moved_at.retain(|sid, t| live.contains(sid) && t.elapsed() < MOVE_GAP);
         let mut panes = Vec::new();
         let mut written = HashMap::new();
         for s in seen {
             let Some(pane) = self.panes.get(&s.sid) else { continue };
-            let look = self.alloc.look(&s, now);
+            let (profile, model) = (pane.profile.unwrap_or(0), pane.model.clone());
+            let look = self.alloc.look(&s, profile, now);
             let held = self.alloc.held(&s, look.as_ref());
             written.insert(s.sid, (s.started_at, s.written));
-            let (profile, model) = (pane.profile.unwrap_or(0), pane.model.clone());
             let quiet = quiet_for(&s).is_some_and(|q| q >= QUIET);
             let on_screen = look.and_then(|l| l.dialog);
             // "Stop" in the dialog leaves no refusal in the session file that
@@ -279,7 +271,10 @@ impl GeminiPlugin {
     fn still_clear(&mut self, sid: u64, started: i64, written: Option<SystemTime>, now: i64) -> bool {
         match self.alloc.looks.get(&sid) {
             Some(l) if l.at == now => l.held.is_none(),
-            _ => self.alloc.read(sid, started, written, now).held.is_none(),
+            _ => {
+                let profile = self.panes.get(&sid).and_then(|p| p.profile).unwrap_or(0);
+                self.alloc.read(sid, profile, started, written, now).held.is_none()
+            }
         }
     }
 
@@ -306,3 +301,7 @@ impl GeminiPlugin {
 #[cfg(test)]
 #[path = "alloc_wire_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "alloc_wire_restart_tests.rs"]
+mod restart_tests;

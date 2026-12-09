@@ -102,6 +102,24 @@ pub(super) fn forget() {
     *heard_lock() = Heard::default();
 }
 
+/// The refusals standing at `now` in the feed `body` this module
+/// wrote, as the shell found it when it started: a refusal seen before
+/// a restart keeps its time when it is seen again.
+pub(in crate::plugins) fn standing_in(body: &str, now: i64) -> Vec<Refused> {
+    let mut out = Vec::new();
+    for a in super::feed_load::load(body) {
+        let Some(profile) = super::samples::profile_of(&a.name) else { continue };
+        for m in a.models.iter().filter(|m| !over(&m.window, now)) {
+            out.push(Refused { profile, scope: Scope::of_label(&m.label), at: m.window.seen.min(now), resets: m.window.reset });
+        }
+    }
+    out
+}
+
+fn over(w: &Window, now: i64) -> bool {
+    w.reset.map_or(w.seen + DAY_S <= now, |r| r <= now)
+}
+
 /// One account per numbered profile; the default home only when there
 /// is none and gemini has made its directory there.  Each carries what
 /// its login file says of the login.
@@ -139,13 +157,24 @@ pub(super) fn with_refusals(mut fresh: Vec<Account>, held: &[Account], heard: &H
             let scope = Scope::of_label(&m.label);
             heard.answers.iter().any(|(p, model, at)| *p == profile && *at > m.window.seen && scope.covers(Some(model)))
         };
-        let over = |m: &ModelWindow| m.window.reset.map_or(m.window.seen + DAY_S <= now, |r| r <= now);
-        models.retain(|m| !over(m) && !answered(m));
+        models.retain(|m| !over(&m.window, now) && !answered(m));
         marspot_sort::by_key(&mut models, |m| m.label.clone());
         a.last_read = models.iter().map(|m| m.window.seen).max().unwrap_or(0);
         a.models = models;
     }
     fresh
+}
+
+/// The feed a pass writes when these refusals were heard: a row per
+/// account they name.
+#[cfg(test)]
+pub(in crate::plugins) fn feed_with(refusals: Vec<Refused>, now: i64) -> String {
+    let mut profiles: Vec<u8> = refusals.iter().map(|r| r.profile).collect();
+    profiles.sort_unstable();
+    profiles.dedup();
+    let fresh = profiles.iter().map(|p| Account { name: format!("Gemini {p}"), ..Account::default() }).collect();
+    let rows = with_refusals(fresh, &[], &Heard { refusals, answers: Vec::new() }, now);
+    super::feed::render_rows(rows.iter(), now)
 }
 
 #[cfg(test)]

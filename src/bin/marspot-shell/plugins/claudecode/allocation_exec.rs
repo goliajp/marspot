@@ -1,35 +1,35 @@
 //! The planner's executor and the ladder that lets it act, on the scan
 //! worker.
 //!
-//! Every planned switch is a timed restart (`sched::level2::exec`): once
-//! its window is open the session is told it moves in a minute, and a
-//! minute later it is switched, whatever runs in it, unless a person is
-//! typing in the pane.  Each scan asks the rule what to do with every
-//! committed switch whose window is open.  Below step C (the dry run,
-//! at shadow, A and B alike) each answer is written once as a
+//! Every planned switch is a timed restart (`sched::level2::exec`):
+//! once its window is open the session is told it moves in a minute,
+//! and a minute later it is switched, whatever runs in it, unless a
+//! person is typing in the pane.  Each scan asks the rule what to do
+//! with every committed switch whose window is open.  Below step C (the
+//! dry run, at shadow, A and B alike) each answer is written once as a
 //! `would_notify` or `would_switch` fact with what decided it and what
 //! was running, read back from the event log and decided again from
-//! that record alone; the ladder counts each rehearsed notice followed a
-//! minute later by a rehearsed switch whose record replays toward C, and
-//! each as routing evidence toward A.  The routing table's decisions are
-//! judged for A once their outcome window is over (`evidence`).  A
-//! would-be notice is taken as sent while rehearsing, so the switch
-//! after it is rehearsed too; none of these is carried into a live
-//! step.  The plan is held from calling a window missed while a notice
-//! runs, rehearsed or sent, and before a window that opens later, in
-//! the dry run the same as once the executor acts: what is rehearsed is
-//! what acting would do.  From C
-//! it acts: the notice goes to the session's inbox, and a minute later
-//! the switch is handed to the main thread as an order with what was
-//! running logged (at C only for panes nobody is at, at most the
-//! profile's fleet switches a day, a notice holding its place); a
-//! notice not delivered by then is called off.  A pane its account
-//! refused is left to the refusal path, which takes over a notice or an
-//! order of the executor's that runs, delivered or on its way
-//! (`handed`).  A notice sent before a restart is read back from the
-//! event log with its delivery and its switch comes at the first
-//! deadline, plan or not; every call-off is a `switch` fact too.  Every
-//! switch and notice is checked against the five rollback conditions.  At E, under strict protection, the waits
+//! that record alone; the ladder counts each rehearsed notice followed
+//! a minute later by a rehearsed switch whose record replays toward C,
+//! and each as routing evidence toward A.  The routing table's
+//! decisions are judged for A once their outcome window is over
+//! (`evidence`).  A would-be notice is taken as sent while rehearsing,
+//! so the switch after it is rehearsed too; none of these is carried
+//! into a live step.  The plan is held from calling a window missed
+//! while a notice runs, rehearsed or sent, and before a window that
+//! opens later, in the dry run the same as once the executor acts: what
+//! is rehearsed is what acting would do.  From C it acts: the notice
+//! goes to the session's inbox, and a minute later the switch is handed
+//! to the main thread as an order with what was running logged (at C
+//! only for panes nobody is at, at most the profile's fleet switches a
+//! day, a notice holding its place); a notice not delivered by then is
+//! called off.  A pane its account refused is left to the refusal path,
+//! which takes over a notice or an order of the executor's that runs,
+//! delivered or on its way (`handed`).  A notice sent before a restart
+//! is read back from the event log with its delivery and its switch
+//! comes at the first deadline, plan or not; every call-off is a
+//! `switch` fact too.  Every switch and notice is checked against the
+//! five rollback conditions.  At E, under strict protection, the waits
 //! the plan would impose are rehearsed, and one that would hold an
 //! attended pane is recorded.
 //!
