@@ -53,11 +53,17 @@ pub(super) fn plan(e: &mut Eval, best: &[Sched], mode: Mode, active: usize, char
             // pane's own earliest moment, wherever it goes
             let at_late = from.and_then(|j| g.late[j]) == Some(hop.at as usize);
             let late = averts && (drains.is_none() || at_late);
+            let on_renewal = h == 0 && g.renews[hop.to as usize] == Some(hop.at as usize);
             // the window's length is taken as worked out: `t_dead` less the
             // opening moved up to it differs from the lead by rounding, and
             // a clean rest's chance taken on that falls under the stopping
-            // rule's for about half of them
-            let floor = if late { t_open.min(pane.earliest_h.max(0.0)) } else { t_open };
+            // rule's for about half of them.  A return placed on the renewal
+            // of a target that does not take the pane now never opens before
+            // the renewal: whatever executes the window moves the pane once
+            // it opens.  One whose target takes it now may open earlier and
+            // use up what lapses there
+            let waits = on_renewal && !g.admits(input, p, hop.to as usize);
+            let floor = if late && !waits { t_open.min(pane.earliest_h.max(0.0)) } else { t_open };
             let w = if late { (t_dead - floor).min(lead(pane)) } else { t_dead - t_open };
             let t_open = if late { floor.max(t_dead - lead(pane)) } else { t_open };
             switches.push(Switch {
@@ -72,7 +78,7 @@ pub(super) fn plan(e: &mut Eval, best: &[Sched], mode: Mode, active: usize, char
                 gain,
                 gain_eff,
                 carried: old.is_some(),
-                on_renewal: h == 0 && g.renews[hop.to as usize] == Some(hop.at as usize),
+                on_renewal,
             });
             from = Some(hop.to as usize);
         }
