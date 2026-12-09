@@ -66,21 +66,33 @@ fn hooks_in(v: &Value) -> Vec<(String, Vec<Value>)> {
     }
 }
 
-/// Whether the user settings session `m` reads name a value for
-/// [`INBOUND_KEY`]: that is the person's choice, and the file written
-/// for the session, which outranks it, leaves the key out.  A project's
-/// value may only tighten the user's in Claude Code, so it is not asked.
-/// A user file that cannot be read or is not a JSON object may still
-/// hold a value Claude Code honours, so it counts as set; only a
-/// missing file is no choice.
+/// Whether the settings session `m` reads beside the one written for
+/// it name a value for [`INBOUND_KEY`] of a person's choosing; the file
+/// written for the session then leaves the key out.  Any value in the
+/// account's `settings.json` counts, since that file outranks it.  In
+/// the working directory's `.claude/settings.json` and
+/// `.claude/settings.local.json` anything but "accept" counts: Claude
+/// Code honours a stricter project value over every other file, and
+/// ignores a project's "accept" when another file is stricter, so
+/// "accept" there is still written for the session.  A file that cannot
+/// be read or is not a JSON object may still hold a value Claude Code
+/// honours, so it counts as set; only a missing file is no choice.
 pub(crate) fn person_set_inbound(m: &Meta, plan: &Plan) -> bool {
-    if !reads_source(plan, "user") {
-        return false;
-    }
-    match std::fs::read_to_string(m.config_dir.join("settings.json")) {
+    let files = [
+        ("user", m.config_dir.join("settings.json")),
+        ("project", m.cwd.join(".claude").join("settings.json")),
+        ("local", m.cwd.join(".claude").join("settings.local.json")),
+    ];
+    files.iter().filter(|(source, _)| reads_source(plan, source)).any(|(source, p)| names_inbound(p, *source == "user"))
+}
+
+/// Whether settings file `p` names a value for [`INBOUND_KEY`], an
+/// "accept" only when `accept_counts`; see [`person_set_inbound`].
+fn names_inbound(p: &Path, accept_counts: bool) -> bool {
+    match std::fs::read_to_string(p) {
         Err(e) => e.kind() != std::io::ErrorKind::NotFound,
         Ok(text) => match marspot_json::parse(&text) {
-            Ok(v @ Value::Obj(_)) => v.get(INBOUND_KEY).is_some(),
+            Ok(v @ Value::Obj(_)) => v.get(INBOUND_KEY).is_some_and(|x| accept_counts || x.str() != Some(ACCEPT)),
             _ => true,
         },
     }

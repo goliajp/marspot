@@ -10,7 +10,8 @@
 //! leaves out the user's settings and with them the hooks the app put
 //! there.  That file also sets `crossSessionInbound` to "accept", as
 //! the app does in the accounts' settings, unless the user settings the
-//! session reads name a value of their own.  Likewise the host's `--mcp-config` servers and marspot's own
+//! session reads name a value of their own, or its project settings a
+//! stricter one.  Likewise the host's `--mcp-config` servers and marspot's own
 //! server (`marspot-peer mcp`, which reaches the host through
 //! `MARSPOT_CONTROL`) go into one MCP file.  Both are written again on
 //! every launch, from the flags as the host gave them, and removed with
