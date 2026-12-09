@@ -103,6 +103,24 @@ fn a_cycle_keeps_the_model_and_effort_it_was_on() {
     assert!(line.contains("--model 'claude-fable-5-1[1m]'"), "quoted, or the shell globs it: {line}");
     assert!(line.contains("--effort medium"), "{line}");
 
+    // An effort never observed is named as the default, not left to the
+    // shared settings file.
+    let high = CliChoice { model: Some("claude-opus-5-5".into()), effort: Some("high".into()) };
+    let unseen = CliChoice { model: Some("claude-opus-5-5".into()), effort: None };
+    let resume_line = |c: &CliChoice| {
+        let op = profile_cycle_op(Some(&resume_word()), "u-1", true, 4, fid(4242), None, 4200, None, c, 0).expect("cycle");
+        op.steps
+            .iter()
+            .find_map(|s| match &s.kind {
+                pty_op::StepKind::Send(bytes) if s.label == "resume" => Some(String::from_utf8_lossy(bytes).into_owned()),
+                _ => None,
+            })
+            .expect("a resume line")
+    };
+    assert!(resume_line(&high).contains("--effort high"));
+    let line = resume_line(&unseen);
+    assert!(line.contains(&format!("--effort {}", crate::plugins::claudecode::launch_model::DEFAULT_EFFORT)), "{line}");
+
     // Without a model there is no line at all: a claude started
     // without `--model` takes the shared settings file's default, which
     // any session's `/model` rewrites for every account.

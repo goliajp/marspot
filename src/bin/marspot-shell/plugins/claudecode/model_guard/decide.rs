@@ -56,21 +56,19 @@ pub(super) enum Act {
     /// nothing was known about the model before it, or it is marspot's
     /// own write and leaves the model as it was.
     Adopt,
-    /// The model changed: under managed, put the earlier one back
-    /// unless a `/model` was confirmed.
-    PutBack { to: Option<Value>, back: Option<Value> },
-    /// The model changed and stays.
-    Keep { from: Option<Value>, to: Option<Value> },
+    /// The model changed.  Marspot never writes it back: the shared
+    /// default is the owner's, and every claude marspot starts names its
+    /// model.
+    Changed { from: Option<Value>, to: Option<Value> },
     /// Something other than the model changed.
     Tell,
 }
 
-/// What marspot does when the file goes from `before` to `now`.
-/// `managed` is the setting; `own` says marspot itself wrote `now`.  An
-/// own write that changes the model is a change of model like any
-/// other: what marspot wrote may carry a model someone else had just put
-/// there.
-pub(super) fn act(before: &Seen, now: &Seen, managed: bool, own: bool) -> Act {
+/// What marspot does when the file goes from `before` to `now`.  `own`
+/// says marspot itself wrote `now`.  An own write that changes the model
+/// is a change of model like any other: what marspot wrote may carry a
+/// model someone else had just put there.
+pub(super) fn act(before: &Seen, now: &Seen, own: bool) -> Act {
     if before == now {
         return Act::Nothing;
     }
@@ -83,8 +81,7 @@ pub(super) fn act(before: &Seen, now: &Seen, managed: bool, own: bool) -> Act {
     if from == to.as_ref() {
         return if own { Act::Adopt } else { Act::Tell };
     }
-    let (from, to) = (from.cloned(), to.clone());
-    if managed { Act::PutBack { to, back: from } } else { Act::Keep { from, to } }
+    Act::Changed { from: from.cloned(), to: to.clone() }
 }
 
 #[cfg(test)]

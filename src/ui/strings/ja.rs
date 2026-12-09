@@ -25,7 +25,7 @@ fn text(m: Msg) -> &'static str {
         Msg::HelperStrip => "ヘルパーをペインの下に一覧表示",
         Msg::CircledDigitsWide => "丸数字を2セル幅で表示",
         Msg::ClaudeCodeReportsModel => "Claude Codeから使用モデルを取得",
-        Msg::ClaudeCodeGuardModel => "全アカウント共通のデフォルトモデルを保護",
+        Msg::ClaudeCodeGuardModel => "/modelの送信前に確認（全アカウントのデフォルトモデルが変わります）",
         Msg::ClaudeCodeSchedProfile => "アカウント間のペイン切り替え",
         Msg::CodexSchedCredits => "Codexの有料credits",
         Msg::WheelSpeed => "ホイールの速度",
@@ -40,7 +40,7 @@ fn text(m: Msg) -> &'static str {
         Msg::CostClaudeCodeReportsModel => {
             "Claude Codeの設定にステータスラインを追加します。既存の設定は引き継がれ、オフにすると元に戻ります"
         }
-        Msg::CostClaudeCodeGuardModel => "/modelは送信前に確認します。確認されていない変更は元に戻します",
+        Msg::CostClaudeCodeGuardModel => "ペインで入力した/modelは送信前に確認し、プログラムが送る/modelは送信しません",
         Msg::CostCodexSchedCredits => "「最後に使う」では週の枠を使い切ったアカウントのペインを、知らせてから1分後にプラン枠の残るアカウントへ移します。他の2つは今は移しません",
         Msg::CostClaudeCodeSchedProfile => "確認しながら段階的に有効化。切り替えは1分前に知らせ、会話を読み直します。積極的なほど切り替えが増え、Fable枠の失効が減ります",
         Msg::CostWheelSpeed => "速いほど少ない操作で届きますが、行き過ぎやすくなります",
@@ -297,9 +297,6 @@ fn write(a: Arg<'_>, out: &mut dyn fmt::Write) -> fmt::Result {
         Arg::WindowFull(n) => write!(out, "このウィンドウにはすでに {n} 個のペインがあり、これ以上置けません"),
         Arg::RanFor { minutes: m @ 0..60 } => write!(out, "{m}分"),
         Arg::RanFor { minutes: m } => write!(out, "{}時間{}分", m / 60, m % 60),
-        Arg::ModelPutBack { to, back } => {
-            write!(out, "全アカウント共通のClaude Codeのデフォルトモデルが確認なしで{to}に変更されたため、{back}に戻しました")
-        }
         Arg::ModelNowIs(to) => write!(out, "全アカウント共通のClaude Codeのデフォルトモデルは{to}になりました"),
         Arg::WebOpening(url) => write!(out, "{url} を開いています…"),
         Arg::WebPageRow(url) => write!(out, "ウェブページ {url}"),

@@ -384,9 +384,7 @@ pub(super) fn reclaim_op(
     // default: without one there is no line. Quoted: `[1m]` is a glob
     // to a shell.
     cmd = cmd.arg("--model").quoted_arg(choice.model.clone()?);
-    if let Some(effort) = &choice.effort {
-        cmd = cmd.arg("--effort").arg(effort.clone());
-    }
+    cmd = cmd.arg("--effort").arg(super::launch_model::effort_or_default(choice.effort.as_deref()).to_string());
     let flags = crate::plugins::handoff::launch_flags::for_start(Some(sid), crate::plugins::handoff::Agent::Claude, project_dir);
     let line = flags.append(cmd).to_bytes()?;
     // Reclaiming parks claude and brings it back later. Anything the

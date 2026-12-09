@@ -4,7 +4,6 @@
 use super::decide::{act, Act, Seen};
 use super::*;
 use marspot::fs_watch::Watcher;
-use marspot::settings::CcModel;
 use marspot::ui::strings::{t, text, Arg, Msg};
 use marspot_peer::json::Value;
 
@@ -65,10 +64,9 @@ impl Entry {
 
     /// The file may have changed: look, and do what the change calls for.
     pub(super) fn look(&mut self) {
-        let managed = marspot::settings::get().cc_model == CcModel::Managed;
         let mut now = read(&self.path);
         for _ in 0..SETTLE_TRIES {
-            if act(&self.seen, &now, managed, false) != Act::Wait {
+            if act(&self.seen, &now, false) != Act::Wait {
                 break;
             }
             std::thread::sleep(SETTLE);
@@ -76,7 +74,7 @@ impl Entry {
         }
         let own = matches!(&now, Seen::Whole { text, .. } if take_own(&self.path, text));
         let file = self.path.display().to_string();
-        match act(&self.seen, &now, managed, own) {
+        match act(&self.seen, &now, own) {
             Act::Nothing => {}
             Act::Wait => marspot::lx_info!("svc.cc_model.not_whole", "the shared Claude Code settings are not a whole text; nothing done", file = file.as_str()),
             Act::Adopt => self.seen = now,
@@ -85,61 +83,22 @@ impl Entry {
                 tell(t(Msg::ClaudeSettingsChanged).to_string());
                 self.seen = now;
             }
-            Act::Keep { from, to } => self.keep(now, &from, &to, "manual"),
-            Act::PutBack { to, back } if take_confirmation(Instant::now()) => self.keep(now, &back, &to, "confirmed"),
-            Act::PutBack { to, back } => self.put_back(now, &to, &back),
+            Act::Changed { from, to } => self.changed(now, &from, &to),
         }
     }
 
-    fn keep(&mut self, now: Seen, from: &Option<Value>, to: &Option<Value>, why: &str) {
+    fn changed(&mut self, now: Seen, from: &Option<Value>, to: &Option<Value>) {
         let file = self.path.display().to_string();
         let (from, to) = (model_name(from), model_name(to));
         marspot::lx_info!(
             "svc.cc_model.changed",
-            "the default model all Claude Code accounts share changed and is kept",
+            "the default model all Claude Code accounts share changed",
             file = file.as_str(),
             from = from.as_str(),
-            to = to.as_str(),
-            why = why
+            to = to.as_str()
         );
         tell(text(Arg::ModelNowIs(&to)));
         self.seen = now;
-    }
-
-    /// Change the model in the file's text as it is now back to what it
-    /// was, through the link, leaving every other key as it is now.
-    fn put_back(&mut self, now: Seen, to: &Option<Value>, back: &Option<Value>) {
-        let Seen::Whole { text: current, .. } = &now else { return };
-        let file = self.path.display().to_string();
-        let two = |s: &Seen| matches!(s, Seen::Whole { text, .. } if model_key::has_two_models(text));
-        let edited = if two(&self.seen) || two(&now) {
-            Err("more than one model key in the settings, and readers differ on which counts".to_string())
-        } else {
-            model_key::with_model(current, back.as_ref()).ok_or_else(|| "the model cannot be changed in the text alone".to_string())
-        };
-        let done = edited.and_then(|edited| {
-            let written = crate::plugins::claudecode::write_through_symlink(&self.path, &edited);
-            written.map(|()| edited).map_err(|e| e.to_string())
-        });
-        let (to_name, back_name) = (model_name(to), model_name(back));
-        match done {
-            Ok(edited) => {
-                marspot::lx_info!(
-                    "svc.cc_model.put_back",
-                    "the default model all Claude Code accounts share changed without confirmation and was put back",
-                    file = file.as_str(),
-                    to = to_name.as_str(),
-                    back = back_name.as_str()
-                );
-                tell(text(Arg::ModelPutBack { to: &to_name, back: &back_name }));
-                self.seen = Seen::of_text(edited);
-            }
-            Err(e) => {
-                marspot::lx_warn!("svc.cc_model.put_back_failed", &e, file = file.as_str(), to = to_name.as_str());
-                tell(text(Arg::ModelNowIs(&to_name)));
-                self.seen = now;
-            }
-        }
     }
 }
 

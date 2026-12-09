@@ -113,11 +113,6 @@ const SAMPLES: &[(Arg<'static>, &str, &[&str])] = &[
     (Arg::HelpersOf(3), "helpers (3)…", &["3"]),
     (Arg::RanFor { minutes: 4 }, "4m", &["4"]),
     (Arg::RanFor { minutes: 135 }, "2h 15m", &["2", "15"]),
-    (
-        Arg::ModelPutBack { to: "fable", back: "opus" },
-        "Claude Code's default model for every account was changed to fable without confirmation; it was put back to opus",
-        &["fable", "opus"],
-    ),
     (Arg::ModelNowIs("sonnet"), "Claude Code's default model for every account is now sonnet", &["sonnet"]),
     (
         Arg::InstallAsk { cli: "codex", place: "~/.codex", megabytes: 740 },
