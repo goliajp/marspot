@@ -64,23 +64,30 @@ fn open(a: &Allocation, p: &PaneIn, hold: Hold, now: i64) -> (u32, Option<i64>) 
     (o.tasks as u32, o.oldest_s)
 }
 
-/// Each pane's background tasks and the oldest one's age at the last
-/// scan, for the refusal path on the main thread to log with its move.
-static OPEN: Mutex<Vec<(u64, u32, Option<i64>)>> = Mutex::new(Vec::new());
+/// Each pane's background tasks, the oldest one's age and the scan's
+/// time, at the last scan, for the main thread to log with its moves.
+static OPEN: Mutex<Vec<(u64, u32, Option<i64>, i64)>> = Mutex::new(Vec::new());
 
 pub(in crate::plugins::claudecode) fn publish_open(a: &Allocation, snap: &Snapshot, holds: &IdMap<u64, Hold>) {
     let v = snap.panes.iter().take(CAP).map(|p| {
         let (tasks, oldest) = open(a, p, holds.get(&p.sid).copied().unwrap_or_default(), snap.now);
-        (p.sid, tasks, oldest)
+        (p.sid, tasks, oldest, snap.now)
     });
     *OPEN.lock().unwrap_or_else(PoisonError::into_inner) = v.collect();
+}
+
+/// Pane `sid`'s background tasks at the last scan and the oldest one's
+/// age at `now`; `None` when the last scan did not list it.
+pub(in crate::plugins::claudecode) fn open_at(sid: u64, now: i64) -> Option<(u32, Option<i64>)> {
+    let v = OPEN.lock().unwrap_or_else(PoisonError::into_inner);
+    v.iter().find(|e| e.0 == sid).map(|(_, tasks, oldest, at)| (*tasks, oldest.map(|s| s + (now - at).max(0))))
 }
 
 /// `tasks=<n>/oldest_s=<s|->` of pane `sid` at the last scan, `-` unread.
 pub(in crate::plugins::claudecode) fn open_word(sid: u64) -> String {
     let v = OPEN.lock().unwrap_or_else(PoisonError::into_inner);
     match v.iter().find(|e| e.0 == sid) {
-        Some((_, tasks, oldest)) => format!("tasks={tasks}/oldest_s={}", oldest.map_or("-".to_string(), |s| s.to_string())),
+        Some((_, tasks, oldest, _)) => format!("tasks={tasks}/oldest_s={}", oldest.map_or("-".to_string(), |s| s.to_string())),
         None => "tasks=-/oldest_s=-".to_string(),
     }
 }

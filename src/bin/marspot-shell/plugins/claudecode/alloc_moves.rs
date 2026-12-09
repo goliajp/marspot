@@ -54,7 +54,8 @@ impl ClaudecodePlugin {
         view
     }
 
-    /// A `moved` fact: from where to where, why, and what chose it.
+    /// A `moved` fact: from where to where, why, and what chose it; and
+    /// an `interrupted` fact when the pane ran background tasks.
     ///
     /// `why` may carry words after the reason, such as the accounts a
     /// pane leaving early was ranked among; those accounts are `among`.
@@ -78,7 +79,19 @@ impl ClaudecodePlugin {
             Some(i) => format!("from=P{from} why={why} {}{rule}", i.encode()),
             None => format!("from=P{from} why={why}"),
         };
-        let ev = Event { at: rooms::unix_now(), sid, kind: "moved".into(), profile: Some(to), class: class_word(class).into(), detail };
+        let at = rooms::unix_now();
+        let ev = Event { at, sid, kind: "moved".into(), profile: Some(to), class: class_word(class).into(), detail };
+        match self.alloc_moved.log().append(&ev) {
+            Ok(true) => {}
+            // an interrupted fact is read next to its move: none without one
+            Ok(false) => return,
+            Err(e) => {
+                host.log(LogLevel::Warn, "alloc.events_failed", &format!("{e}"));
+                return;
+            }
+        }
+        let Some(detail) = super::alloc_interrupted::detail(super::allocation_exec::open_at(sid, at), reason) else { return };
+        let ev = Event { kind: super::alloc_interrupted::KIND.into(), profile: Some(from), detail, ..ev };
         if let Err(e) = self.alloc_moved.log().append(&ev) {
             host.log(LogLevel::Warn, "alloc.events_failed", &format!("{e}"));
         }
