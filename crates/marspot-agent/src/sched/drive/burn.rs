@@ -8,7 +8,7 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use crate::quota::KAPPA_FABLE;
+use crate::quota::{FIVE_FULL, KAPPA_FABLE};
 use crate::quota::room::{FIVE_HOUR_SPENT, Room, same_model};
 
 /// One account's row of the usage feed, as far as speeds read it.
@@ -227,11 +227,15 @@ impl Outlook<'_> {
     /// Hours until the first window bounding a pane on `model` fills,
     /// with `added` more on it, or `None` while no such window's speed
     /// is known. `unknown` stands in for a window's own speed where it
-    /// is not known yet. A window that
-    /// renews before it fills never runs out. The five hours are taken
-    /// at their own speed only: how a point of the week weighs there is
-    /// not known.
+    /// is not known yet. A window that renews before it fills never
+    /// runs out. A point of the week is `1 / FIVE_FULL` of the five
+    /// hours, whatever the model.
     pub fn hours_left(&self, model: Option<&str>, added: Load, unknown: Option<Load>) -> Option<f64> {
+        self.bound(model, added, unknown, true)
+    }
+
+    /// `hours_left`, the five-hour window counted where `five`.
+    fn bound(&self, model: Option<&str>, added: Load, unknown: Option<Load>, five: bool) -> Option<f64> {
         let Room::Known { util_5h, util_7d, models, .. } = self.room else { return None };
         let a = self.account;
         let mut least: Option<f64> = None;
@@ -246,8 +250,9 @@ impl Outlook<'_> {
             let speed = self.speeds.per_hour(&a.email, "7d").or(unknown.map(|u| u.week)).map(|s| s + added.week);
             window(1.0 - u, a.reset_7d, speed);
         }
-        if let Some(u) = util_5h {
-            window(FIVE_HOUR_SPENT - u, a.reset_5h, self.speeds.per_hour(&a.email, "5h"));
+        if let Some(u) = util_5h.filter(|_| five) {
+            let speed = self.speeds.per_hour(&a.email, "5h").or(unknown.map(|u| u.week / FIVE_FULL)).map(|s| s + added.week / FIVE_FULL);
+            window(FIVE_HOUR_SPENT - u, a.reset_5h, speed);
         }
         if let Some(m) = model {
             let want = m.to_ascii_lowercase();
@@ -265,11 +270,18 @@ impl Outlook<'_> {
     /// `SHORT_H` at the speed it is used? One step from out counts
     /// whatever the speed, which covers the half hour after a drop or
     /// a first reading before a speed is known.
+    ///
+    /// The five hours count only at that step (and when they shut before
+    /// the next reading, `closing`): they refill within five hours, so
+    /// leaving them hours before they fill sends the panes away from room
+    /// they would have used and leaves the rest of the window to the one
+    /// pane that stays.  The week and the model caps lapse for good and
+    /// count at `SHORT_H`.
     pub fn short(&self, model: Option<&str>) -> bool {
         if *self.room == Room::Unknown || self.room.refused_for(model) {
             return false;
         }
-        nearly_out(self.room, model) || self.hours_left(model, Load::default(), None).is_some_and(|h| h < SHORT_H)
+        nearly_out(self.room, model) || self.bound(model, Load::default(), None, false).is_some_and(|h| h < SHORT_H)
     }
 }
 

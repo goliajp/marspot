@@ -3,7 +3,7 @@ use std::time::Duration;
 use marspot_term::id_hash::IdMap;
 
 use super::*;
-use crate::sched::drive::burn::{Cap, Trends, Usage};
+use crate::sched::drive::burn::{self, Cap, Trends, Usage};
 use crate::sched::drive::leave;
 
 const T0: i64 = 1_795_000_000;
@@ -37,9 +37,14 @@ fn plan_of(from: f64, to: f64) -> (Vec<Usage>, leave::Plan<'static>) {
 
 /// The same, the five hours renewing at `renews`.
 fn plan_renewing(from: f64, to: f64, renews: i64) -> (Vec<Usage>, leave::Plan<'static>) {
+    plan_week(from, to, renews, [0.90, 0.92])
+}
+
+/// The same, the week read at `week` half an hour apart.
+fn plan_week(from: f64, to: f64, renews: i64, week: [f64; 2]) -> (Vec<Usage>, leave::Plan<'static>) {
     let mut trends = Trends::default();
-    let first = Usage { reset_5h: Some(renews), ..reading("p10", T0, Some(from), 0.90) };
-    let last = Usage { reset_5h: Some(renews), ..reading("p10", T0 + 1800, Some(to), 0.92) };
+    let first = Usage { reset_5h: Some(renews), ..reading("p10", T0, Some(from), week[0]) };
+    let last = Usage { reset_5h: Some(renews), ..reading("p10", T0 + 1800, Some(to), week[1]) };
     trends.note(std::slice::from_ref(&first), T0);
     trends.note(std::slice::from_ref(&last), T0 + 1800);
     let speeds: &'static _ = Box::leak(Box::new(trends.speeds(T0 + 1800)));
@@ -65,13 +70,61 @@ fn sched_closing_five_hours_fill_within_minutes_every_pane_leaves() {
 }
 
 /// From 63% to 79%: 0.19 left at 0.32 an hour is over half an hour.
-/// Short, not closing: the slowest stays and the rest wait for rest.
+/// Not closing, and the five hours alone do not make the account short:
+/// every pane stays and uses them.  A week with 0.06 left at 0.08 an
+/// hour, under an hour, does: the slowest stays and the rest wait for
+/// rest.
 #[test]
 fn sched_closing_not_while_the_five_hours_last_past_the_lead() {
-    let (_, plan) = plan_of(0.63, 0.79);
+    let renews = T0 + 1800 + RENEWS_IN;
+    let (_, plan) = plan_week(0.63, 0.79, renews, [0.50, 0.52]);
+    let parts: Vec<_> = (1..=3).map(|s| plan.part(s)).collect();
+    assert!(parts.iter().all(|p| !p.short && !p.closing && !p.stays), "{parts:?}");
+    let (_, plan) = plan_week(0.63, 0.79, renews, [0.90, 0.94]);
     let parts: Vec<_> = (1..=3).map(|s| plan.part(s)).collect();
     assert!(parts.iter().all(|p| p.short && !p.closing), "{parts:?}");
     assert_eq!(parts.iter().filter(|p| p.stays).count(), 1, "{parts:?}");
+}
+
+/// P11 after the owner put fifteen panes on it, 2026-12-09 23:11Z: its
+/// week renews in 12.8 h, its five hours in 4.1 h and fill at the speed
+/// they are used before that.  They count as filling only once a last
+/// step or a closing reading says so: until then every pane stays, and
+/// the leave plan sees the five hours bound it.
+#[test]
+fn sched_closing_a_full_p11_keeps_its_panes_until_its_five_hours_are_nearly_spent() {
+    let now = T0 + 1800;
+    let renews = now + 4 * 3600 + 360;
+    let p11 = |five: [f64; 2]| {
+        let mut trends = Trends::default();
+        let at = |t, f, w| Usage { reset_5h: Some(renews), reset_7d: Some(now + 46_000), ..reading("p11", t, Some(f), w) };
+        let (first, last) = (at(T0, five[0], 0.02), at(now, five[1], 0.12));
+        trends.note(std::slice::from_ref(&first), T0);
+        trends.note(std::slice::from_ref(&last), now);
+        let speeds: &'static _ = Box::leak(Box::new(trends.speeds(now)));
+        let rooms = vec![(11u8, room(&last))];
+        let profiles = vec![(11u8, Some("p11".to_string()))];
+        let taking: Vec<leave::Taking> = (1..=15u64).map(|s| (s, 11u8, Some("opus-5-5"))).collect();
+        let tokens: IdMap<u64, f64> = (1..=15u64).map(|s| (s, 1.0 + s as f64)).collect();
+        let feed = vec![last];
+        let plan = leave::plan(speeds, &rooms, &feed, &profiles, &taking, &tokens, &IdMap::default(), now);
+        (feed, plan)
+    };
+    // 8% to 40% in half an hour: spent in about 54 minutes, hours before
+    // the renewal; the week lasts
+    let (feed, plan) = p11([0.08, 0.40]);
+    assert!((1..=15).all(|s| !plan.part(s).short), "{:?}", plan.part(1));
+    let hours = plan.part(1).hours.unwrap();
+    assert!(hours < 1.0, "the five hours bound the plan's hours: {hours}");
+    let o = Outlook { speeds: &Trends::default().speeds(now), account: &feed[0], room: &room(&feed[0]), now };
+    assert!(o.hours_left(None, burn::Load { week: 0.05, fable: 0.0 }, Some(burn::Load::default())).is_some_and(|h| h < 4.1), "a target's five hours count the load sent there");
+    // 80%: still past the lead
+    let (_, plan) = p11([0.50, 0.80]);
+    assert!((1..=15).all(|s| !plan.part(s).short), "{:?}", plan.part(1));
+    // at the last step, or closing before the next reading: they leave
+    let (_, plan) = p11([0.66, 0.96]);
+    assert!((1..=15).all(|s| plan.part(s).short), "{:?}", plan.part(1));
+    assert_eq!((1..=15).filter(|s| plan.part(*s).stays).count(), 0, "{:?}", plan.part(1));
 }
 
 /// A window that renews before it fills does not close; an account with

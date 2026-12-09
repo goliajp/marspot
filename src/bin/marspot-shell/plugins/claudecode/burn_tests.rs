@@ -85,9 +85,12 @@ fn rebalance_fable_running_short_is_short_for_a_fable_pane_only() {
     assert!(!o.short(Some("opus-5-5")));
 }
 
-/// The week is slow, the five hours fill in under two: short.
+/// The week is slow, the five hours fill in under two: the hours say
+/// so, but the account is not short for it; the five hours refill, and
+/// its panes leave only at their last step or when they shut before the
+/// next reading.
 #[test]
-fn rebalance_a_five_hour_window_filling_in_under_two_hours_is_short() {
+fn rebalance_a_five_hour_window_filling_in_under_two_hours_is_not_yet_short() {
     let reset = NOW + 3 * 86_400;
     let five = |u5: f64, at: i64| CcAccount { util_5h: Some(u5), reset_5h: Some(NOW + 4 * 3600), ..row(0.30, 0.10, at, reset) };
     let mut t = Trends::default();
@@ -99,7 +102,11 @@ fn rebalance_a_five_hour_window_filling_in_under_two_hours_is_short() {
     let room = super::super::rooms::room_of(&a, NOW);
     let h = outlook(&s, &usage_of(&a), &room).hours_left(Some("opus-5-5"), Load::default(), None).unwrap();
     assert!((h - 1.9).abs() < 0.01, "0.38 left at 0.2 an hour: {h}");
-    assert!(outlook(&s, &usage_of(&a), &room).short(Some("opus-5-5")));
+    assert!(!outlook(&s, &usage_of(&a), &room).short(Some("opus-5-5")));
+    // at the last step before the window reads spent it is
+    let last = five(0.97, NOW);
+    let room = super::super::rooms::room_of(&last, NOW);
+    assert!(outlook(&s, &usage_of(&last), &room).short(Some("opus-5-5")));
     // renewing before it fills, it never runs out
     let early = CcAccount { reset_5h: Some(NOW + 3600), ..a.clone() };
     let room = super::super::rooms::room_of(&early, NOW);
