@@ -102,7 +102,11 @@ fn remote(d: &std::path::Path) -> (Remote, String) {
 
 /// Whether the process ended the connection within `within`.
 fn ended_within(c: &mut TcpStream, within: Duration) -> bool {
-    c.set_read_timeout(Some(within)).unwrap();
+    // macOS refuses socket options with EINVAL once the socket is shut
+    // both ways, so a refusal here means the connection was already ended
+    if c.set_read_timeout(Some(within)).is_err() {
+        return true;
+    }
     let mut b = [0u8; 64];
     loop {
         match c.read(&mut b) {
