@@ -214,9 +214,18 @@ pub fn peer_ids(path: &Path, from: u64) -> io::Result<Gained> {
             continue;
         }
         let Some(v) = std::str::from_utf8(line).ok().and_then(|l| json::parse(l).ok()) else { continue };
-        collect(&v, &mut g, false, 0);
+        record_ids(&v, &mut g);
     }
     Ok(g)
+}
+
+/// Add to `g` the peer message ids transcript record `v` names, in
+/// every place Claude puts one: a top-level `origin` (a prompt, or a
+/// meta user record for a message taken in mid-turn) or one inside an
+/// attachment (a `queued_command`).  Every reader of message ids in a
+/// Claude transcript goes through this, so all accept the same records.
+pub fn record_ids(v: &Value, g: &mut Gained) {
+    collect(v, g, false, 0);
 }
 
 /// Every `origin` of kind `peer` in `v`, wherever the transcript put it;

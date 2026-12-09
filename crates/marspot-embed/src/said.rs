@@ -18,7 +18,7 @@ use marspot_json::Value;
 
 use crate::inner::Inner;
 
-/// The most of a transcript read at one scan.
+/// The most of a transcript held in memory at once.
 const MAX_READ: u64 = 16 << 20;
 
 /// A helper's messages handed over and not yet taken.
@@ -67,64 +67,101 @@ pub(crate) struct Scan {
 
 /// Each helper with a message pending, its transcript scanned from its
 /// cursor: (helper, cursor, what was found).  The files are read with
-/// the table unlocked; [`Said::apply`] takes the result under the lock.
+/// the table unlocked, through one buffer; [`Said::apply`] takes the
+/// result under the lock.
 pub(crate) fn read(inner: &Inner) -> Vec<(u64, u64, Scan)> {
     let wanted: Vec<(u64, PathBuf, u64)> = {
         let t = inner.table();
         let pending = t.sessions.iter().filter(|(_, l)| l.pid != 0 && l.meta.helper.is_some() && !l.said.pending.is_empty());
         pending.map(|(&id, l)| (id, crate::claude::transcript(&l.meta), l.said.cursor)).collect()
     };
-    wanted.into_iter().filter_map(|(id, path, from)| Some((id, from, scan(&path, from).ok()?))).collect()
+    let mut buf = Vec::new();
+    wanted.into_iter().filter_map(|(id, path, from)| Some((id, from, scan_in(&path, from, MAX_READ, &mut buf).ok()?))).collect()
 }
 
-/// The message ids the transcript at `path` took after byte `from`,
-/// reading at most [`MAX_READ`] of its end.  A line begun before `from`
-/// is passed over; a file shorter than `from` is a new one, read from
-/// the start.
+/// The message ids the transcript at `path` took after byte `from`.  A
+/// line begun before `from` is passed over; a file shorter than `from`
+/// is a new one, read from the start.
+#[cfg(test)]
 pub(crate) fn scan(path: &Path, from: u64) -> io::Result<Scan> {
+    scan_in(path, from, MAX_READ, &mut Vec::new())
+}
+
+/// [`scan`], reading forward to the end of the file in chunks of at
+/// most `max` bytes through `buf`, each chunk cut at its last whole
+/// line.  A line longer than `max` is passed over, so a scan always
+/// moves on.
+pub(crate) fn scan_in(path: &Path, from: u64, max: u64, buf: &mut Vec<u8>) -> io::Result<Scan> {
     let mut f = File::open(path)?;
     let len = f.metadata()?.len();
-    let from = if from > len { 0 } else { from };
-    let start = from.max(len.saturating_sub(MAX_READ));
-    // one byte early: whether `start` begins a line
-    let at = start.saturating_sub(1);
-    f.seek(SeekFrom::Start(at))?;
-    let mut buf = Vec::new();
-    f.take(MAX_READ + 1).read_to_end(&mut buf)?;
-    let first = if start == 0 {
-        0
-    } else {
-        match buf.iter().position(|b| *b == b'\n') {
-            Some(nl) => nl + 1,
-            None => return Ok(Scan { ids: Vec::new(), end: start }),
-        }
+    let mut pos = if from > len { 0 } else { from };
+    // a cursor inside a line: the rest of that line is not read
+    let mut skip = pos > 0 && {
+        let mut b = [0u8];
+        f.seek(SeekFrom::Start(pos - 1))?;
+        f.read_exact(&mut b)?;
+        b[0] != b'\n'
     };
-    let whole = buf.iter().rposition(|b| *b == b'\n').map_or(first, |i| i + 1).max(first);
     let mut ids = Vec::new();
-    for line in buf[first..whole].split(|b| *b == b'\n') {
-        // cheap test first: most lines carry no message id
-        if !line.windows(8).any(|w| w == b"\"msg_id\"") {
+    while pos < len {
+        buf.clear();
+        f.seek(SeekFrom::Start(pos))?;
+        (&mut f).take(max.min(len - pos)).read_to_end(buf)?;
+        if buf.is_empty() {
+            break;
+        }
+        let at_end = pos + buf.len() as u64 >= len;
+        let first = if skip {
+            match buf.iter().position(|b| *b == b'\n') {
+                Some(nl) => {
+                    skip = false;
+                    nl + 1
+                }
+                None if at_end => break,
+                None => {
+                    pos += buf.len() as u64;
+                    continue;
+                }
+            }
+        } else {
+            0
+        };
+        let Some(last) = buf[first..].iter().rposition(|b| *b == b'\n') else {
+            // no whole line from `first` on: it is not written to its
+            // end yet, or it is longer than the buffer
+            pos += first as u64;
+            if at_end {
+                break;
+            }
+            if first == 0 {
+                pos += buf.len() as u64;
+                skip = true;
+            }
             continue;
+        };
+        let whole = first + last + 1;
+        for line in buf[first..whole].split(|b| *b == b'\n') {
+            // cheap test first: most lines carry no message id
+            if !line.windows(8).any(|w| w == b"\"msg_id\"") {
+                continue;
+            }
+            let Some(v) = std::str::from_utf8(line).ok().and_then(|l| marspot_json::parse(l).ok()) else { continue };
+            ids.extend(taken(&v));
         }
-        let Some(v) = std::str::from_utf8(line).ok().and_then(|l| marspot_json::parse(l).ok()) else { continue };
-        if let Some(id) = taken(&v) {
-            ids.push(id.to_string());
-        }
+        pos += whole as u64;
     }
-    Ok(Scan { ids, end: at + whole as u64 })
+    Ok(Scan { ids, end: pos })
 }
 
-/// The id of the peer message record `v` of the main conversation took.
-fn taken(v: &Value) -> Option<&str> {
+/// The ids of the peer messages record `v` of the main conversation
+/// took, found where marspot-peer's own reading finds them.
+fn taken(v: &Value) -> Vec<String> {
     if v.get("isSidechain").and_then(Value::bool) == Some(true) {
-        return None;
+        return Vec::new();
     }
-    let origin = match v.str_at("type")? {
-        "user" => v.get("origin")?,
-        "attachment" => v.get("attachment").filter(|a| a.str_at("type") == Some("queued_command"))?.get("origin")?,
-        _ => return None,
-    };
-    (origin.str_at("kind") == Some("peer")).then(|| origin.str_at("msg_id")).flatten()
+    let mut g = marspot_peer::mail::turns::Gained::default();
+    marspot_peer::mail::turns::record_ids(v, &mut g);
+    g.ids
 }
 
 #[cfg(test)]
@@ -142,9 +179,8 @@ mod tests {
 
     /// Only a record of the main conversation that carries a message's
     /// id takes it: a prompt or a message queued into the turn, not a
-    /// subagent's record, a record of another kind, or one of another
-    /// origin; a line begun before the cursor or not yet whole is not
-    /// read.
+    /// subagent's record or one of another origin; a line begun before
+    /// the cursor or not yet whole is not read.
     #[test]
     fn a_message_is_taken_by_the_main_conversation_record_that_names_it() {
         let dir = std::env::temp_dir().join(format!("embed-said-{}-{}", std::process::id(), marspot_peer::rand::hex(4)));
@@ -168,8 +204,6 @@ mod tests {
 
         append(&user("b").replace("\"type\":\"user\"", "\"type\":\"user\",\"isSidechain\":true"));
         append(&user("b").replace("\"peer\"", "\"task-notification\""));
-        append(&user("b").replace("\"type\":\"user\"", "\"type\":\"assistant\""));
-        append(&queued("b").replace("queued_command", "other"));
         append("{\"type\":\"user\",\"isMeta\":true,\"message\":{\"content\":\"<command-name>/x</command-name>\"}}\n");
         let s = scan(&path, said.cursor).unwrap();
         assert_eq!(s, Scan { ids: Vec::new(), end: len() }, "nothing takes it yet");
@@ -203,6 +237,47 @@ mod tests {
         said.add("f".into(), len);
         said.drop_id("e");
         assert_eq!(said.pending, vec!["f".to_string()]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn transcript(name: &str, text: &str) -> (PathBuf, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("embed-said-{name}-{}-{}", std::process::id(), marspot_peer::rand::hex(4)));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("t.jsonl");
+        std::fs::write(&path, text).unwrap();
+        (dir, path)
+    }
+
+    /// Read in chunks smaller than the file, a record that a chunk's end
+    /// cuts in two is read whole from the next chunk; nothing between
+    /// the cursor and the end is skipped.
+    #[test]
+    fn a_said_id_in_a_record_across_two_chunks_is_found() {
+        let filler = format!("{{\"type\":\"assistant\",\"pad\":\"{}\"}}\n", "x".repeat(60));
+        let text = [filler.as_str(), &user("a"), &filler, &queued("b"), &filler, &user("c")].concat();
+        let (dir, path) = transcript("chunks", &text);
+        let mut buf = Vec::new();
+        for max in [150, 200, 257] {
+            let s = scan_in(&path, 0, max, &mut buf).unwrap();
+            assert_eq!(s, Scan { ids: vec!["a".into(), "b".into(), "c".into()], end: text.len() as u64 }, "chunks of {max}");
+            assert!(buf.capacity() >= max as usize && buf.len() <= max as usize);
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A line longer than the buffer is passed over and the scan goes
+    /// on past it, also from a cursor inside it; a line after it is read.
+    #[test]
+    fn a_said_id_after_a_line_longer_than_the_buffer_is_found() {
+        let long = format!("{{\"type\":\"user\",\"msg_id\":\"{}\"}}\n", "y".repeat(500));
+        let text = [user("a"), long.clone(), user("b"), long, user("c").trim_end().to_string()].concat();
+        let (dir, path) = transcript("long", &text);
+        let mut buf = Vec::new();
+        let s = scan_in(&path, 0, 128, &mut buf).unwrap();
+        let tail = user("c").trim_end().len() as u64;
+        assert_eq!(s, Scan { ids: vec!["a".into(), "b".into()], end: text.len() as u64 - tail }, "c's line is not whole");
+        let inside = user("a").len() as u64 + 10;
+        assert_eq!(scan_in(&path, inside, 128, &mut buf).unwrap().ids, vec!["b".to_string()], "from inside the long line");
         let _ = std::fs::remove_dir_all(dir);
     }
 }
