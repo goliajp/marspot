@@ -92,6 +92,31 @@ fn a_message_turned_away_fails_and_its_sender_is_told() {
     assert!(told, "the sender heard why");
 }
 
+/// A sender that states the other permission class than the Codex
+/// session runs in is handed over all the same, with the class it
+/// stated, and the record says so.
+#[test]
+fn a_message_from_the_other_class_is_handed_to_codex() {
+    let w0 = world();
+    let asker = Claude::start(&w0, "asker-1");
+    let mut w = w0.worker();
+    w0.panes(&mut w, &asker);
+    let other = match w.bindings[&SID].class {
+        Mode::Bypass => Mode::Prompting,
+        Mode::Prompting => Mode::Bypass,
+    };
+    let f = format!("uds:{}", asker.socket.display());
+    let h = Header { from: f.clone(), from_name: Some("asker".into()), from_mode: Some(other) };
+    send(&w0.addr(CODEX), &frame::user_line(&envelope::encode(&h, "check the other class"), &f, Priority::Next, "q-other"));
+    pump(&mut w, 1);
+    let inputs = w0.daemon.state.lock().unwrap().inputs.clone();
+    let given = inputs.iter().find(|t| t.contains("check the other class")).unwrap_or_else(|| panic!("{inputs:?}"));
+    assert!(given.contains(&format!(" from-mode=\"{}\"", other.as_str())), "the class the sender stated: {given}");
+    assert_eq!(w0.daemon.state.lock().unwrap().client_ids, ["q-other"]);
+    assert!(wait(|| events_of("handed").iter().any(|v| v.str_at("id") == Some("q-other")).then_some(())).is_some());
+    assert!(events_of("failed").iter().all(|v| v.str_at("id") != Some("q-other")));
+}
+
 /// A message process from before idle notices went through it answers
 /// `unknown op`: the shell sends the notice by the session's relay as
 /// it did before, and the subscriber gets it all the same.
