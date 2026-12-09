@@ -76,6 +76,7 @@ pub const SIGPIPE: c_int = 13;
 pub const SIGTERM: c_int = 15;
 pub const SIGCONT: c_int = 19;
 pub const SIGUSR1: c_int = 30;
+pub const SIGUSR2: c_int = 31;
 pub const SIG_DFL: sighandler_t = 0;
 pub const SIG_BLOCK: c_int = 1;
 pub const SIG_UNBLOCK: c_int = 2;

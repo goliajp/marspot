@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1497"  # a run passes on a signal that came while its command started, and never one after it exited
+shell   = "0.7.1498"  # a run passes on the signals a process sends it, not those its terminal sent the group
 core    = "0.12.981"  # version_hint gains clear() for tests that start from no handover
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock
