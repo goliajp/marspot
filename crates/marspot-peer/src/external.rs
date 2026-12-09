@@ -173,8 +173,8 @@ fn user_temp_dir() -> Result<String, String> {
 /// address from [`reply_socket`]: an outside sender reads no replies,
 /// and the recipient's header check wants an address.  Its class is bypass: the
 /// sender runs without anyone approving its steps, as the sessions
-/// marspot serves do; a recipient in the prompting class holds or
-/// refuses the message as it would any bypass sender's.
+/// marspot serves do; a Claude Code recipient in the prompting class
+/// treats the message as it would any bypass sender's.
 fn sender(name: &str, socket: &str) -> Entry {
     Entry {
         pid: 0,

@@ -82,7 +82,7 @@ impl GeminiBinding {
 /// The permission class a gemini command line asks for.  Only the
 /// command line can turn approvals off for a whole session; the
 /// settings file cannot.  A session switched to it from inside keeps
-/// reading as prompting, which errs toward refusing a message.
+/// reading as prompting, the class that claims less for it.
 pub(super) fn class_of(argv: &[String]) -> Mode {
     let mut it = argv.iter().skip(1).map(String::as_str);
     while let Some(arg) = it.next() {
@@ -100,8 +100,8 @@ pub(super) fn class_of(argv: &[String]) -> Mode {
 
 /// Let `frame` in and keep it at `spool`, or say what the sender is to
 /// be told instead.  `pane`: the asker's pane, to answer to.
-fn keep(frame: &UserFrame, class: Mode, pair: bool, rate: &mut Rate, spool: &Path, cap: usize, pane: Option<&str>) -> Result<(), (Receipt, String)> {
-    let admitted = deliver::admit(frame, class, pair, rate, Instant::now()).map_err(|why| (why.receipt(), why.reason()))?;
+fn keep(frame: &UserFrame, rate: &mut Rate, spool: &Path, cap: usize, pane: Option<&str>) -> Result<(), (Receipt, String)> {
+    let admitted = deliver::admit(frame, rate, Instant::now()).map_err(|why| (why.receipt(), why.reason()))?;
     match spool::append_with_id(spool, &deliver::question_text(admitted.text, pane), frame.msg_id.as_deref(), cap) {
         Ok(true) => Ok(()),
         // the words the full channel in front of the inbox uses
@@ -231,7 +231,6 @@ impl Worker {
     /// A frame that reached a Gemini inbox: kept for the session's next
     /// turn, or refused with the receipt a Codex inbox would send.
     pub(super) fn deliver_gemini(&mut self, key: u64, frame: &UserFrame, peer_pid: Option<i32>) {
-        let pair = self.is_from_pair(key, frame);
         let Some((sid, g)) = self.gemini.iter_mut().find(|(_, g)| g.key == key) else {
             return; // the inbox closed after the frame was read
         };
@@ -245,7 +244,7 @@ impl Worker {
             return;
         }
         let pane = super::codex_mail::answer_pane(frame);
-        match keep(frame, g.class, pair, &mut g.rate, &g.spool, spool::MAX_PENDING, pane.as_deref()) {
+        match keep(frame, &mut g.rate, &g.spool, spool::MAX_PENDING, pane.as_deref()) {
             Ok(()) => {
                 lx_info!("peerbus.gemini.kept", "waiting for the session's next turn", sid = sid, agent = g.record.agent.label(), peer_pid = peer_pid.unwrap_or(0));
                 crate::plugins::helpers::input_seen(sid);
@@ -372,10 +371,10 @@ mod tests {
         let d = dir();
         let spool = spool::path_for(&d, "s1");
         let f = frame(Mode::Bypass, "do the thing");
-        assert_eq!(keep(&f, Mode::Bypass, false, &mut Rate::default(), &spool, 2, None), Ok(()));
-        assert_eq!(keep(&frame(Mode::Bypass, "and another"), Mode::Bypass, false, &mut Rate::default(), &spool, 2, None), Ok(()));
+        assert_eq!(keep(&f, &mut Rate::default(), &spool, 2, None), Ok(()));
+        assert_eq!(keep(&frame(Mode::Bypass, "and another"), &mut Rate::default(), &spool, 2, None), Ok(()));
         // full: the receipt a full inbox channel gives
-        let full = keep(&frame(Mode::Bypass, "one too many"), Mode::Bypass, false, &mut Rate::default(), &spool, 2, None);
+        let full = keep(&frame(Mode::Bypass, "one too many"), &mut Rate::default(), &spool, 2, None);
         assert_eq!(full, Err((Receipt::Dropped(DropReason::QueueFull), "recipient inbox is full".to_string())));
         let waiting = spool::take(&spool);
         assert_eq!(waiting.len(), 2);
@@ -391,22 +390,23 @@ mod tests {
         let d = dir();
         let spool = spool::path_for(&d, "s2");
         let f = frame(Mode::Bypass, "which port?");
-        assert_eq!(keep(&f, Mode::Bypass, false, &mut Rate::default(), &spool, 2, Some("luna#4751")), Ok(()));
+        assert_eq!(keep(&f, &mut Rate::default(), &spool, 2, Some("luna#4751")), Ok(()));
         let waiting = spool::take(&spool);
         assert!(waiting[0].starts_with(&f.content) && waiting[0].contains(r#"SendMessage tool, to="luna#4751""#), "{}", waiting[0]);
         std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
-    fn a_message_of_another_class_is_refused_and_not_kept() {
+    fn a_message_of_either_class_is_kept_with_the_class_it_stated() {
         let d = dir();
         let spool = spool::path_for(&d, "s1");
-        let (receipt, reason) = keep(&frame(Mode::Bypass, "x"), Mode::Prompting, false, &mut Rate::default(), &spool, 2, None).unwrap_err();
-        assert_eq!(receipt, Receipt::Refused);
-        assert!(reason.contains("prompting"), "{reason}");
-        assert!(!spool.exists());
-        // unless it comes from its helper, or from who started it
-        assert_eq!(keep(&frame(Mode::Bypass, "x"), Mode::Prompting, true, &mut Rate::default(), &spool, 2, None), Ok(()));
+        let mut rate = Rate::default();
+        for m in [Mode::Bypass, Mode::Prompting] {
+            assert_eq!(keep(&frame(m, "x"), &mut rate, &spool, 4, None), Ok(()));
+        }
+        let waiting = spool::take(&spool);
+        let stated: Vec<_> = waiting.iter().map(|t| marspot_peer::envelope::parse(t).and_then(|e| e.from_mode)).collect();
+        assert_eq!(stated, [Some(Mode::Bypass), Some(Mode::Prompting)]);
         std::fs::remove_dir_all(&d).unwrap();
     }
 

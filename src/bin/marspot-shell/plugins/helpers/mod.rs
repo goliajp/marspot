@@ -91,7 +91,7 @@ mod work;
 #[cfg(test)] mod tests_budget;
 
 pub(in crate::plugins) use strip::used;
-pub(in crate::plugins) use pair::{Moved, is_pair, leaving, moved};
+pub(in crate::plugins) use pair::{Moved, leaving, moved};
 pub(in crate::plugins) use names::record_written;
 use table::{Event, Table};
 pub use plugin::HelpersPlugin;

@@ -230,12 +230,6 @@ impl Table {
         }
     }
 
-    /// The one of two panes that is a helper the other started.
-    pub fn helper_of_pair(&self, a: u64, b: u64) -> Option<&Helper> {
-        let under = |helper: u64, parent| self.map.get(&helper).filter(|h| h.started.parent == parent);
-        under(a, b).or_else(|| under(b, a))
-    }
-
     /// The helpers under `parent`.
     pub fn under(&self, parent: u64) -> impl Iterator<Item = &Helper> {
         self.map.values().filter(move |h| h.started.parent == parent)
