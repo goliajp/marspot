@@ -52,7 +52,11 @@ fn events_dir(t: &Tmp) -> PathBuf {
 }
 
 fn no_file() -> String {
-    format!("days INCOMPLETE: day={D} gate:5 day={} no_file\n", D + DAY)
+    format!("days(claude) INCOMPLETE: day={D} gate:5 day={} no_file (no_file: no day file, deleted or nothing was written that day", D + DAY)
+}
+
+fn first_line(out: &str) -> &str {
+    out.lines().next().unwrap()
 }
 
 #[test]
@@ -61,11 +65,34 @@ fn sched_sim_rules_says_which_days_lack_rows_or_a_file() {
     let dir = events_dir(&t);
     let out = crate::rules::cmd(&args(&[s(&dir)])).unwrap();
     assert!(out.starts_with(&no_file()), "{out}");
-    let one = t.write("events.tsv", &(fs::read_to_string(dir.join(format!("{}.tsv", ymd(D)))).unwrap() + &fs::read_to_string(dir.join(format!("{}.tsv", ymd(D + 2 * DAY)))).unwrap()));
+    let one = t.write("one/events.tsv", &(fs::read_to_string(dir.join(format!("{}.tsv", ymd(D)))).unwrap() + &fs::read_to_string(dir.join(format!("{}.tsv", ymd(D + 2 * DAY)))).unwrap()));
+    let no_rows = format!("days(claude) INCOMPLETE: day={D} gate:5 day={} no_rows (no_rows: no line of that day", D + DAY);
     let out = crate::rules::cmd(&args(&[s(&one)])).unwrap();
-    assert!(out.starts_with(&format!("days INCOMPLETE: day={D} gate:5 day={} no_rows (read from rows alone", D + DAY)), "one file not named by day: {out}");
+    assert!(out.starts_with(&no_rows), "one file not named by day: {out}");
+    let out = crate::rules::cmd(&args(&[s(&t.0.join("one"))])).unwrap();
+    assert!(out.starts_with(&no_rows), "a directory without day files is read as rows: {out}");
     let out = crate::rules::cmd(&args(&[s(&dir), "--from", &(D + 2 * DAY).to_string()])).unwrap();
-    assert!(out.starts_with("days complete: no rows dropped, no day file missing\n"), "the last day alone: {out}");
+    assert_eq!(first_line(&out), "days(claude) complete: no rows dropped, every day of the span has its file", "the last day alone");
+}
+
+/// Read from the event log alone a day without a file is named but is
+/// not short of anything; a span ending at a midnight does not reach
+/// the next day; days past the last file are not named; a span after
+/// the last row replays nothing.
+#[test]
+fn sched_sim_rules_bounds_the_span_by_the_day_files() {
+    let t = Tmp::new("bounds");
+    let dir = events_dir(&t);
+    fs::remove_file(dir.join(format!("{}.tsv", ymd(D)))).unwrap();
+    t.write(&format!("ev/{}.tsv", ymd(D)), &format!("{}\tclaude\t7\tsession\t2\tplain\tsession=x\n", D + 100));
+    let out = crate::rules::cmd(&args(&[s(&dir)])).unwrap();
+    assert!(first_line(&out).starts_with(&format!("days(claude) complete: no rows dropped; day={} no_file (no_file:", D + DAY)), "{out}");
+    let out = crate::rules::cmd(&args(&[s(&dir), "--from", &D.to_string(), "--to", &(D + DAY).to_string()])).unwrap();
+    assert_eq!(first_line(&out), "days(claude) complete: no rows dropped, every day of the span has its file", "ends at the midnight after D");
+    let out = crate::rules::cmd(&args(&[s(&dir), "--from", &(D + 2 * DAY).to_string(), "--to", &(D + 30 * DAY).to_string()])).unwrap();
+    assert_eq!(first_line(&out), "days(claude) complete: no rows dropped, every day of the span has its file", "clipped to the last file");
+    let out = crate::rules::cmd(&args(&[s(&dir), "--from", &(D + 5 * DAY).to_string()])).unwrap();
+    assert!(first_line(&out).starts_with("days(claude) NONE: nothing replayed"), "{out}");
 }
 
 #[test]
@@ -85,7 +112,7 @@ fn strand(t: &Tmp) -> PathBuf {
 
 fn strand_line() -> String {
     let day = (crate::strand_day::T0 + 3600).div_euclid(DAY) * DAY;
-    format!("days INCOMPLETE: day={day} gate:7 (read from rows alone")
+    format!("days(claude) INCOMPLETE: day={day} gate:7")
 }
 
 #[test]
@@ -103,7 +130,7 @@ fn sched_sim_run_on_a_trace_says_whether_the_days_are_whole() {
     let t = Tmp::new("run");
     let p = readings(&t);
     let out = crate::run::run(&crate::run::parse(&args(&["--policy", "today", "--trace", s(&p)])).unwrap()).unwrap();
-    assert!(out.lines().nth(1).unwrap().starts_with(&format!("days INCOMPLETE: day={} plan:3 (read from rows alone", D + DAY)), "{out}");
+    assert_eq!(out.lines().nth(1).unwrap(), format!("days(claude) INCOMPLETE: day={} plan:3", D + DAY), "{out}");
 }
 
 /// Two accounts read every five minutes over 30 hours from 08:00 of day
@@ -131,27 +158,64 @@ fn readings(t: &Tmp) -> PathBuf {
 fn sched_sim_calibrate_and_pane_say_whether_the_days_are_whole() {
     let t = Tmp::new("calibrate");
     let p = readings(&t);
-    let want = format!("days INCOMPLETE: day={} plan:3 (read from rows alone", D + DAY);
+    let want = format!("days(claude) INCOMPLETE: day={} plan:3", D + DAY);
     let (_, out) = crate::calibrate::cmd(&args(&[s(&p)])).unwrap();
-    assert!(out.lines().nth(1).unwrap().starts_with(&want), "{out}");
+    assert_eq!(out.lines().nth(1).unwrap(), want, "{out}");
     let dir = t.0.join("trace");
     let (_, out) = crate::calibrate::cmd(&args(&[s(&dir)])).unwrap();
-    assert!(out.lines().nth(1).unwrap().starts_with(&want), "a trace directory is rows too: {out}");
+    assert_eq!(out.lines().nth(1).unwrap(), want, "a trace directory is rows too: {out}");
     let out = crate::pane::cmd(&args(&[s(&p), "--sid", "7", "--from", &(D + 9 * 3600).to_string(), "--to", &(D + 20 * 3600).to_string()])).unwrap();
-    assert!(out.lines().nth(1).unwrap().starts_with("days complete: no rows dropped, every day has rows of the event log"), "the first day alone: {out}");
+    assert_eq!(out.lines().nth(1).unwrap(), "days(claude) complete: no rows dropped, every day of the span has rows of the event log", "the first day alone: {out}");
     let ev = events_dir(&t);
     let to = (D + 30 * 3600).to_string();
     let (_, out) = crate::calibrate::cmd(&args(&[s(&p), "--to", &to, "--beside", s(&ev)])).unwrap();
-    assert!(out.starts_with("days INCOMPLETE: day="), "{out}");
-    assert!(out.lines().next().unwrap().contains(" no_file"), "the event log's files are listed: {out}");
+    assert!(out.starts_with("days(claude) INCOMPLETE: day="), "{out}");
+    assert!(first_line(&out).contains(" no_file"), "the event log's files are listed: {out}");
 }
 
-/// A trace's rows from the usage feed or the resets are not the event
-/// log's: a day with only those is a day without rows of it.
+/// A trace's rows from the usage feed, the resets, the helpers' use or
+/// renewals are not the event log's.  A day without the event log's
+/// rows is short of the record only when something happened on it.
 #[test]
 fn sched_sim_days_count_only_the_event_logs_rows_of_a_trace() {
-    let text = format!("{D}\tread\tagent=claude acct=P1 week=0.1\n{}\tread\tsrc=feed agent=claude acct=P1\n{}\treset\tagent=claude acct=P1\n{}\trefused\tagent=claude src=log\n", D + DAY, D + DAY + 5, D + 2 * DAY);
+    let text = format!("{D}\tread\tagent=claude acct=P1 week=0.1\n{}\tread\tsrc=feed agent=claude acct=P1 used=10\n{}\treset\tagent=claude acct=P1\n{}\trefused\tagent=claude src=log\n", D + DAY, D + DAY + 5, D + 2 * DAY);
     let got = line(&[Path::new("trace.tsv")], &text, Form::Trace, Some("claude"), (i64::MIN, i64::MAX));
-    assert!(got.starts_with(&format!("days INCOMPLETE: day={} no_rows (", D + DAY)), "{got}");
-    assert_eq!(line(&[Path::new("x")], "", Form::Trace, None, (i64::MIN, i64::MAX)), "days UNKNOWN: no rows read");
+    assert!(got.starts_with(&format!("days(claude) complete: no rows dropped; day={} quiet (read from rows alone", D + DAY)), "{got}");
+    assert_eq!(line(&[Path::new("x")], "", Form::Trace, None, (i64::MIN, i64::MAX)), "days(claude) UNKNOWN: no rows read");
+    let after = line(&[Path::new("trace.tsv")], &text, Form::Trace, Some("claude"), (D + 3 * DAY, i64::MAX));
+    assert!(after.starts_with("days(claude) NONE: nothing replayed"), "{after}");
+}
+
+/// A helper's use from the Claude session records, a renewal stamped on
+/// an earlier day and a rise of the usage feed show activity, not the
+/// event log: such a day without the log's rows is `no_rows`.
+#[test]
+fn sched_sim_days_helper_use_shows_activity_not_the_event_log() {
+    let mut l = vec![format!("{}\tturn\tagent=claude sid=7 acct=P1 state=busy", D + 60)];
+    l.push(format!("{}\trenew\tagent=claude acct=P1 kind=week seen_at={}", D + DAY + 30, D + 2 * DAY + 70));
+    l.push(format!("{}\tuse\tagent=claude sid=9 acct=P1 class=other pts=0.4100", D + DAY + 300));
+    l.push(format!("{}\tread\tagent=claude sid=0 acct=P1 week=0.2", D + 2 * DAY + 70));
+    l.push(format!("{}\tread\tsrc=feed agent=claude acct=P1 window=1 used=10", D + 2 * DAY + 80));
+    l.push(format!("{}\tread\tsrc=feed agent=claude acct=P1 window=1 used=10", D + 3 * DAY + 80));
+    l.push(format!("{}\tread\tsrc=feed agent=claude acct=P1 window=1 used=12", D + 4 * DAY + 80));
+    l.push(format!("{}\trefused\tsrc=records agent=claude session=s limit=week", D + 5 * DAY + 80));
+    l.push(format!("{}\tturn\tagent=claude sid=7 acct=P1 state=rest", D + 6 * DAY + 60));
+    let text = l.join("\n") + "\n";
+    let got = line(&[Path::new("trace.tsv")], &text, Form::Trace, None, (i64::MIN, i64::MAX));
+    let want = format!("days(claude) INCOMPLETE: day={} no_rows day={} quiet day={} no_rows day={} no_rows (read from rows alone", D + DAY, D + 3 * DAY, D + 4 * DAY, D + 5 * DAY);
+    assert!(got.starts_with(&want), "{got}");
+    let first = line(&[Path::new("trace.tsv")], &text, Form::Trace, None, (D, D + DAY));
+    assert_eq!(first, "days(claude) complete: no rows dropped, every day of the span has rows of the event log", "ends at the midnight after D");
+}
+
+/// A Codex session's reading from its records shows activity: a day with
+/// it and no row of the event log is `no_rows`.
+#[test]
+fn sched_sim_days_a_codex_records_reading_shows_activity() {
+    let mut l = vec![format!("{}\tturn\tagent=codex sid=3 acct=P2 state=busy", D + 60)];
+    l.push(format!("{}\tread\tsrc=codex_records agent=codex acct=P2 week=0.3", D + DAY + 90));
+    l.push(format!("{}\tturn\tagent=codex sid=3 acct=P2 state=rest", D + 2 * DAY + 60));
+    let text = l.join("\n") + "\n";
+    let got = line(&[Path::new("trace.tsv")], &text, Form::Trace, Some("codex"), (i64::MIN, i64::MAX));
+    assert!(got.starts_with(&format!("days(codex) INCOMPLETE: day={} no_rows (read from rows alone", D + DAY)), "{got}");
 }
