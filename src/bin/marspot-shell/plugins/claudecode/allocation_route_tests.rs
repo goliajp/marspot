@@ -3,7 +3,7 @@ use marspot_agent::quota::Quant;
 use marspot_agent::sched::level2::{Account, FLEET_PER_DAY, NOTICES_PER_HOUR, plan};
 
 fn acct(id: u8, r: f64, t: f64) -> Account {
-    Account { q: Quant { id, r, f: 0.0, t, tf: t, open: true, stale: false }, spare: r, price: [1.0, 1.0] }
+    Account { q: Quant { id, r, f: 0.0, t, tf: t, open: true, stale: false }, spare: r, price: [1.0, 1.0], renewed: false }
 }
 
 fn input(a: &[Account]) -> Input<'_> {
@@ -81,7 +81,7 @@ fn sched_route_shadow_places_a_batch_across_passes_and_logs_the_table() {
     assert_eq!(line().as_deref(), Some("fable=- plain=P2=0.5,P4=60.0 others=codex=16.0"));
     // one whose only room is Fable-usable is a wrong placement, counted
     // once for the same table
-    let f = [Account { q: Quant { id: 3, r: 0.4, f: 0.4, t: 100.0, tf: 100.0, open: true, stale: false }, spare: 0.4, price: [1.0, 1.0] }];
+    let f = [Account { q: Quant { id: 3, r: 0.4, f: 0.4, t: 100.0, tf: 100.0, open: true, stale: false }, spare: 0.4, price: [1.0, 1.0], renewed: false }];
     let i = input(&f);
     rebuild(&i, &plan(&i, None), None, None, None, later + 8);
     let probes = probe();
@@ -132,7 +132,7 @@ fn sched_route_shadow_places_a_batch_across_passes_and_logs_the_table() {
     take_noted();
     // protection with only a Fable-only account: other models keep working
     // there, and that placement is never counted as wrong
-    let f = [Account { q: Quant { id: 3, r: 0.4, f: 0.4, t: 100.0, tf: 100.0, open: true, stale: false }, spare: 0.1, price: [1.0, 1.0] }];
+    let f = [Account { q: Quant { id: 3, r: 0.4, f: 0.4, t: 100.0, tf: 100.0, open: true, stale: false }, spare: 0.1, price: [1.0, 1.0], renewed: false }];
     let i = Input { limits: marspot_agent::sched::level2::Limits::BALANCED, ..input(&f) };
     rebuild(&i, &plan(&i, None), None, None, None, later + 306);
     let probes = probe();

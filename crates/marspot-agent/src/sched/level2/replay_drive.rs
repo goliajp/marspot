@@ -95,7 +95,7 @@ impl W<'_> {
         for (a, s) in self.accs.iter_mut().zip(&l1.spare) {
             a.spare = *s;
         }
-        let accounts: Vec<Account> = quants.iter().enumerate().map(|(j, q)| Account { q: q.clone(), spare: l1.spare[j], price: l1.price[j].unwrap_or([0.0; 2]) }).collect();
+        let accounts: Vec<Account> = quants.iter().enumerate().map(|(j, q)| Account { q: q.clone(), spare: l1.spare[j], price: l1.price[j].unwrap_or([0.0; 2]), renewed: false }).collect();
         // a switch that averts a refusal soon does not count against the fleet's day
         let day = self.out.planned.iter().filter(|x| now - x.0 < DAY_S && !x.5).count();
         self.notices.retain(|t| now - t < 3600);

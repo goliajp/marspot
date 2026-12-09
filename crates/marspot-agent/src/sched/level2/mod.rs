@@ -105,6 +105,10 @@ pub struct Account {
     /// One more point at the end of the pane horizon is worth this
     /// many points, `[usable by every class, plain only]` (level 1).
     pub price: [f64; 2],
+    /// Its week renewal has passed since the reading `q` shows: the
+    /// account is full again though the reading is not.  A renewal not
+    /// known is not one passed.
+    pub renewed: bool,
 }
 
 /// One pane that counts at pane level.

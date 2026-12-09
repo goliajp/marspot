@@ -23,9 +23,8 @@
 //! inputs and the structure, so a replay from the first plan fact
 //! gives the same ids.
 
-use super::gone::gone;
+use super::gone::{gone, renewed};
 use super::grid::Grid;
-use super::search::NOISE;
 use super::{Input, MIN_GAIN, MIN_GAIN_EFF, Plan, Sched};
 
 /// A pin after a miss or a cancel, seconds.
@@ -109,11 +108,6 @@ pub fn structure_of(plan: &Plan) -> Vec<(u64, u8, u8)> {
     v
 }
 
-/// A switch saving `g` weeks and `eff` stall hours is worth keeping.
-pub(super) fn still_gains(g: f64, eff: f64) -> bool {
-    g > 0.0 || (g >= -NOISE && eff >= MIN_GAIN_EFF)
-}
-
 impl Standing {
     /// Hours pane `sid` stays pinned from `now`.
     pub fn pinned_h(&self, sid: u64, now: i64) -> Option<f64> {
@@ -168,12 +162,15 @@ impl Standing {
                 // search and every pass would search again.  A switch placed
                 // earlier whose target stopped taking the pane since is not
                 // put off to the renewal: it no longer holds, and a search
-                // may find a target now
+                // may find a target now.  Past the target's renewal with no
+                // reading since, the grid knows no renewal there: the return
+                // holds where it stands until a reading comes
                 let at = match g.renews[j] {
                     Some(r) if s.on_renewal && r > at && !now_in && after => r,
                     _ => at,
                 };
-                if !(now_in || (after && g.renews[j].is_some_and(|r| at >= r))) {
+                let passed = s.on_renewal && after && input.accounts[j].renewed;
+                if !(now_in || passed || (after && g.renews[j].is_some_and(|r| at >= r))) {
                     return None;
                 }
                 at
@@ -212,8 +209,10 @@ impl Standing {
             // one that averts a refusal soon stays while it costs no money
             // and saves any stall: the refusal pays the same rewrite, so the
             // refusal's stall is all it saves, and a keeper's switch at its
-            // account's latest moment saves no more than that
-            } else if gain.is_none_or(|(g, eff, averts)| gone(g, eff, averts)) {
+            // account's latest moment saves no more than that.  A switch onto
+            // an account renewed with no reading since is not judged by a
+            // gain worked out on the reading from before the renewal
+            } else if !renewed(input, s.to) && gain.is_none_or(|(g, eff, averts)| gone(g, eff, averts)) {
                 Some("gain gone")
             } else {
                 None

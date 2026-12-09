@@ -5,7 +5,7 @@ use crate::quota::Quant;
 pub(crate) const KAPPA: f64 = crate::quota::KAPPA_FABLE;
 
 pub(crate) fn acct(id: u8, r: f64, f: f64, t: f64) -> Account {
-    Account { q: Quant { id, r, f, t, tf: t, open: true, stale: false }, spare: (r - f.min(r)).max(0.0), price: [1.0, 1.0] }
+    Account { q: Quant { id, r, f, t, tf: t, open: true, stale: false }, spare: (r - f.min(r)).max(0.0), price: [1.0, 1.0], renewed: false }
 }
 
 /// A pane of `restricted` class on `on` at `(a, b)`, high band × 1.5,
@@ -287,9 +287,9 @@ fn sched_level2_a_committed_switch_that_costs_money_for_a_sliver_of_stall_is_can
 
 #[test]
 fn sched_level2_a_committed_switch_is_kept_by_the_selectors_rule() {
-    assert!(standing::still_gains(0.001, 0.0));
-    assert!(standing::still_gains(0.0, MIN_GAIN_EFF));
-    assert!(!standing::still_gains(-0.003, 0.01));
-    assert!(!standing::still_gains(-0.003, 5.0));
-    assert!(!standing::still_gains(0.0, 0.1));
+    assert!(gone::still_gains(0.001, 0.0));
+    assert!(gone::still_gains(0.0, MIN_GAIN_EFF));
+    assert!(!gone::still_gains(-0.003, 0.01));
+    assert!(!gone::still_gains(-0.003, 5.0));
+    assert!(!gone::still_gains(0.0, 0.1));
 }

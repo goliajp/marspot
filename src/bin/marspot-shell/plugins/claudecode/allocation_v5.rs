@@ -157,7 +157,7 @@ mod tests {
     use marspot_agent::sched::level2::{Account, Limits};
 
     fn acct(id: u8, r: f64, f: f64, t: f64) -> Account {
-        Account { q: Quant { id, r, f, t, tf: t, open: true, stale: false }, spare: 0.0, price: [1.0, 1.0] }
+        Account { q: Quant { id, r, f, t, tf: t, open: true, stale: false }, spare: 0.0, price: [1.0, 1.0], renewed: false }
     }
 
     #[test]

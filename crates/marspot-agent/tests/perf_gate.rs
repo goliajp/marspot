@@ -138,7 +138,7 @@ fn plan_world(accounts: u8, panes: u64) -> (Vec<level2::Account>, Vec<level2::Pa
         .map(|i| {
             let r = if i % 4 == 0 { 0.03 } else { 0.1 + 0.05 * f64::from(i % 7) };
             let q = Quant { id: i + 1, r, f: 0.3_f64.min(r) * f64::from(i % 2), t: 10.0 + 11.0 * f64::from(i), tf: 10.0 + 11.0 * f64::from(i), open: true, stale: false };
-            level2::Account { spare: q.n(), q, price: [0.9, 0.8 + 0.01 * f64::from(i % 5)] }
+            level2::Account { spare: q.n(), q, price: [0.9, 0.8 + 0.01 * f64::from(i % 5)], renewed: false }
         })
         .collect();
     let p = (0..panes)
@@ -329,7 +329,7 @@ fn exact_world() -> (Vec<level2::Account>, Vec<level2::Pane>) {
         .map(|i| {
             let t = 12.0 + 2.0 * f64::from(i);
             let q = Quant { id: i + 1, r: 0.9, f: 0.3, t: 30.0 + t, tf: t, open: true, stale: false };
-            level2::Account { spare: q.n(), q, price: [0.9, 0.8 + 0.01 * f64::from(i)] }
+            level2::Account { spare: q.n(), q, price: [0.9, 0.8 + 0.01 * f64::from(i)], renewed: false }
         })
         .collect();
     let (_, mut p) = plan_world(4, 5);

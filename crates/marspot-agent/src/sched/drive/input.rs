@@ -78,7 +78,10 @@ pub fn moved<'a>(times: impl Iterator<Item = &'a i64> + Clone, now: i64) -> [usi
 
 pub fn build(s: &Scan, rows: &[Row]) -> Built {
     let (now, lim, l1) = (s.now, s.limits, s.level1);
-    let accounts = s.accounts.iter().enumerate().map(|(j, q)| Account { q: q.clone(), spare: l1.spare[j], price: l1.price[j].unwrap_or([0.0, 0.0]) }).collect();
+    // hours to a renewal at or below zero mean it passed after the
+    // reading; the shell itself moves a passed renewal on to the next
+    // one when it reads the feed, so only simulated inputs get here
+    let accounts = s.accounts.iter().enumerate().map(|(j, q)| Account { q: q.clone(), spare: l1.spare[j], price: l1.price[j].unwrap_or([0.0, 0.0]), renewed: q.t <= 0.0 }).collect();
     let mut young = [0.0; 2];
     let mut panes = Vec::new();
     let mut outside = Vec::new();
