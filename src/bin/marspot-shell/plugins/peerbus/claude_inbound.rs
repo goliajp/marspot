@@ -14,7 +14,9 @@
 //! its `.claude` directory may only tighten the user's value in
 //! Claude Code, so one that sets anything but "accept" holds every
 //! message in sessions started there; those files are reported, never
-//! edited.
+//! edited.  The machine's managed settings outrank every other file;
+//! one that sets anything but "accept" is reported the same way and
+//! never written.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -34,6 +36,8 @@ const ATTEMPTS: usize = 3;
 /// the project settings check; the oldest goes once the list is full.
 static PROJECTS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 const MAX_PROJECTS: usize = 256;
+/// Where Claude Code reads the machine's managed settings on macOS.
+const MANAGED_DIR: &str = "/Library/Application Support/ClaudeCode";
 
 /// The user settings brought to "accept" where they name nothing, and
 /// what the project settings of the sessions seen say.  Returns lines
@@ -51,7 +55,27 @@ pub(super) fn reconcile() -> Vec<String> {
     }
     let dirs = PROJECTS.lock().unwrap_or_else(|p| p.into_inner()).clone();
     notes.extend(project_notes(&dirs));
+    notes.extend(managed_notes(Path::new(MANAGED_DIR)));
     notes
+}
+
+/// One line for each managed settings file in `dir`
+/// (`managed-settings.json` and the files of `managed-settings.d`)
+/// that sets the key to anything but "accept".
+pub(super) fn managed_notes(dir: &Path) -> Vec<String> {
+    let mut files = vec![dir.join("managed-settings.json")];
+    if let Ok(entries) = std::fs::read_dir(dir.join("managed-settings.d")) {
+        let mut more: Vec<PathBuf> = entries.filter_map(|e| Some(e.ok()?.path())).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
+        more.sort();
+        files.extend(more);
+    }
+    files
+        .iter()
+        .filter_map(|f| {
+            let set = stricter(f)?;
+            Some(format!("{}: {KEY} is {set} in the machine's managed settings, which outrank every other settings file; Claude sessions here hold messages from other sessions for approval and marspot cannot change it", f.display()))
+        })
+        .collect()
 }
 
 /// The user settings file at `path` with the key set to "accept" when
@@ -117,11 +141,17 @@ pub(super) fn project_notes(dirs: &[PathBuf]) -> Vec<String> {
     let files = dirs.iter().flat_map(|d| ["settings.json", "settings.local.json"].map(|f| d.join(".claude").join(f)));
     files
         .filter_map(|f| {
-            let v = json::parse(&std::fs::read_to_string(&f).ok()?).ok()?;
-            let set = v.get(KEY).filter(|x| x.str() != Some(ACCEPT))?;
-            Some(format!("{}: {KEY} is {}; Claude sessions in this project hold messages from other sessions for approval", f.display(), set.to_json()))
+            let set = stricter(&f)?;
+            Some(format!("{}: {KEY} is {set}; Claude sessions in this project hold messages from other sessions for approval", f.display()))
         })
         .collect()
+}
+
+/// The key's value in the settings file `f`, as JSON, when it is set
+/// to anything but "accept".
+fn stricter(f: &Path) -> Option<String> {
+    let v = json::parse(&std::fs::read_to_string(f).ok()?).ok()?;
+    v.get(KEY).filter(|x| x.str() != Some(ACCEPT)).map(Value::to_json)
 }
 
 #[cfg(test)]
@@ -205,6 +235,25 @@ mod tests {
         let f = d.join("settings.json");
         assert_eq!(reconcile_file(&f).as_deref(), Some("crossSessionInbound set to accept"));
         assert_eq!(std::fs::read_to_string(&f).unwrap(), "{\n  \"crossSessionInbound\": \"accept\"\n}\n");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_stricter_managed_policy_is_reported_and_not_edited() {
+        let d = dir();
+        assert!(managed_notes(&d).is_empty(), "no managed settings here");
+        let main = d.join("managed-settings.json");
+        std::fs::write(&main, "{\"crossSessionInbound\": \"hold\"}").unwrap();
+        let drop_ins = d.join("managed-settings.d");
+        std::fs::create_dir_all(&drop_ins).unwrap();
+        std::fs::write(drop_ins.join("20-open.json"), "{\"crossSessionInbound\": \"accept\"}").unwrap();
+        std::fs::write(drop_ins.join("10-shut.json"), "{\"crossSessionInbound\": \"refuse\"}").unwrap();
+        std::fs::write(drop_ins.join("notes.txt"), "{\"crossSessionInbound\": \"refuse\"}").unwrap();
+        let notes = managed_notes(&d);
+        assert_eq!(notes.len(), 2, "{notes:?}");
+        assert!(notes[0].starts_with(&main.display().to_string()) && notes[0].contains("\"hold\" in the machine's managed settings"), "{notes:?}");
+        assert!(notes[1].starts_with(&drop_ins.join("10-shut.json").display().to_string()) && notes[1].contains("\"refuse\""), "{notes:?}");
+        assert_eq!(std::fs::read_to_string(&main).unwrap(), "{\"crossSessionInbound\": \"hold\"}");
         std::fs::remove_dir_all(&d).unwrap();
     }
 
