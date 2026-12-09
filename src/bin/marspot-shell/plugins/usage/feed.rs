@@ -159,7 +159,7 @@ fn model_value(m: &ModelWindow) -> Value {
         ("label", m.label.as_str().into()),
         ("utilization", Value::Num(m.window.util)),
         ("reset", int(m.window.reset)),
-        ("window_minutes", m.minutes.into()),
+        ("window_minutes", int(m.minutes)),
         ("severity", text(&m.window.severity)),
         ("is_active", flag(m.window.is_active)),
         ("as_of", iso_utc(m.window.seen).into()),

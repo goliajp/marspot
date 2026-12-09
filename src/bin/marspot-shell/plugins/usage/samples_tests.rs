@@ -11,7 +11,7 @@ fn account(name: &str, seen: i64) -> Account {
         email: "ada@example.jp".into(),
         five_hour: Some(Window::new(0.25, Some(seen + 3_600), seen)),
         seven_day: Some(Window::new(0.5, Some(seen + 86_400), seen)),
-        models: vec![ModelWindow { label: "Fable".into(), minutes: feed::WEEK_MINUTES, window: Window::new(0.125, None, seen) }],
+        models: vec![ModelWindow { label: "Fable".into(), minutes: Some(feed::WEEK_MINUTES), window: Window::new(0.125, None, seen) }],
         credits: Some(Credits { used: Some(3.5), limit: Some(50.0), ..Credits::default() }),
         last_read: seen,
         credits_seen: seen,
@@ -45,6 +45,17 @@ fn usage_samples_are_written_once_per_collected_at() {
     assert_eq!(s.record("claude", &newer, NOW + 300).unwrap(), 4, "only the account read again");
     assert_eq!(lines(&file).len(), 1 + 8 + 4, "a second set, no second header");
     assert_eq!(s.record("codex", &[account("Codex 1", NOW + 240)], NOW + 300).unwrap(), 4, "each agent on its own");
+}
+
+#[test]
+fn a_model_window_of_unknown_length_is_sampled_under_its_label_alone() {
+    let dir = marspot_term::test_env::TempDir::new("usage-samples-unknown-length");
+    let mut s = Samples::new(dir.join("s"), [("claude", &[]), ("codex", &[]), ("kimi", &[])]);
+    let mut a = account("Claude 3", NOW - 60);
+    a.models[0].minutes = None;
+    assert_eq!(s.record("claude", &[a], NOW).unwrap(), 4);
+    let got = lines(&dir.join(format!("s/{}.tsv", ymd(NOW))));
+    assert_eq!(got[3], format!("{}\tclaude\t3\tFable\t12.50\tpct\t-", NOW - 60));
 }
 
 #[test]

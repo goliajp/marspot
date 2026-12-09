@@ -31,7 +31,7 @@ fn a_usage_body_becomes_the_5h_7d_and_per_model_windows() {
     assert_eq!((seven.util, seven.reset), (0.62, Some(1_785_646_800)));
     assert_eq!(r.models.len(), 1, "a kind nobody knows is not a window");
     let fable = &r.models[0];
-    assert_eq!((fable.label.as_str(), fable.minutes), ("Fable", 10_080));
+    assert_eq!((fable.label.as_str(), fable.minutes), ("Fable", Some(10_080)));
     assert_eq!((fable.window.util, fable.window.reset), (0.82, Some(1_785_646_800)));
     assert_eq!((fable.window.severity.as_deref(), fable.window.is_active), (Some("warning"), Some(true)));
     assert!(!r.limit_reached);

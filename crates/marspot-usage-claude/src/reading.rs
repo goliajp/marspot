@@ -37,7 +37,8 @@ impl Window {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ModelWindow {
     pub label: String,
-    pub minutes: i64,
+    /// the window's length; `None` when nobody said
+    pub minutes: Option<i64>,
     pub window: Window,
 }
 

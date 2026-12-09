@@ -46,7 +46,7 @@ pub fn parse_usage(body: &str, now: i64) -> Option<Reading> {
             Some("weekly_all") => r.seven_day = Some(window),
             Some("weekly_scoped") => {
                 if let Some(label) = l.at(&["scope", "model", "display_name"]).and_then(Value::str) {
-                    r.models.push(ModelWindow { label: label.to_string(), minutes: WEEK_MINUTES, window });
+                    r.models.push(ModelWindow { label: label.to_string(), minutes: Some(WEEK_MINUTES), window });
                 }
             }
             _ => {}
