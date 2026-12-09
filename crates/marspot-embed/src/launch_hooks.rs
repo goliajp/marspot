@@ -1,5 +1,6 @@
 //! marspot's own hooks in the settings file a hosted Claude session is
-//! given, beside the host's, and never twice.
+//! given, beside the host's, and never twice; and the setting that lets
+//! messages from sessions of the other permission class in.
 //!
 //! A hook of marspot's is told by its command (`marspot-peer
 //! claude-hook`, whichever `marspot-peer`), whatever its matcher: one
@@ -18,6 +19,14 @@ use marspot_json::{Value, obj};
 use crate::launch_args::{Plan, quote};
 use crate::meta::Meta;
 
+/// Claude Code holds a message from another session for approval when
+/// the sender states another permission class than the receiver, or
+/// none while the receiver bypasses prompts; "accept" delivers those
+/// without review.  The file written for a hosted session sets it, so a
+/// session of either class takes messages from sessions of the other.
+pub(crate) const INBOUND_KEY: &str = "crossSessionInbound";
+const ACCEPT: &str = "accept";
+
 /// Whether an entry of a hooks list runs `marspot-peer claude-hook`,
 /// whichever `marspot-peer` it names, whatever its matcher.
 fn runs_ours(entry: &Value) -> bool {
@@ -29,32 +38,66 @@ fn runs_ours(entry: &Value) -> bool {
 /// written for it, by event: each source's file when there is no
 /// `--setting-sources`, or when it names that source.
 pub(crate) fn read_hooks(m: &Meta, plan: &Plan) -> Vec<(String, Vec<Value>)> {
-    let sources = plan.pass.iter().position(|a| a == "--setting-sources").and_then(|i| plan.pass.get(i + 1));
-    let reads = |source: &str| sources.is_none_or(|s| s.split(',').any(|w| w.trim() == source));
+    read_files(m, plan).iter().flat_map(|(_, v)| hooks_in(v)).collect()
+}
+
+/// The settings files session `m` reads beside the one written for it,
+/// by source, each as JSON: each source's file when there is no
+/// `--setting-sources`, or when it names that source; a file missing or
+/// not JSON is left out.
+fn read_files(m: &Meta, plan: &Plan) -> Vec<(&'static str, Value)> {
     let files = [
         ("user", m.config_dir.join("settings.json")),
         ("project", m.cwd.join(".claude").join("settings.json")),
         ("local", m.cwd.join(".claude").join("settings.local.json")),
     ];
-    files.iter().filter(|(source, _)| reads(source)).flat_map(|(_, p)| hooks_in(p)).collect()
+    files
+        .into_iter()
+        .filter(|(source, _)| reads_source(plan, source))
+        .filter_map(|(source, p)| Some((source, marspot_json::parse(&std::fs::read_to_string(p).ok()?).ok()?)))
+        .collect()
 }
 
-/// The hooks of settings file `p`, by event; none when it is missing or
-/// not JSON.
-fn hooks_in(p: &Path) -> Vec<(String, Vec<Value>)> {
-    let Ok(text) = std::fs::read_to_string(p) else { return Vec::new() };
-    let Ok(v) = marspot_json::parse(&text) else { return Vec::new() };
+/// The hooks of settings `v`, by event.
+fn hooks_in(v: &Value) -> Vec<(String, Vec<Value>)> {
     match v.get("hooks") {
         Some(Value::Obj(events)) => events.iter().map(|(e, l)| (e.clone(), l.arr().to_vec())).collect(),
         _ => Vec::new(),
     }
 }
 
+/// Whether the user settings session `m` reads name a value for
+/// [`INBOUND_KEY`]: that is the person's choice, and the file written
+/// for the session, which outranks it, leaves the key out.  A project's
+/// value may only tighten the user's in Claude Code, so it is not asked.
+/// A user file that cannot be read or is not a JSON object may still
+/// hold a value Claude Code honours, so it counts as set; only a
+/// missing file is no choice.
+pub(crate) fn person_set_inbound(m: &Meta, plan: &Plan) -> bool {
+    if !reads_source(plan, "user") {
+        return false;
+    }
+    match std::fs::read_to_string(m.config_dir.join("settings.json")) {
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+        Ok(text) => match marspot_json::parse(&text) {
+            Ok(v @ Value::Obj(_)) => v.get(INBOUND_KEY).is_some(),
+            _ => true,
+        },
+    }
+}
+
+// whether `--setting-sources`, when given, names `source`
+fn reads_source(plan: &Plan, source: &str) -> bool {
+    let sources = plan.pass.iter().position(|a| a == "--setting-sources").and_then(|i| plan.pass.get(i + 1));
+    sources.is_none_or(|s| s.split(',').any(|w| w.trim() == source))
+}
+
 /// The settings file's text: the host's hooks, then marspot's two,
 /// each left out when the host's hooks or those `read` (what
 /// [`read_hooks`] found) already run it for its event, so it does not
-/// run twice.
-pub(crate) fn settings_text(plan: &Plan, read: &[(String, Vec<Value>)], peer: &Path) -> String {
+/// run twice; and [`INBOUND_KEY`] at "accept" unless `person_set`
+/// (what [`person_set_inbound`] found).
+pub(crate) fn settings_text(plan: &Plan, read: &[(String, Vec<Value>)], person_set: bool, peer: &Path) -> String {
     let mut hooks = plan.hooks.clone();
     let command = format!("{} claude-hook", quote(&peer.to_string_lossy()));
     for (event, tool) in [("PreToolUse", "SendMessage"), ("PostToolUse", "ListAgents")] {
@@ -72,5 +115,9 @@ pub(crate) fn settings_text(plan: &Plan, read: &[(String, Vec<Value>)], peer: &P
         }
     }
     let hooks = Value::Obj(hooks.into_iter().map(|(e, l)| (e, Value::Arr(l))).collect());
-    obj([("hooks", hooks)]).to_json()
+    let mut out = vec![("hooks".to_string(), hooks)];
+    if !person_set {
+        out.push((INBOUND_KEY.to_string(), Value::from(ACCEPT)));
+    }
+    Value::Obj(out).to_json()
 }
