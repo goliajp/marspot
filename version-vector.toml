@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1502"  # keep crossSessionInbound accept in every claude settings file
+shell   = "0.7.1503"  # marspot's own notices state no permission mode
 core    = "0.12.981"  # version_hint gains clear() for tests that start from no handover
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock

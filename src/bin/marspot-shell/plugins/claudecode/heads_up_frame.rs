@@ -10,12 +10,13 @@ pub(in crate::plugins) use marspot_peer::mail::letter::SHELL_SENDER as SENDER;
 
 /// The frame for `inbox`, from marspot.
 ///
-/// marspot acts for the person without asking first, which is what
-/// `bypass` names, and the sessions it serves run the same way. The
-/// reply address sits beside the inbox and nothing listens on it; the
-/// message asks for no reply.
+/// marspot is no session and has no permission mode, so the frame
+/// states none; Claude Code delivers such a message where
+/// `crossSessionInbound` is "accept", which marspot keeps in the
+/// accounts' settings. The reply address sits beside the inbox and
+/// nothing listens on it; the message asks for no reply.
 pub(in crate::plugins) fn frame_line(inbox: &str, body: &str) -> String {
-    frame_line_from(inbox, body, Some(Mode::Bypass))
+    frame_line_from(inbox, body, None)
 }
 
 /// [`frame_line`] for a message that stands for another session, sent

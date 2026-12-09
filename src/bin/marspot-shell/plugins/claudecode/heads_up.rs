@@ -212,7 +212,7 @@ pub(in crate::plugins) fn send_to(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use marspot_peer::envelope::{self, Mode};
+    use marspot_peer::envelope;
     use marspot_peer::frame::{self, Priority};
     use std::io::{BufRead, BufReader};
     use std::os::unix::net::UnixListener;
@@ -274,7 +274,7 @@ mod tests {
         let frame::Inbound::User(f) = frame::parse_line(line.trim_end()).unwrap() else { panic!("{line}") };
         assert_eq!(f.priority, Priority::Next, "after the current step, never cutting the turn");
         let env = envelope::parse(&f.content).expect("an envelope the receiver accepts");
-        assert_eq!(env.from_mode, Some(Mode::Bypass));
+        assert_eq!(env.from_mode, None, "marspot has no permission mode to state");
         assert_eq!(env.from_name.as_deref(), Some("marspot"));
         assert!(env.from.as_deref().is_some_and(|a| a.ends_with("/marspot-quota.sock")));
         assert!(env.body.contains("P8"));

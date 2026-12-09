@@ -23,7 +23,7 @@ mod tests {
     use std::io::{BufRead as _, BufReader};
     use std::os::unix::net::UnixListener;
 
-    use marspot_peer::envelope::{self, Mode};
+    use marspot_peer::envelope;
     use marspot_peer::frame::{self, Priority};
 
     use super::*;
@@ -46,7 +46,7 @@ mod tests {
         let frame::Inbound::User(f) = frame::parse_line(line.trim_end()).unwrap() else { panic!("{line}") };
         assert_eq!(f.priority, Priority::Next);
         let env = envelope::parse(&f.content).expect("an envelope the receiver accepts");
-        assert_eq!((env.from_name.as_deref(), env.from_mode), (Some("marspot"), Some(Mode::Bypass)));
+        assert_eq!((env.from_name.as_deref(), env.from_mode), (Some("marspot"), None));
         assert_eq!(env.body, body);
         std::fs::remove_dir_all(&dir).unwrap();
     }
