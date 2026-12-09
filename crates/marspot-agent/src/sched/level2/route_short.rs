@@ -20,7 +20,7 @@
 //! turn to protect, so it goes wherever an account takes it
 //! (`place_refused`).
 
-use super::{Class, EPS, Newcomer, RefusedTo, Room, Routing};
+use super::{Class, EPS, Newcomer, Placed, RefusedTo, Room, Routing};
 
 impl Room {
     /// Room left after the plan, below zero when the plan's panes
@@ -52,6 +52,28 @@ impl Routing {
         }
         let short = today.is_some().then_some(today);
         self.place_where(m, Some(from), |_| true, short).map_or(RefusedTo::Nowhere, RefusedTo::To)
+    }
+
+    /// `to` is at its last percent for `class` while another account
+    /// `ok` allows has room for the class that protection leaves it:
+    /// where the order never sends a newcomer (`Placed::last`).
+    pub(super) fn last_while_room(&self, to: u8, class: Class, ok: impl Fn(u8) -> bool) -> bool {
+        self.rooms.iter().any(|r| r.id == to && r.at_last(class)) && self.rooms.iter().any(|r| r.id != to && ok(r.id) && r.left(class) > EPS && !self.kept_off(r, class) && !r.at_last(class))
+    }
+
+    /// `m` placed on `to` (where a placement or someone else put it):
+    /// its expected use comes out of that entry.
+    pub fn take(&mut self, to: u8, m: &Newcomer) -> Option<Placed> {
+        let r = self.rooms.iter_mut().find(|r| r.id == to)?;
+        let before = r.room(m.class);
+        let u = m.usage(r.renews(m.class));
+        r.week -= u;
+        match m.class {
+            Class::Restricted => r.window -= u,
+            Class::Plain => r.plain -= u,
+        }
+        r.load += m.rate;
+        Some(Placed { to, before, after: r.room(m.class), plain_only: r.plain_only, short: false, fable_only: false, last: false })
     }
 
     /// Protection keeps a newcomer of `class` off `r`.
@@ -132,3 +154,7 @@ impl Routing {
         s
     }
 }
+
+#[cfg(test)]
+#[path = "route_last_tests.rs"]
+mod tests;

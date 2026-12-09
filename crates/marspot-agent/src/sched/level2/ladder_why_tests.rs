@@ -52,6 +52,10 @@ fn sched_ladder_a_person_rollback_survives_a_restart_and_old_files_read() {
     let newer = format!("{text}some_later_key=1\n");
     assert_eq!(Ladder::decode(&newer), Some(l), "a key from a later build is skipped");
     assert_eq!(Why::of("manual:Bad Word"), None);
+    for w in [Why::PlacedRefused, Why::PlacedLast, Why::Unreadable] {
+        assert_eq!(Why::of(&w.word()), Some(w));
+    }
+    assert_eq!(Why::PlacedLast.word(), "placed_last");
     assert_eq!(Word::new(&"x".repeat(40)).as_str().len(), Word::MAX);
 }
 

@@ -34,6 +34,16 @@ impl Exec {
                 self.changed(c, log);
             }
         }
+        self.placed_last(&allocation_route::take_placed_last(), log);
+    }
+
+    /// Live placements the table made on an account at its last percent
+    /// while another had room, each a rollback.
+    pub(super) fn placed_last(&mut self, ats: &[i64], log: &mut Vec<(&'static str, String)>) {
+        for at in ats {
+            let c = self.ladder.placed_last(*at);
+            self.changed(c, log);
+        }
     }
 
     /// One judged piece, counted and logged.

@@ -30,7 +30,10 @@
 //! account when protection allows it, else where the newcomer costs
 //! least, and the placement line says `short=1`.  A plain newcomer placed
 //! among accounts whose week is all Fable-usable because protection left
-//! nothing else says `fable_only=1`; it is never counted as wrong.
+//! nothing else says `fable_only=1`; it is never counted as wrong.  A
+//! placement on an account at its last percent for its class while
+//! another had room says `last=1`; the order never makes one, and a live
+//! one the caller acts on rolls the ladder back (`take_placed_last`).
 
 use marspot_agent::sched::forecast::Forecast;
 use marspot_agent::sched::level1::Scenarios;
@@ -74,6 +77,8 @@ struct Route {
     live_placed: Vec<(i64, u8)>,
     /// The table's account order when a probe was last noted.
     probed: [Vec<u8>; 2],
+    /// Live picks at an account's last percent while another had room.
+    lasts: last::Lasts,
 }
 
 static ROUTE: Published<Route> = Published::new();
@@ -148,6 +153,9 @@ fn place(kind: Source, sid: Option<u64>, class: Class, rate: f64, life_h: Option
                     r.decided.push(Decision { kind, at: now, sid, class, table: p.to, today, wrong: wrong(class, &p) });
                 }
                 let pick = if p.short && Some(p.to) == today { Pick::None } else { Pick::To(p.to) };
+                if p.last && r.live && pick == Pick::To(p.to) {
+                    r.lasts.picked(p.to, now);
+                }
                 (placed_words(&p) + &priced, pick)
             }
             None => (format!("table=-{priced}"), Pick::None),
@@ -156,7 +164,8 @@ fn place(kind: Source, sid: Option<u64>, class: Class, rate: f64, life_h: Option
 }
 
 fn placed_words(p: &Placed) -> String {
-    format!("table=P{} room={:.2}>{:.2}{}{}", p.to, 100.0 * p.before, 100.0 * p.after, if p.short { " short=1" } else { "" }, if p.fable_only { " fable_only=1" } else { "" })
+    let flag = |on: bool, word: &'static str| if on { word } else { "" };
+    format!("table=P{} room={:.2}>{:.2}{}{}{}", p.to, 100.0 * p.before, 100.0 * p.after, flag(p.short, " short=1"), flag(p.fable_only, " fable_only=1"), flag(p.last, " last=1"))
 }
 
 /// A plain newcomer on an account whose week is all Fable-usable while
@@ -213,15 +222,22 @@ fn live_pick(p: Pick) -> Pick {
 }
 
 /// A live placement on `to` the caller acted on: kept for the ladder's
-/// check of refusals after it.  A pick the caller filtered out placed
-/// nothing and is not counted.
+/// check of refusals after it, and of placements at the last percent.  A
+/// pick the caller filtered out placed nothing and is not counted.
 pub(in crate::plugins) fn used(to: u8, now: i64) {
     ROUTE.update(|r| {
         if r.live_placed.len() >= NOTED_CAP {
             r.live_placed.remove(0);
         }
         r.live_placed.push((now, to));
+        r.lasts.used(to, now);
     });
+}
+
+/// Live placements made at an account's last percent while another had
+/// room, since the last call: when each was made.
+pub(super) fn take_placed_last() -> Vec<i64> {
+    ROUTE.update(|r| r.lasts.take())
 }
 
 fn class_word(class: Class) -> &'static str {
@@ -266,6 +282,8 @@ pub(super) fn shadow_pane(kind: &str, sid: u64, class: Class, rate: f64, from: O
     (line, if from.is_some() { live_pick(picked) } else { Pick::None })
 }
 
+#[path = "allocation_route_last.rs"]
+mod last;
 #[path = "allocation_route_others.rs"]
 mod others;
 #[path = "allocation_route_probe.rs"]

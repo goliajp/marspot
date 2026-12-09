@@ -173,6 +173,10 @@ pub struct Placed {
     /// A plain newcomer on an account whose week is all Fable-usable,
     /// because under protection only such accounts were left.
     pub fable_only: bool,
+    /// It went to an account at its last percent for its class while
+    /// another it could go to had room for the class (see `at_last`):
+    /// what the order is never to do, said for the go-live ladder.
+    pub last: bool,
 }
 
 /// Where a refused pane goes.
@@ -287,22 +291,8 @@ impl Routing {
             None => (self.least_bad(m, ok, short?)?, true),
         };
         let fable_only = self.rooms.iter().any(|r| r.id == to && self.kept_off(r, m.class));
-        self.take(to, m).map(|p| Placed { short, fable_only, ..p })
-    }
-
-    /// `m` placed on `to` (where a placement or someone else put it):
-    /// its expected use comes out of that entry.
-    pub fn take(&mut self, to: u8, m: &Newcomer) -> Option<Placed> {
-        let r = self.rooms.iter_mut().find(|r| r.id == to)?;
-        let before = r.room(m.class);
-        let u = m.usage(r.renews(m.class));
-        r.week -= u;
-        match m.class {
-            Class::Restricted => r.window -= u,
-            Class::Plain => r.plain -= u,
-        }
-        r.load += m.rate;
-        Some(Placed { to, before, after: r.room(m.class), plain_only: r.plain_only, short: false, fable_only: false })
+        let last = self.last_while_room(to, m.class, ok);
+        self.take(to, m).map(|p| Placed { short, fable_only, last, ..p })
     }
 }
 

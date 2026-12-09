@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1515"  # a limit panel drawn again after a new turn is first seen afresh
+shell   = "0.7.1516"  # the routing table rolls back on refusals in any day and on a placement at the last percent
 core    = "0.12.981"  # version_hint gains clear() for tests that start from no handover
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock

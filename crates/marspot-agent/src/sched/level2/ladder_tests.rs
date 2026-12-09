@@ -72,13 +72,69 @@ fn sched_ladder_a_rolls_back_on_two_placed_panes_refused_within_the_hour() {
         l.routed(false, a + 1000 + k, Step::E);
     }
     assert_eq!(l.step, Step::Shadow);
-    // after the first day refusals do not count
+}
+
+#[test]
+fn sched_ladder_placed_refusals_count_in_any_day_while_the_table_routes() {
+    // long after the first day, two within a day still roll back from B
     let mut l = walked(Step::B);
-    let a = l.a_at.unwrap();
+    let t = l.a_at.unwrap() + 10 * 24 * H;
+    assert_eq!(l.placed_refused(t, t + 60), None, "one is not enough");
+    let c = l.placed_refused(t + 20 * H, t + 20 * H + 600).unwrap();
+    assert_eq!((c.from, c.to, c.why, l.rolled), (Step::B, Step::Shadow, Some(Why::PlacedRefused), Some((Step::B, Why::PlacedRefused))));
+    // one older than the day has dropped out
+    let mut l = walked(Step::B);
+    let t = l.a_at.unwrap() + 5 * 24 * H;
+    assert_eq!(l.placed_refused(t, t + 60), None);
+    assert_eq!(l.placed_refused(t + 24 * H + 61, t + 24 * H + 120), None);
+    assert_eq!((l.step, l.placed_refused.clone()), (Step::B, vec![t + 24 * H + 120]), "the older refusal dropped out");
+    // a pane placed more than an hour before its refusal does not count
+    assert_eq!(l.placed_refused(t + 25 * H, t + 26 * H + 1), None);
+    assert_eq!(l.placed_refused.len(), 1);
+    // from C the executor's own rollbacks hold; at shadow the table is not live
+    let mut c = walked(Step::C);
+    let t = c.a_at.unwrap();
     for k in 0..3 {
-        assert_eq!(l.placed_refused(a + 25 * H + k, a + 25 * H + 60 + k), None);
+        assert_eq!(c.placed_refused(t + k, t + 60 + k), None);
     }
-    assert_eq!(l.step, Step::B);
+    assert_eq!(c.step, Step::C);
+    let mut s = Ladder::default();
+    assert_eq!((s.placed_refused(0, 60), s.placed_refused(0, 70), s.placed_refused.len()), (None, None, 0));
+}
+
+#[test]
+fn sched_ladder_a_placement_at_the_last_percent_rolls_back_at_once() {
+    for step in [Step::A, Step::B] {
+        let mut l = walked(step);
+        let c = l.placed_last(5000).unwrap();
+        assert_eq!((c.from, c.to, c.why), (step, Step::Shadow, Some(Why::PlacedLast)));
+        assert_eq!(l.rolled, Some((step, Why::PlacedLast)));
+        for k in 0..40 {
+            l.routed(false, 6000 + k, Step::E);
+        }
+        assert_eq!(l.step, Step::Shadow, "down until a person resets");
+        assert_eq!(Ladder::decode(&l.encode()), Some(l.clone()));
+        assert!(l.encode().contains(&format!("rolled={}:placed_last\n", step.word())));
+    }
+    for step in [Step::Shadow, Step::C] {
+        let mut l = walked(step);
+        assert_eq!(l.placed_last(5000), None, "{step:?}");
+        assert_eq!(l.step, step);
+    }
+}
+
+#[test]
+fn sched_ladder_refusals_kept_by_an_older_build_still_read() {
+    // the first-day build kept up to eight refusals in the same encoding
+    let mut l = walked(Step::B);
+    l.placed_refused = (0..8).map(|k| 100 + k).collect();
+    let text = l.encode();
+    assert!(text.contains("placed_refused=100,101,102,103,104,105,106,107\n"), "{text}");
+    let mut back = Ladder::decode(&text).unwrap();
+    assert_eq!(back.placed_refused.len(), 8);
+    // a refusal two days on drops them all and counts alone
+    assert_eq!(back.placed_refused(2 * 24 * H, 2 * 24 * H + 60), None);
+    assert_eq!(back.placed_refused, vec![2 * 24 * H + 60]);
 }
 
 #[test]
