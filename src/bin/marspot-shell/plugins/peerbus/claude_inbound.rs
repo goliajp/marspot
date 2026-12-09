@@ -21,10 +21,14 @@ use std::sync::Mutex;
 
 use marspot_peer::json::{self, Value};
 
+use crate::plugins::claudecode::Replaced;
+
 use super::claude_hooks::pretty;
 
 pub(super) const KEY: &str = "crossSessionInbound";
 const ACCEPT: &str = "accept";
+/// Merges tried while another writer keeps changing the file.
+const ATTEMPTS: usize = 3;
 
 /// The working directories of the Claude sessions seen in panes, for
 /// the project settings check; the oldest goes once the list is full.
@@ -53,28 +57,44 @@ pub(super) fn reconcile() -> Vec<String> {
 /// The user settings file at `path` with the key set to "accept" when
 /// it names no value; a missing file counts as an empty one.
 pub(super) fn reconcile_file(path: &Path) -> Option<String> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => "{}\n".to_string(),
+    let mut read = match std::fs::read_to_string(path) {
+        Ok(text) => Some(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(_) => return None,
     };
-    let mut v = json::parse(&text).ok()?;
+    // claude code writes the same file; what it wrote meanwhile is
+    // merged with again rather than replaced
+    for _ in 0..ATTEMPTS {
+        let new_text = match with_accept(read.as_deref().unwrap_or("{}\n")) {
+            Ok(text) => text,
+            Err(note) => return note,
+        };
+        match crate::plugins::claudecode::replace_unless_changed(path, read.as_deref(), &new_text) {
+            Ok(Replaced::Done) => return Some(format!("{KEY} set to accept")),
+            Ok(Replaced::Changed(now)) => read = now,
+            Err(e) => return Some(e.to_string()),
+        }
+    }
+    Some(format!("changed by another writer on each of {ATTEMPTS} tries; {KEY} left out until the next pass"))
+}
+
+/// `text` with the key set to "accept", or why it is not written: a
+/// note worth logging, or none when there is nothing to do.
+fn with_accept(text: &str) -> Result<String, Option<String>> {
+    let mut v = json::parse(text).map_err(|_| None)?;
     if !matches!(v, Value::Obj(_)) {
-        return Some(format!("not the shape of Claude Code settings; {KEY} left out"));
+        return Err(Some(format!("not the shape of Claude Code settings; {KEY} left out")));
     }
     match v.get(KEY) {
-        Some(Value::Str(s)) if s == ACCEPT => return None,
-        Some(other) => return Some(format!("{KEY} is {} here, left as the person set it", other.to_json())),
+        Some(Value::Str(s)) if s == ACCEPT => return Err(None),
+        Some(other) => return Err(Some(format!("{KEY} is {} here, left as the person set it", other.to_json()))),
         None => v.set(KEY, Value::from(ACCEPT)),
     }
     let mut new_text = pretty(&v);
     if text.ends_with('\n') {
         new_text.push('\n');
     }
-    match crate::plugins::claudecode::write_through_symlink(path, &new_text) {
-        Ok(()) => Some(format!("{KEY} set to accept")),
-        Err(e) => Some(e.to_string()),
-    }
+    Ok(new_text)
 }
 
 /// A Claude session runs in `dir`: its project settings are looked at
