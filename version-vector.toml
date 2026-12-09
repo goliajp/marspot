@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1531"  # searches that find the standing plan again are logged once an hour
+shell   = "0.7.1532"  # a standing return falls on its target's renewal, not where its window opens
 core    = "0.12.982"  # panels take the wheel through the pane's inversion and speed
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock

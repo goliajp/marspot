@@ -153,7 +153,15 @@ impl Standing {
             let at = if s.order == 0 {
                 let at = g.cuts.iter().position(|c| *c >= open_h - SECOND_H).unwrap_or(0).max(g.first[p]);
                 // a return to an account renewing inside the horizon is
-                // admitted from its renewal, as the search proposed it
+                // admitted from its renewal, as the search proposed it.  Its
+                // window may open well before that, a lead before the source's
+                // deadline, and then it falls on the renewal's cut: mapped
+                // to the cut its window opens at, it would not hold a second
+                // after the search and every pass would search again
+                let at = match g.renews[j] {
+                    Some(r) if r > at && !g.admits(input, p, j) && g.admits_after_renewal(input, p, j) => r,
+                    _ => at,
+                };
                 let renewed = g.renews[j].is_some_and(|r| at >= r) && g.admits_after_renewal(input, p, j);
                 if input.panes[p].on != s.from || !(g.admits(input, p, j) || renewed) {
                     return None;
