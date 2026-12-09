@@ -6,6 +6,7 @@
 use super::limit_panels::{claude, frame, recorded, with_above};
 use crate::plugins::LogLevel;
 use crate::plugins::claudecode::limit_panel::Panels;
+use crate::plugins::claudecode::limit_panel::first::{FirstSeen, PANELS_FILE, decode};
 use crate::plugins::claudecode::limit_reset::{Reset, local, reset_at, reset_seen};
 use crate::plugins::claudecode::refusal::Window;
 
@@ -138,4 +139,75 @@ fn reset_seen_moves_only_an_hour_only_reset() {
     assert_eq!(reset_seen("3pm", three - H, three), Some(Reset::Past), "at the reset it has passed");
     assert_eq!(reset_seen("3pm", three - H, three + 20 * H), Some(Reset::Past));
     assert_eq!(reset_at("3pm", three + 20 * H), Some(Reset::At(three + 86_400)), "read at the look alone: the next day's");
+}
+
+/// Panels keeping their first sightings in `file`, read back as a new
+/// shell would.
+fn kept(file: &std::path::Path) -> Panels {
+    let mut panels = Panels::at(FirstSeen::at(file.to_path_buf()));
+    panels.first.load();
+    panels
+}
+
+fn scratch(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("marspot-limit-first-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// A panel first found an hour past its 3pm reset, then the shell
+/// restarts (a silent update): read again 19 hours on by the new shell,
+/// it is still the 3pm that passed.  The pane closed, its row goes.
+#[test]
+fn a_restart_keeps_when_the_panel_was_first_seen() {
+    let dir = scratch("restart");
+    let file = dir.join(PANELS_FILE);
+    let log = &mut log();
+    let four = local(2026, 11, 9, 16, 0);
+    let screen = session_panel("3pm");
+    let mut panels = kept(&file);
+    assert_eq!(panels.shown(3, claude(1), true, None, four, frame(1, &screen), log), None);
+    panels.retain(|_| true, log);
+    assert!(log.iter().all(|(level, ..)| !matches!(level, LogLevel::Warn)), "{log:?}");
+    let mut after = kept(&file);
+    assert_eq!(after.shown(3, claude(1), true, None, four + 19 * H, frame(7, &screen), log), None, "11am the next day, after a restart");
+    after.retain(|sid| sid != 3, log);
+    let r = kept(&file).shown(3, claude(1), true, None, four + 19 * H, frame(7, &screen), log);
+    assert_eq!(r.map(|r| r.window), Some(Window::FiveHour), "the pane's row went with it");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A file of another shape, or none, starts empty: the panel is read
+/// from the look, as before there was a file.
+#[test]
+fn a_file_not_written_by_this_starts_empty() {
+    let dir = scratch("corrupt");
+    let file = dir.join(PANELS_FILE);
+    let two = local(2026, 11, 9, 14, 0);
+    let screen = session_panel("3pm");
+    let row = |sid: u64| format!("{sid}\t1\t1\t{}\t3pm\n", two - 20 * H);
+    let many: String = (0..600).map(row).collect();
+    for text in [String::new(), row(3), format!("limit_panels\t0\n{}", row(3)), format!("limit_panels\t1\n{}3\tx\n", row(3)), format!("limit_panels\t1\n{many}")] {
+        std::fs::write(&file, text).unwrap();
+        let r = kept(&file).shown(3, claude(1), true, None, two, frame(1, &screen), &mut log());
+        assert_eq!(r.map(|r| r.window), Some(Window::FiveHour));
+    }
+    assert!(decode(&format!("limit_panels\t1\n{many}")).is_none(), "more rows than panes");
+    std::fs::write(&file, format!("limit_panels\t1\n{}", row(3))).unwrap();
+    assert_eq!(kept(&file).shown(3, claude(1), true, None, two, frame(1, &screen), &mut log()), None, "the row read back");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A panel naming no reset time keeps its row across a restart: the
+/// empty reset is written and read back as the same key.
+#[test]
+fn a_panel_with_no_reset_time_is_read_back() {
+    let dir = scratch("empty-reset");
+    let file = dir.join(PANELS_FILE);
+    let mut first = FirstSeen::at(file.clone());
+    first.first(3, (claude(1), Some(String::new())), 100);
+    first.retain(|_| true, &mut log());
+    let rows = decode(&std::fs::read_to_string(&file).unwrap()).expect("the file it wrote");
+    assert_eq!(rows.get(&3), Some(&((claude(1), Some(String::new())), 100)));
+    std::fs::remove_dir_all(&dir).unwrap();
 }

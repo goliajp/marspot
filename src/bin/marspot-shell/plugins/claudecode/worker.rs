@@ -688,6 +688,7 @@ impl WorkerCtx {
                 ),
             );
             new_mapping.insert(f.shelld_sid, badge);
+            let transcript_at = jsonl_path.as_ref().and_then(|p| p.metadata().ok()).and_then(|m| m.modified().ok()).unwrap_or(SystemTime::UNIX_EPOCH);
             new_meta.insert(
                 f.shelld_sid,
                 BindMeta {
@@ -700,11 +701,7 @@ impl WorkerCtx {
                     project_dir,
                     // the tail's third question, or the limit panel on screen
                     refused_at: self.caches.panels.or_shown(told.own, f.shelld_sid, f.claude, new_activity.get(&f.shelld_sid), self.last_model_by_pane.get(&f.shelld_sid).map(|m| m.model.as_str()), &mut log_lines),
-                    transcript_at: jsonl_path
-                        .as_ref()
-                        .and_then(|p| p.metadata().ok())
-                        .and_then(|m| m.modified().ok())
-                        .unwrap_or(SystemTime::UNIX_EPOCH),
+                    transcript_at,
                     // a file with no conversation is one `--resume` refuses
                     has_transcript: jsonl_path.as_ref().is_some_and(|p| {
                         self.seen
@@ -721,7 +718,7 @@ impl WorkerCtx {
         self.last_model_by_pane.retain(|sid, _| sessions_seen.contains(sid));
         self.banner_tried.retain(|sid, _| sessions_seen.contains(sid));
         self.caches.work.retain(|sid, _| sessions_seen.contains(sid));
-        self.caches.panels.retain(|sid| sessions_seen.contains(&sid));
+        self.caches.panels.retain(|sid| sessions_seen.contains(&sid), &mut log_lines);
         // what the badge already knows, handed to the chooser as a fact
         let new_models = self
             .last_model_by_pane

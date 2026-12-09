@@ -26,6 +26,8 @@ use marspot_proc::ProcId;
 use marspot_term::id_hash::IdMap;
 
 use super::CcActivity;
+#[path = "limit_first.rs"]
+pub(super) mod first;
 use super::limit_reset::{HOUR_ONLY_AHEAD, Reset, local_zone, reset_seen, reset_text, reset_zone};
 use super::model::short_model;
 use super::refusal::{Refusal, Window, screen_refusal};
@@ -317,15 +319,17 @@ pub(super) struct Panels {
     /// Panes whose panel waits for their model to be known, and the
     /// claude it was logged for: the wait is logged once.
     model_wait: IdMap<u64, ProcId>,
-    /// Per pane, the panel up there (its claude and reset)
-    /// and when a look first found it, which its hour-only reset is read
-    /// against; forgotten when a look finds the panel gone.
-    first: IdMap<u64, (PanelKey, i64)>,
+    /// Per pane, the panel up there and when a look first found it,
+    /// which its hour-only reset is read against; forgotten when a look
+    /// finds the panel gone or its claude working.
+    pub(super) first: first::FirstSeen,
 }
 
-type PanelKey = (ProcId, Option<String>);
-
 impl Panels {
+    pub(super) fn at(first: first::FirstSeen) -> Self {
+        Panels { first, ..Default::default() }
+    }
+
     /// The refusal of pane `sid`'s claude: `own` when its transcript has
     /// one, else a panel it showed.  The screen is read only when the
     /// claude is not working and no run holds the pane: a held pane's
@@ -359,20 +363,13 @@ impl Panels {
         let Some(p) = screen.as_deref().and_then(panel) else {
             // a frame not readable as the live screen says nothing of the panel
             if screen.is_some() {
-                self.first.remove(&sid);
+                self.first.forget(sid);
             }
             self.read_at.insert(sid, seq);
             return None;
         };
         // not the limit line: its wrapping follows the pane's width
-        let key = (claude, p.reset.clone());
-        let first = match self.first.get(&sid) {
-            Some((k, t)) if *k == key => *t,
-            _ => {
-                self.first.insert(sid, (key, now));
-                now
-            }
-        };
+        let first = self.first.first(sid, (claude, p.reset.clone()), now);
         let here = local_zone();
         let verdict = p.verdict_seen(first, now, here.as_deref());
         let model_unknown = model.map(short_model).is_none_or(|m| m.is_empty());
@@ -400,14 +397,16 @@ impl Panels {
     /// Pane `sid`'s claude is working: the panel it showed is closed, so
     /// a panel drawn later, the same reset or not, is first seen afresh.
     pub(super) fn working(&mut self, sid: u64) {
-        self.first.remove(&sid);
+        self.first.forget(sid);
     }
 
-    pub(super) fn retain(&mut self, live: impl Fn(u64) -> bool) {
+    /// Keep what is kept of live panes; the first sightings are written
+    /// when they changed.
+    pub(super) fn retain(&mut self, live: impl Fn(u64) -> bool, log: &mut Vec<(LogLevel, &'static str, String)>) {
         self.seen.retain(|sid, _| live(*sid));
         self.read_at.retain(|sid, _| live(*sid));
         self.model_wait.retain(|sid, _| live(*sid));
-        self.first.retain(|sid, _| live(*sid));
+        self.first.retain(live, log);
     }
 }
 
