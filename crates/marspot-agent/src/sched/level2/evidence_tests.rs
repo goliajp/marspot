@@ -205,17 +205,74 @@ fn sched_evidence_the_refusals_counted_are_kept_in_the_gate_file() {
     assert!(text.ends_with(&format!("refused_counted=7@{},8@-\n", T0 - 30)), "{text}");
     assert_eq!(Ladder::decode(&text), Some(Ladder::default()), "the ladder reads past the line");
     // a restart: nothing held, both refusals still counted
-    let mut q = Pending::with_counted(&text);
+    let mut q = Pending::from_gate(&text);
     assert!(q.is_empty());
     assert_eq!(q.add(decision(Source::Refused, T0 + 2 * H, Some(7), 4, None), Some(T0 - 30)), Added::Again);
     assert_eq!(q.add(decision(Source::Refused, T0 + 2 * H, Some(8), 4, None), None), Added::Again);
     assert_eq!(q.add(decision(Source::Refused, T0 + 2 * H, Some(7), 4, None), Some(T0 + H)), Added::Held);
     // a file from before the line, or a line that does not read, keeps none
-    assert_eq!(Pending::with_counted("step=shadow\n"), Pending::default());
-    assert_eq!(Pending::with_counted("refused_counted=x@1\n"), Pending::default());
+    assert_eq!(Pending::from_gate("step=shadow\n"), Pending::default());
+    assert_eq!(Pending::from_gate("refused_counted=x@1\n"), Pending::default());
     // the line never holds more than the cap, the newest kept
     let long: Vec<String> = (0..PENDING_CAP as u64 + 5).map(|s| format!("{s}@-")).collect();
-    let r = Pending::with_counted(&format!("refused_counted={}\n", long.join(",")));
+    let r = Pending::from_gate(&format!("refused_counted={}\n", long.join(",")));
     assert_eq!(r.counted_line().matches('@').count(), PENDING_CAP);
     assert!(r.counted_line().starts_with("refused_counted=5@-,"));
+}
+
+#[test]
+fn sched_evidence_the_decisions_held_are_kept_in_the_gate_file() {
+    let mut p = Pending::default();
+    assert_eq!(p.held_line(), "held=-\n");
+    p.add(decision(Source::Pane, T0, Some(483), 4, Some(1)), None);
+    p.add(Decision { class: Class::Restricted, wrong: true, ..decision(Source::Helper, T0 + 60, None, 2, None) }, None);
+    p.add(decision(Source::Refused, T0 + 90, Some(9), 3, Some(3)), Some(T0 + 80));
+    p.observe(&[reading(4, T0 + 100, true)], &[Refusal { sid: 9, on: 3, at: T0 + 120 }]);
+    let line = p.held_line();
+    assert_eq!(line, format!("held=pane:{T0}:483:plain:4:1:010010,helper:{}:-:restricted:2:-:101001,refused:{}:9:plain:3:3:011111\n", T0 + 60, T0 + 90));
+    let text = Ladder::default().encode() + &p.counted_line() + &line;
+    assert_eq!(Ladder::decode(&text), Some(Ladder::default()), "the ladder reads past the line");
+    assert_eq!(Pending::from_gate(&text), p, "every field and flag round trips");
+}
+
+#[test]
+fn sched_evidence_a_gate_file_without_or_with_a_garbled_held_line_holds_nothing() {
+    let counted = format!("refused_counted=7@{T0}\n");
+    let without = Pending::from_gate(&counted);
+    assert!(without.is_empty());
+    assert_eq!(without.counted_line(), counted, "the refusals still read");
+    let good = format!("pane:{T0}:483:plain:4:1:010010");
+    for bad in ["x".to_string(), "pane:1:2:plain:4:1".into(), "pane:1:2:plain:4:1:0100".into(), "pane:1:2:fable:4:1:000000".into(), "pane:1:2:plain:4:1:000002".into(), format!("{good},junk")] {
+        let q = Pending::from_gate(&format!("{counted}held={bad}\n"));
+        assert!(q.is_empty(), "{bad}");
+        assert_eq!(q.counted_line(), counted, "{bad}: the other line is not lost");
+    }
+    let long: Vec<String> = (0..PENDING_CAP as i64 + 5).map(|k| format!("helper:{}:-:plain:1:1:000000", T0 + k)).collect();
+    let r = Pending::from_gate(&format!("held={}\n", long.join(",")));
+    assert_eq!(r.len(), PENDING_CAP, "never more than the cap");
+}
+
+#[test]
+fn sched_evidence_a_decision_held_across_a_restart_is_judged_once_with_what_was_seen_on_both_sides() {
+    let mut l = Ladder::default();
+    let mut p = Pending::default();
+    // the table picked P4, today P1; before the restart only P4 was read,
+    // out of week
+    p.add(decision(Source::Pane, T0, Some(483), 4, Some(1)), None);
+    p.observe(&[reading(4, T0 + 600, true)], &[]);
+    assert!(feed(&mut l, &mut p, T0 + 600).is_empty());
+    let text = l.encode() + &p.counted_line() + &p.held_line();
+    // the restart: after it, P1 is read still holding
+    let mut l = Ladder::decode(&text).unwrap();
+    let mut q = Pending::from_gate(&text);
+    assert_eq!(q.len(), 1);
+    q.observe(&[reading(1, T0 + 1800, false)], &[]);
+    let due = feed(&mut l, &mut q, T0 + H);
+    assert_eq!(due.len(), 1);
+    assert_eq!(due[0].1, Some(Verdict { bad: true, why: "held_less" }), "judged on readings from both sides");
+    assert_eq!(l.route_bad, 1);
+    // judged and gone: the file written next holds nothing to judge again
+    assert_eq!(q.held_line(), "held=-\n");
+    let text = l.encode() + &q.counted_line() + &q.held_line();
+    assert!(Pending::from_gate(&text).is_empty());
 }

@@ -1,7 +1,7 @@
 //! What the executor keeps across a restart: a notice known only from
 //! the event log still leads to its switch at the first deadline, with
-//! no second notice, live or rehearsed; and a refusal counted as
-//! evidence is not counted again.
+//! no second notice, live or rehearsed; a refusal counted as evidence is
+//! not counted again; and a routing decision held is judged once.
 
 use marspot_agent::sched::level2::evidence::{Added, Decision, Source};
 use marspot_agent::sched::level2::exec_gate::NOTICE_ANSWER_S;
@@ -137,9 +137,38 @@ fn allocation_exec_a_counted_refusal_is_not_counted_again_after_a_restart() {
     assert_eq!(x.held.add(refused(NOW), Some(NOW - 30)), Added::Held);
     x.save(0, &mut log);
     let mut y = Exec::load(&r, NOW + 7200);
-    assert!(y.held.is_empty(), "the decision itself is not kept");
+    assert_eq!(y.held.len(), 1, "the decision is kept too, its window long over");
     assert_eq!(y.held.add(refused(NOW + 7200), Some(NOW - 30)), Added::Again, "the same refusal");
     assert_eq!(y.held.add(refused(NOW + 7200), Some(NOW + 7000)), Added::Held, "a newer refusal");
     assert_eq!(y.ladder, x.ladder);
+    let _ = fs::remove_dir_all(&r);
+}
+
+#[test]
+fn allocation_exec_a_decision_held_before_a_restart_is_counted_once_after_it() {
+    let r = root("held-restart");
+    let mut a = Allocation::new(events_dir(&r));
+    let mut x = exec_at(&r, Ladder::default(), LADDER_MAX);
+    let mut log = Vec::new();
+    let pane = Decision { kind: Source::Pane, at: NOW, sid: Some(483), class: Class::Plain, table: 3, today: Some(7), wrong: false };
+    assert_eq!(x.held.add(pane, None), Added::Held);
+    // a scan inside the window reads both accounts, then the shell restarts
+    scan(&mut x, &mut a, &snap(NOW + 600, &[(441, 3, true)]), &quiet(false), &[], &mut log);
+    let mut y = Exec::load(&r, NOW + 900);
+    assert_eq!(y.held.len(), 1, "the decision survives the restart");
+    let judged = |log: &[(&'static str, String)]| log.iter().filter(|(t, l)| *t == "sched.gate.evidence" && l.contains("sid=483")).cloned().collect::<Vec<_>>();
+    assert!(judged(&log).is_empty(), "not judged before its window is over");
+    for t in [1800, 3600, 3700] {
+        scan(&mut y, &mut a, &snap(NOW + t, &[(441, 3, true)]), &quiet(false), &[], &mut log);
+    }
+    let once = judged(&log);
+    assert!(once.len() == 1 && once[0].1.starts_with("kind=pane verdict=good why=held run=1/20"), "{once:?}");
+    assert_eq!((y.ladder.route_run, y.ladder.ev_placed), (1, 1));
+    // and a second restart has nothing left to judge
+    let mut z = Exec::load(&r, NOW + 3800);
+    assert!(z.held.is_empty());
+    scan(&mut z, &mut a, &snap(NOW + 3800, &[(441, 3, true)]), &quiet(false), &[], &mut log);
+    assert_eq!(judged(&log).len(), 1);
+    assert_eq!(z.ladder.route_run, 1);
     let _ = fs::remove_dir_all(&r);
 }
