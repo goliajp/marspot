@@ -8,10 +8,14 @@
 //! A full search whose structure is adopted is logged as `sched.plan`
 //! and recorded as a `plan` fact (its id, the previous id, a digest of
 //! the inputs, the structure); one that loses to the standing structure
-//! is logged as `sched.plan.kept`, at most once per pane an hour.  A
-//! committed switch that is cancelled or missed is logged as
-//! `sched.plan.ended`.  The status file is written when a full search
-//! changes it.
+//! is logged as `sched.plan.kept`, at most once per pane an hour.  One
+//! that finds the standing structure again keeps the plan's id and
+//! writes no plan line; such searches are counted and logged as
+//! `sched.plan.again` at most once an hour, how many and how many of
+//! them ran because the standing plan stopped holding, so a search that
+//! keeps coming back stays in sight.  A committed switch that is
+//! cancelled or missed is logged as `sched.plan.ended`.  The status file
+//! is written when a full search changes it.
 //!
 //! `today=` in `sched.plan` lists, for each pane with one, the account
 //! today's rule would move it to (its standing would-move), so a plan
@@ -47,6 +51,7 @@ mod v5_shadow;
 use exec::{ExecRun, offers_digest, write_atomic};
 
 const KEPT_EVERY_S: i64 = 3600;
+const AGAIN_EVERY_S: i64 = 3600;
 const KEPT_CAP: usize = 64;
 /// Switches whose change of J a plan logs at most.
 const WHY_SAID: usize = 16;
@@ -56,6 +61,7 @@ pub(super) struct PanePlan {
     drive: Planner,
     refusals: Refusals,
     kept_said: IdMap<u64, i64>,
+    again: Again,
     status_path: PathBuf,
     status_said: String,
     /// Panes seen by the routing table's shadow, and whether a scan has run.
@@ -81,6 +87,7 @@ impl PanePlan {
             drive: Planner::default(),
             refusals: Refusals::default(),
             kept_said: IdMap::default(),
+            again: Again::default(),
             status_path: state_root.join("sched").join("status.json"),
             status_said: String::new(),
             seen: IdSet::default(),
@@ -189,6 +196,11 @@ impl PanePlan {
                 a.event(now, 0, "plan", None, Class::Plain, detail, log);
                 self.write_status(&r.plan, input, class, now, log);
             }
+            // the standing structure found again: the same id, no plan line
+            Some(Verdict::Adopted { .. }) => {
+                log.extend(self.again.note(why, id, now).map(|l| ("sched.plan.again", l)));
+                self.write_status(&r.plan, input, class, now, log);
+            }
             Some(Verdict::Kept { standing, candidate, panes }) => {
                 self.kept_said.retain(|_, at| now - *at < KEPT_EVERY_S);
                 let fresh: Vec<u64> = panes.iter().copied().filter(|p| !self.kept_said.contains_key(p)).collect();
@@ -233,6 +245,33 @@ impl PanePlan {
         if let Err(e) = write_atomic(&self.status_path, &text) {
             log.push(("sched.status_failed", format!("{e}")));
         }
+    }
+}
+
+/// Full searches that found the standing structure again since the last
+/// `sched.plan.again` line.
+#[derive(Debug, Default)]
+struct Again {
+    searches: usize,
+    unheld: usize,
+    since: i64,
+    said_at: Option<i64>,
+}
+
+impl Again {
+    /// One more such search, triggered by `why`; the line when one is due.
+    fn note(&mut self, why: &str, id: u64, now: i64) -> Option<String> {
+        if self.searches == 0 {
+            self.since = now;
+        }
+        self.searches += 1;
+        self.unheld += usize::from(why == "unheld");
+        if self.said_at.is_some_and(|at| now - at < AGAIN_EVERY_S) {
+            return None;
+        }
+        let line = format!("plan={:08x} searches={} unheld={} since={}", id as u32, self.searches, self.unheld, self.since);
+        *self = Again { said_at: Some(now), ..Again::default() };
+        Some(line)
     }
 }
 
