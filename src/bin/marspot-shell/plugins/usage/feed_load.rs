@@ -2,7 +2,7 @@
 
 use marspot_peer::json::{self, Value};
 
-use super::feed::{Account, Auth, Credits, ModelWindow, Window, WEEK_MINUTES};
+use super::feed::{Account, Auth, Credits, ModelWindow, Window};
 
 /// The accounts in a feed file this module wrote, so a restart carries
 /// on from the last observations instead of from nothing.
@@ -61,7 +61,7 @@ fn account_of(row: &Value) -> Account {
 fn model_of(m: &Value, seen: i64) -> Option<ModelWindow> {
     Some(ModelWindow {
         label: m.str_at("label")?.to_string(),
-        minutes: m.get("window_minutes").and_then(Value::i64).unwrap_or(WEEK_MINUTES),
+        minutes: m.get("window_minutes").and_then(Value::i64),
         window: Window {
             util: f64_at(m, "utilization")?,
             reset: m.get("reset").and_then(Value::i64),

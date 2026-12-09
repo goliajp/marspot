@@ -13,7 +13,7 @@ fn sample() -> Account {
         email: "a@b".into(),
         tier: "default_claude_max_20x".into(),
         seven_day: Some(Window::new(0.42, Some(1_794_538_799), NOW - 6)),
-        models: vec![ModelWindow { label: "Fable".into(), minutes: WEEK_MINUTES, window: fable }],
+        models: vec![ModelWindow { label: "Fable".into(), minutes: Some(WEEK_MINUTES), window: fable }],
         credits: Some(Credits {
             enabled: Some(false),
             used: Some(0.0),
@@ -130,6 +130,30 @@ fn a_restart_reloads_the_last_observations_from_the_feed() {
     let held = vec![sample(), stale_models, refused, codex];
     assert_eq!(load(&render(&held, NOW)), held.iter().map(without_email).collect::<Vec<_>>());
     assert!(load("not json").is_empty());
+}
+
+#[test]
+fn a_model_window_of_unknown_length_stays_unknown_through_a_restart() {
+    let mut unknown = sample();
+    unknown.models[0].minutes = None;
+    let body = render(std::slice::from_ref(&unknown), NOW);
+    assert!(body.contains(r#""window_minutes":null"#), "{body}");
+    let again = render(&load(&body), NOW);
+    assert_eq!(load(&again)[0].models[0].minutes, None);
+    assert!(again.contains(r#""window_minutes":null"#), "{again}");
+    assert!(!again.contains("10080"), "{again}");
+
+    let mut day = sample();
+    day.models[0].minutes = Some(1_440);
+    let again = render(&load(&render(std::slice::from_ref(&day), NOW)), NOW);
+    assert_eq!(load(&again)[0].models[0].minutes, Some(1_440));
+    assert!(again.contains(r#""window_minutes":1440"#), "{again}");
+
+    let absent = body.replace(r#""window_minutes":null,"#, "");
+    assert!(!absent.contains("window_minutes"), "{absent}");
+    let again = render(&load(&absent), NOW);
+    assert_eq!(load(&again)[0].models[0].minutes, None);
+    assert!(again.contains(r#""window_minutes":null"#), "{again}");
 }
 
 /// An account that was asked and never read has a row: every number

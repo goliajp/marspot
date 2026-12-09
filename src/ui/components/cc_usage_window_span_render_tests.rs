@@ -7,7 +7,7 @@ use super::density_kit;
 use super::panel_snapshot_tests::{accounts_data, ACCOUNTS_NOW};
 use crate::render_metal::MetalRenderer;
 use crate::ui::components::cc_usage_layout::{cards_and_timeline, content_height, Cell, Shape};
-use crate::ui::components::cc_usage_modal::{CcUsageAccountRender, CcUsageRender, CcUsageWindowRender};
+use crate::ui::components::cc_usage_modal::{metric, CcUsageAccountRender, CcUsageRender, CcUsageWindowRender};
 use crate::ui::components::cc_usage_paint;
 use crate::ui::components::panel_chrome::PanelChrome;
 use crate::ui::theme::spec;
@@ -77,7 +77,7 @@ fn chrome_a_model_window_is_drawn_as_long_as_the_feed_says() {
             let case = format!("{scale}x, unknown length");
             let ((x0, x1), _, reset_x) = coloured(&mut renderer, None);
             assert!((x1 as f64 - reset_x).abs() <= 2.0, "{case}: the mark ends at {x1}, the reset at {reset_x:.1}");
-            let mark = spec::px(cc_usage_paint::RESET_MARK_PT);
+            let mark = spec::px(metric::RESET_MARK_PT);
             assert!(((x1 - x0) as f64) <= mark + 2.0, "{case}: {x0}..{x1} is wider than a mark of {mark:.1}");
         });
     }

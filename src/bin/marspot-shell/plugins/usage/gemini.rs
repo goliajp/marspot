@@ -128,7 +128,7 @@ pub(super) fn with_refusals(mut fresh: Vec<Account>, held: &[Account], heard: &H
         }
         for r in heard.refusals.iter().filter(|r| r.profile == profile) {
             let label = r.scope.label();
-            let window = ModelWindow { label: label.clone(), minutes: DAY_MINUTES, window: Window::new(1.0, r.resets, r.at) };
+            let window = ModelWindow { label: label.clone(), minutes: Some(DAY_MINUTES), window: Window::new(1.0, r.resets, r.at) };
             match models.iter_mut().find(|m| m.label == label) {
                 Some(m) if m.window.seen >= r.at => {}
                 Some(m) => *m = window,

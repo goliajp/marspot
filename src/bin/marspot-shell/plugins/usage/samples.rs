@@ -201,7 +201,8 @@ fn rows(a: &Account) -> Vec<Row> {
     out.extend(a.seven_day.as_ref().map(|w| pct("7d".into(), w)));
     for m in &a.models {
         let label = m.label.replace(['\t', '\n', ' '], "_");
-        out.push(pct(format!("{label}/{}m", m.minutes), &m.window));
+        let window = m.minutes.map_or_else(|| label.clone(), |n| format!("{label}/{n}m"));
+        out.push(pct(window, &m.window));
     }
     if let Some(used) = a.credits.as_ref().and_then(|c| c.used)
         && a.credits_seen > 0

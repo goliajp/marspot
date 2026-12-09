@@ -114,7 +114,7 @@ format.
 | `utilization_5h`, `reset_5h` | the five-hour window and when it resets |
 | `utilization_7d`, `reset_7d` | the weekly window and when it resets |
 | `utilization_month`, `reset_month` | the monthly allowance, present only where one was read |
-| `model_limits` | per-model weekly limits: `label`, `utilization`, `reset`, `window_minutes`, `severity`, `is_active`, `as_of` (when that limit was read) |
+| `model_limits` | per-model limits: `label`, `utilization`, `reset`, `window_minutes` (the window's length; `null` when it is not known), `severity`, `is_active`, `as_of` (when that limit was read) |
 | `limits_as_of` | present only when the `model_limits` were read earlier than `collected_at` |
 | `credits` | paid usage beyond the plan, see below |
 | `tier` | the plan as the provider names it |

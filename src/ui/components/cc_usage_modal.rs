@@ -63,6 +63,9 @@ pub mod metric {
     pub const BAR_MIN_PX: f64 = 0.5;
     /// Thickness of the line marking the present.
     pub const NOW_W: f64 = 0.75;
+    /// Width of the mark that stands for a window of unknown length: its
+    /// reset, with nothing drawn back from it.
+    pub const RESET_MARK_PT: f64 = 2.0;
     /// Thickness of a day rule, in physical pixels.
     pub const DAY_RULE_PX: f64 = 1.0;
 
@@ -98,14 +101,8 @@ const DAY_SECS: i64 = 86_400;
 
 /// The instants the plot must cover: every bar's full extent, plus now.
 ///
-/// This used to be a fixed ±6 days, which does not fit the data it is
-/// drawing: a 7-day window resets up to 7 days out, so its bar ran off
-/// the right end and was clamped there — ending at the axis edge
-/// instead of at the time written on its own label.
-///
-/// Deriving the range from the extents makes clamping impossible, which
-/// is what lets the label sit immediately right of a bar end that is
-/// always the truth.
+/// Taken from the extents, so no bar is clamped at the axis edge and
+/// the label right of a bar's end always sits at the time it names.
 pub fn timeline_range(now: i64, extents: impl IntoIterator<Item = (i64, i64)>) -> (f64, f64) {
     let mut lo = now as f64;
     let mut hi = now as f64;
