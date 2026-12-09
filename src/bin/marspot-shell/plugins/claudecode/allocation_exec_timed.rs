@@ -172,10 +172,12 @@ impl Exec {
         v
     }
 
-    /// `(sid, to, until)`: each pane told of a switch, and when the
-    /// notice's minute and the typing grace are over; the plan must not
-    /// call its window missed before then.
+    /// `(sid, to, until)`: each pane told of a switch, or in the dry run
+    /// rehearsed as told, and when the notice's minute and the typing
+    /// grace are over; the plan must not call its window missed before
+    /// then.
     pub(in crate::plugins::claudecode) fn told_until(&self) -> Vec<(u64, u8, i64)> {
-        self.noticed.iter().filter(|(_, n)| n.sent).map(|(sid, n)| (*sid, n.to, notices::until(n.at))).collect()
+        let dry = self.ladder.dry_run();
+        self.noticed.iter().filter(|(_, n)| n.sent || dry).map(|(sid, n)| (*sid, n.to, notices::until(n.at))).collect()
     }
 }

@@ -16,9 +16,9 @@
 //! would-be notice is taken as sent while rehearsing, so the switch
 //! after it is rehearsed too; none of these is carried into a live
 //! step.  The plan is held from calling a window missed while a notice
-//! runs only once the executor acts, so a dry run does not extend a
-//! window shorter than the notice's minute and the typing grace, and
-//! windows under about two minutes give fewer rehearsed pairs.  From C
+//! runs, rehearsed or sent, and before a window that opens later, in
+//! the dry run the same as once the executor acts: what is rehearsed is
+//! what acting would do.  From C
 //! it acts: the notice goes to the session's inbox, and a minute later
 //! the switch is handed to the main thread as an order with what was
 //! running logged (at C only for panes nobody is at, at most the

@@ -57,7 +57,7 @@ impl PanePlan {
             self.drive.standing.pin(sid, now);
         }
         self.refusals.handed(self.run.exec.handed.now.iter(), now);
-        self.drive.hold(&notices::holds(self.run.exec.told_until(), &self.run.watch, self.run.exec.live(), now));
+        self.drive.hold(&notices::holds(self.run.exec.told_until(), &self.run.watch, now));
         (orders, self.run.exec.live(), log)
     }
 }

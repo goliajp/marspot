@@ -14,11 +14,13 @@ pub fn until(at: i64) -> i64 {
 }
 
 /// `(sid, to, until)`: the panes told of a switch (`told`, each with its
-/// `until`), and, while the executor acts (`live`), each watched switch
-/// whose window opens after `now`: a switch is made a fixed time after
-/// its notice, which a window shorter than that would call missed first.
-pub fn holds(told: impl IntoIterator<Item = (u64, u8, i64)>, watch: &[Watch], live: bool, now: i64) -> Vec<(u64, u8, i64)> {
-    let soon = watch.iter().filter(|w| live && w.w.open_at > now).map(|w| (w.sid, w.to, until(w.w.open_at)));
+/// `until`), and each watched switch whose window opens after `now`: a
+/// switch is made a fixed time after its notice, which a window shorter
+/// than that would call missed first.  An executor that only rehearses
+/// is held the same as one that acts, so what it rehearses is what
+/// acting would do.
+pub fn holds(told: impl IntoIterator<Item = (u64, u8, i64)>, watch: &[Watch], now: i64) -> Vec<(u64, u8, i64)> {
+    let soon = watch.iter().filter(|w| w.w.open_at > now).map(|w| (w.sid, w.to, until(w.w.open_at)));
     told.into_iter().chain(soon).collect()
 }
 
