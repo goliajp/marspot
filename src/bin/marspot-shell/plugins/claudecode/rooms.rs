@@ -133,7 +133,7 @@ mod tests {
             util_7d: Some(u7),
             reset_5h: None,
             reset_7d: (reset7 != 0).then_some(reset7),
-            model_limits: vec![CcModelLimit { label: "Fable".into(), util: Some(fable.0), reset: fable.1 }],
+            model_limits: vec![CcModelLimit { label: "Fable".into(), util: Some(fable.0), reset: fable.1, span_secs: Some(604_800) }],
             collected_at: 0,
             limits_as_of: None,
             as_of_5h: None,

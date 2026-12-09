@@ -18,7 +18,7 @@ fn p1() -> CcAccount {
         util_7d: Some(0.2),
         reset_5h: None,
         reset_7d: Some(reset),
-        model_limits: vec![CcModelLimit { label: "Fable".into(), util: Some(0.9), reset: Some(reset) }],
+        model_limits: vec![CcModelLimit { label: "Fable".into(), util: Some(0.9), reset: Some(reset), span_secs: Some(604_800) }],
         collected_at: NOW,
         limits_as_of: None,
         as_of_5h: None,

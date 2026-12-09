@@ -54,21 +54,24 @@ pub(super) fn named(n: u8) -> String {
     if n == 0 { "Codex".into() } else { format!("Codex {n}") }
 }
 
-fn window(w: &CcWindow, at: i64, now: i64) -> Window {
+/// `w` as a window the plan can count; none when the feed gives no
+/// length for it, as a window of a guessed length would be counted
+/// against the wrong renewal.
+fn window(w: &CcWindow, at: i64, now: i64) -> Option<Window> {
     let scope = match w.label.as_str() {
         "astra" => Scope::All,
         "5h" => Scope::Model("spark".into()),
         m => Scope::Model(m.into()),
     };
     let renewed = w.reset.is_some_and(|r| r > 0 && r <= now);
-    Window {
-        span: Span::of_secs(w.span_secs),
+    Some(Window {
+        span: Span::of_secs(w.span_secs?),
         scope,
         used: if renewed { Some(0.0) } else { w.util },
         renews_at: w.reset.filter(|r| *r > now),
         observed_at: at,
         inside: None,
-    }
+    })
 }
 
 /// Every account numbered in `r`, as of `now`; one the feed does not
@@ -84,7 +87,7 @@ pub(super) fn accounts(r: &Read<'_>, now: i64) -> Vec<Account> {
         .map(|&n| {
             let name = named(n);
             let row = r.rows.iter().find(|a| a.name == name);
-            let windows = row.map(|a| a.windows.iter().map(|w| window(w, r.feed_at, now)).collect()).unwrap_or_default();
+            let windows = row.map(|a| a.windows.iter().filter_map(|w| window(w, r.feed_at, now)).collect()).unwrap_or_default();
             let credits = credits.iter().find(|(m, _)| *m == name).map(|(_, c)| c);
             Account {
                 agent: AGENT,

@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1534"  # a return planned on its target's renewal opens no earlier than it
-core    = "0.12.984"  # the timeline draws a model window as long as it is, a reset mark when unknown
+shell   = "0.7.1535"  # a codex window with no length is not handed to the scheduler as a week
+core    = "0.12.985"  # a model window takes its length from window_minutes, none when the feed gives none
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock

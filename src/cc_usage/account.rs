@@ -1,7 +1,7 @@
 //! One Claude-schema account row of a usage feed, and its reduction to
 //! the windows the panel draws.
 
-use super::{model_limits, num_field, parse_iso_utc, str_field};
+use super::{num_field, objects_in_array, parse_iso_utc, str_field, top_level_value};
 
 /// A per-model cap the feed reports alongside the rolling windows.
 ///
@@ -19,6 +19,35 @@ pub struct CcModelLimit {
     /// Unix seconds when it resets; `None` when nothing has been used
     /// and the window has not started.
     pub reset: Option<i64>,
+    /// How long the window is, from the feed's `window_minutes`; `None`
+    /// when the feed does not say, which is no length, not a week.
+    pub span_secs: Option<i64>,
+}
+
+/// The `model_limits` array of one account object, if it has one.
+fn model_limits(obj: &str) -> Vec<CcModelLimit> {
+    let Some(arr) = top_level_value(obj, "model_limits") else {
+        return Vec::new();
+    };
+    objects_in_array(arr)
+        .into_iter()
+        .map(|m| CcModelLimit {
+            label: str_field(m, "label").unwrap_or_default(),
+            util: num_field(m, "utilization"),
+            // `"reset": null` is not a time; a model nobody has touched
+            // has no window to reset.  `num_field` fails on `null`,
+            // which is the answer.
+            reset: num_field(m, "reset").map(|t| t as i64),
+            span_secs: window_secs(m),
+        })
+        .collect()
+}
+
+/// A limit object's `window_minutes` in seconds; `None` when it is
+/// missing, `null`, or not a length at all.
+pub(super) fn window_secs(m: &str) -> Option<i64> {
+    // converted before the filter, so half a minute is not cut to a zero length
+    num_field(m, "window_minutes").map(|n| (n * 60.0) as i64).filter(|s| *s > 0)
 }
 
 /// One Claude account row from the feed.
@@ -95,8 +124,9 @@ pub struct CcWindow {
     /// reported; the card still draws the row, the timeline draws no
     /// bar (there is no extent to draw).
     pub reset: Option<i64>,
-    /// How long the window is. The bar runs `[reset - span, reset]`.
-    pub span_secs: i64,
+    /// How long the window is. The bar runs `[reset - span, reset]`;
+    /// `None` when the feed does not say.
+    pub span_secs: Option<i64>,
 }
 
 pub(super) const WEEK_SECS: i64 = 7 * 86_400;
@@ -144,7 +174,7 @@ impl CcAccount {
     }
 
     /// The account's windows in reading order: its own, then one per
-    /// model cap.  A model cap is weekly on this provider.  The 5h row
+    /// model cap, as long as the feed says it is.  The 5h row
     /// is there exactly when the feed gave a reading for it; the week
     /// always has a row, without a figure when there is no reading.
     pub fn windows(&self) -> Vec<CcWindow> {
@@ -154,20 +184,20 @@ impl CcAccount {
                 label: "5h".into(),
                 util: Some(util),
                 reset: self.reset_5h,
-                span_secs: 5 * 3_600,
+                span_secs: Some(5 * 3_600),
             });
         }
         out.push(CcWindow {
             label: "7d".into(),
             util: self.util_7d,
             reset: self.reset_7d,
-            span_secs: WEEK_SECS,
+            span_secs: Some(WEEK_SECS),
         });
         out.extend(self.model_limits.iter().map(|m| CcWindow {
             label: m.label.to_ascii_lowercase(),
             util: m.util,
             reset: m.reset,
-            span_secs: WEEK_SECS,
+            span_secs: m.span_secs,
         }));
         out
     }
@@ -227,5 +257,33 @@ mod tests {
         };
         assert_eq!(astra("null").util, None);
         assert_eq!(astra("0").util, Some(0.0));
+    }
+
+    /// A model window is as long as its `window_minutes` says; one the
+    /// feed gives no length for has none, not a week.
+    #[test]
+    fn a_model_window_is_as_long_as_the_feed_says() {
+        let span = |minutes: &str| {
+            let body = feed("0.1", "1794538799").replace(r#","window_minutes":10080"#, minutes);
+            let a = &parse(&body).expect("parses").accounts[0];
+            (a.model_limits[0].span_secs, a.windows()[1].span_secs)
+        };
+        assert_eq!(span(r#","window_minutes":300"#), (Some(18_000), Some(18_000)));
+        assert_eq!(span(r#","window_minutes":1440"#), (Some(86_400), Some(86_400)));
+        assert_eq!(span(r#","window_minutes":10080"#), (Some(604_800), Some(604_800)));
+        assert_eq!(span(r#","window_minutes":0.5"#), (Some(30), Some(30)));
+        for unknown in ["", r#","window_minutes":null"#, r#","window_minutes":0"#, r#","window_minutes":-5"#] {
+            assert_eq!(span(unknown), (None, None), "{unknown:?}");
+        }
+    }
+
+    /// A Codex bucket with no length is not taken for the sub-day one,
+    /// nor drawn a week long: it keeps a row of its own with no length.
+    #[test]
+    fn a_codex_bucket_without_a_length_has_none() {
+        let body = feed("0.1", "1794538799").replace(r#","window_minutes":10080"#, "");
+        let a = parse_codex(&body).expect("parses").accounts.remove(0);
+        let rows: Vec<(String, Option<i64>)> = a.windows.into_iter().map(|w| (w.label, w.span_secs)).collect();
+        assert_eq!(rows, [("astra".to_string(), Some(604_800)), ("fable".to_string(), None)]);
     }
 }

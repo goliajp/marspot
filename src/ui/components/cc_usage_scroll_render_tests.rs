@@ -29,7 +29,7 @@ fn codex_count(n: usize) -> usize {
 
 /// A window of the week that resets `hours` from now.
 fn week(label: &str, util: f64, hours: i64) -> CcWindow {
-    CcWindow { label: label.into(), util: Some(util), reset: Some(ACCOUNTS_NOW + hours * 3_600), span_secs: 7 * 86_400 }
+    CcWindow { label: label.into(), util: Some(util), reset: Some(ACCOUNTS_NOW + hours * 3_600), span_secs: Some(7 * 86_400) }
 }
 
 /// The feeds of `n` accounts, Claude ones then Codex ones, the last
@@ -47,7 +47,7 @@ fn feeds(n: usize, last: &str) -> (CcUsage, CodexUsage) {
             util_7d: Some(util),
             reset_5h: None,
             reset_7d: Some(ACCOUNTS_NOW + hours * 3_600),
-            model_limits: vec![CcModelLimit { label: "Fable".into(), util: Some(util * 0.8), reset: Some(ACCOUNTS_NOW + hours * 3_600) }],
+            model_limits: vec![CcModelLimit { label: "Fable".into(), util: Some(util * 0.8), reset: Some(ACCOUNTS_NOW + hours * 3_600), span_secs: Some(7 * 86_400) }],
             collected_at: ACCOUNTS_NOW - 60,
             limits_as_of: None,
             as_of_5h: None,
