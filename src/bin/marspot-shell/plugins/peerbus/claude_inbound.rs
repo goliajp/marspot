@@ -16,7 +16,9 @@
 //! message in sessions started there; those files are reported, never
 //! edited.  The machine's managed settings outrank every other file;
 //! one that sets anything but "accept" is reported the same way and
-//! never written.
+//! never written.  So is a configuration profile installed by device
+//! management for Claude Code's preferences domain, which outranks the
+//! managed settings files.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -38,6 +40,14 @@ static PROJECTS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 const MAX_PROJECTS: usize = 256;
 /// Where Claude Code reads the machine's managed settings on macOS.
 const MANAGED_DIR: &str = "/Library/Application Support/ClaudeCode";
+/// Where macOS puts the preferences a configuration profile manages:
+/// the machine's at the top, each user's in a directory of their name.
+const MANAGED_PREFS_DIR: &str = "/Library/Managed Preferences";
+/// Claude Code's preferences domain; a profile for it uses the keys of
+/// `managed-settings.json`, at the top of the plist.
+const PROFILE_DOMAIN: &str = "com.anthropic.claudecode";
+/// A managed plist larger than this is not read.
+const MAX_PROFILE_BYTES: u64 = 1 << 20;
 
 /// The user settings brought to "accept" where they name nothing, and
 /// what the project settings of the sessions seen say.  Returns lines
@@ -56,7 +66,60 @@ pub(super) fn reconcile() -> Vec<String> {
     let dirs = PROJECTS.lock().unwrap_or_else(|p| p.into_inner()).clone();
     notes.extend(project_notes(&dirs));
     notes.extend(managed_notes(Path::new(MANAGED_DIR)));
+    let user = std::env::var("USER").ok();
+    notes.extend(profile_notes(Path::new(MANAGED_PREFS_DIR), user.as_deref()));
     notes
+}
+
+/// One line for each plist of Claude Code's domain under `dir`, the
+/// machine's and `user`'s, that sets the key to anything but "accept"
+/// or that Claude Code could not read either.
+pub(super) fn profile_notes(dir: &Path, user: Option<&str>) -> Vec<String> {
+    let name = format!("{PROFILE_DOMAIN}.plist");
+    let user_file = user.filter(|u| !u.is_empty() && !u.contains('/') && *u != "." && *u != "..").map(|u| dir.join(u).join(&name));
+    [Some(dir.join(&name)), user_file]
+        .into_iter()
+        .flatten()
+        .filter_map(|f| {
+            let what = match profile_value(&f)? {
+                Ok(set) => format!("{KEY} is {set} in a configuration profile, which outranks every settings file; Claude sessions here hold messages from other sessions for approval and marspot cannot change it"),
+                Err(why) => format!("a configuration profile for Claude Code that cannot be read ({why}); {KEY} there is unknown and marspot cannot change it"),
+            };
+            Some(format!("{}: {what}", f.display()))
+        })
+        .collect()
+}
+
+/// The key's value in the managed plist `f`, as JSON, when it is set
+/// to anything but "accept"; why the file cannot be read when it is
+/// there but is not a plist holding an object.  The plist, often in
+/// binary form, is converted by the system's `plutil`, the converter
+/// Claude Code names for it, so both read the same file the same way.
+fn profile_value(f: &Path) -> Option<Result<String, String>> {
+    let meta = match std::fs::metadata(f) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(e) => return Some(Err(e.to_string())),
+    };
+    if !meta.is_file() {
+        return Some(Err("not a file".to_string()));
+    }
+    if meta.len() > MAX_PROFILE_BYTES {
+        return Some(Err(format!("{} bytes, more than {MAX_PROFILE_BYTES}", meta.len())));
+    }
+    let out = match std::process::Command::new("/usr/bin/plutil").args(["-convert", "json", "-o", "-", "--"]).arg(f).stdin(std::process::Stdio::null()).output() {
+        Ok(out) => out,
+        Err(e) => return Some(Err(format!("plutil: {e}"))),
+    };
+    if !out.status.success() {
+        let why = String::from_utf8_lossy(&out.stderr);
+        return Some(Err(format!("plutil: {}", why.trim())));
+    }
+    let v = match std::str::from_utf8(&out.stdout).ok().and_then(|t| json::parse(t).ok()) {
+        Some(v @ Value::Obj(_)) => v,
+        _ => return Some(Err("not an object".to_string())),
+    };
+    v.get(KEY).filter(|x| x.str() != Some(ACCEPT)).map(|x| Ok(x.to_json()))
 }
 
 /// One line for each managed settings file in `dir`
@@ -329,6 +392,74 @@ mod tests {
         assert!(notes[0].starts_with(&main.display().to_string()) && notes[0].contains("\"hold\" in the machine's managed settings"), "{notes:?}");
         assert!(notes[1].starts_with(&drop_ins.join("10-shut.json").display().to_string()) && notes[1].contains("\"refuse\""), "{notes:?}");
         assert_eq!(std::fs::read_to_string(&main).unwrap(), "{\"crossSessionInbound\": \"hold\"}");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// `json` written as a plist of the binary form a profile installs.
+    fn binary_plist(f: &Path, json: &str) {
+        let src = f.with_extension("json");
+        std::fs::write(&src, json).unwrap();
+        let st = std::process::Command::new("/usr/bin/plutil").args(["-convert", "binary1", "-o"]).arg(f).arg(&src).status().unwrap();
+        assert!(st.success());
+        std::fs::remove_file(&src).unwrap();
+    }
+
+    #[test]
+    fn a_stricter_configuration_profile_is_reported_and_not_edited() {
+        let d = dir();
+        assert!(profile_notes(&d, Some("me")).is_empty(), "no profile here");
+        let machine = d.join("com.anthropic.claudecode.plist");
+        binary_plist(&machine, r#"{"crossSessionInbound": "refuse", "permissions": {"deny": ["SendMessage"]}}"#);
+        std::fs::create_dir_all(d.join("me")).unwrap();
+        let mine = d.join("me").join("com.anthropic.claudecode.plist");
+        let xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict><key>crossSessionInbound</key><string>hold</string></dict></plist>\n";
+        std::fs::write(&mine, xml).unwrap();
+        std::fs::create_dir_all(d.join("other")).unwrap();
+        binary_plist(&d.join("other").join("com.anthropic.claudecode.plist"), r#"{"crossSessionInbound": "refuse"}"#);
+        let before = std::fs::read(&machine).unwrap();
+        let notes = profile_notes(&d, Some("me"));
+        assert_eq!(notes.len(), 2, "the machine's and this user's, not another user's: {notes:?}");
+        assert!(notes[0].starts_with(&machine.display().to_string()) && notes[0].contains("\"refuse\" in a configuration profile"), "{notes:?}");
+        assert!(notes[1].starts_with(&mine.display().to_string()) && notes[1].contains("\"hold\""), "{notes:?}");
+        assert_eq!(std::fs::read(&machine).unwrap(), before);
+        assert_eq!(std::fs::read_to_string(&mine).unwrap(), xml);
+        for user in [None, Some(""), Some(".."), Some("me/..")] {
+            assert_eq!(profile_notes(&d, user).len(), 1, "{user:?}: the machine's only");
+        }
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_profile_naming_accept_or_nothing_says_nothing() {
+        let d = dir();
+        let f = d.join("com.anthropic.claudecode.plist");
+        for json in [r#"{"crossSessionInbound": "accept"}"#, r#"{"permissions": {"deny": ["Bash"]}}"#] {
+            binary_plist(&f, json);
+            assert!(profile_notes(&d, None).is_empty(), "{json}");
+        }
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// A managed plist that cannot be read as an object is reported rather
+    /// than taken as no value.
+    #[test]
+    fn a_profile_that_is_not_an_object_or_too_large_is_reported() {
+        let d = dir();
+        let f = d.join("com.anthropic.claudecode.plist");
+        let cases: [(&[u8], &str); 3] = [(b"not a plist", "plutil: "), (b"[\"accept\"]", "not an object"), (&[b' '; (MAX_PROFILE_BYTES + 1) as usize], "more than 1048576")];
+        for (bytes, why) in cases {
+            if bytes.starts_with(b"[") {
+                binary_plist(&f, std::str::from_utf8(bytes).unwrap());
+            } else {
+                std::fs::write(&f, bytes).unwrap();
+            }
+            let notes = profile_notes(&d, None);
+            assert_eq!(notes.len(), 1, "{why}");
+            assert!(notes[0].contains("cannot be read (") && notes[0].contains(why), "{notes:?}");
+        }
+        std::fs::remove_file(&f).unwrap();
+        std::fs::create_dir_all(&f).unwrap();
+        assert!(profile_notes(&d, None)[0].contains("not a file"));
         std::fs::remove_dir_all(&d).unwrap();
     }
 
