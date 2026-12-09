@@ -58,8 +58,8 @@ pub const ROUTE_RECORDS: u32 = 20;
 pub const PLACED_WINDOW_S: i64 = 3600;
 pub const PLACED_REFUSED: usize = 2;
 pub const PLACED_SPAN_S: i64 = DAY_S;
-/// Refusals kept at most: a file may hold more, from a build that kept
-/// up to eight in `A`'s first day.
+/// Refusals kept at most.  Builds before this one kept at most
+/// `PLACED_REFUSED`, so a file from them always fits.
 const PLACED_KEPT: usize = 8;
 const DAY_S: i64 = 86_400;
 

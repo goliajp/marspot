@@ -116,18 +116,31 @@ impl Ladder {
         self.routes_live() && self.step < Step::C
     }
 
+    /// Back to `Shadow` for a routing rollback.  A ladder rolled back
+    /// already keeps the reason it was rolled back for, which only a
+    /// reset clears; the change says this one, for the log.
+    fn fall(&mut self, why: Why, at: i64) -> Option<Change> {
+        let kept = self.rolled;
+        let c = self.go(Step::Shadow, Some(why), at);
+        if kept.is_some() {
+            self.rolled = kept;
+        }
+        c
+    }
+
     /// A pane the table placed live at `placed_at` was refused at `at`.
     pub fn placed_refused(&mut self, placed_at: i64, at: i64) -> Option<Change> {
         if !self.routing_armed() || at - placed_at > PLACED_WINDOW_S {
             return None;
         }
         self.placed_refused.retain(|t| at - t < PLACED_SPAN_S);
-        if self.placed_refused.len() >= PLACED_KEPT {
-            self.placed_refused.remove(0);
+        let len = self.placed_refused.len();
+        if len >= PLACED_KEPT {
+            self.placed_refused.drain(..len + 1 - PLACED_KEPT);
         }
         self.placed_refused.push(at);
         if self.placed_refused.len() >= PLACED_REFUSED {
-            return self.go(Step::Shadow, Some(Why::PlacedRefused), at);
+            return self.fall(Why::PlacedRefused, at);
         }
         None
     }
@@ -139,7 +152,7 @@ impl Ladder {
         if !self.routing_armed() {
             return None;
         }
-        self.go(Step::Shadow, Some(Why::PlacedLast), at)
+        self.fall(Why::PlacedLast, at)
     }
 }
 

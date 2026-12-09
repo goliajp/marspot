@@ -125,7 +125,7 @@ fn sched_ladder_a_placement_at_the_last_percent_rolls_back_at_once() {
 
 #[test]
 fn sched_ladder_refusals_kept_by_an_older_build_still_read() {
-    // the first-day build kept up to eight refusals in the same encoding
+    // older builds kept at most two in the same encoding; a file of eight still reads
     let mut l = walked(Step::B);
     l.placed_refused = (0..8).map(|k| 100 + k).collect();
     let text = l.encode();
