@@ -29,9 +29,15 @@ pub enum CallError {
     Lost,
 }
 
+/// How long `marspot-peer run` waits to hear the app took its report:
+/// its caller waits on it after the command ended, and an app that does
+/// not answer lets the count expire anyway.
+const DONE_WITHIN: Duration = Duration::from_secs(1);
+
 /// How long to wait for the answer to `op`: its own deadline and some.
 fn answer_within(op: &Op) -> Duration {
     let wait = match op {
+        Op::AccountDone { .. } => return DONE_WITHIN,
         Op::Run(r) => r.timeout_s,
         Op::Read(r) if r.wait.is_some() => r.timeout_s,
         Op::HelperStart(_) => 30,
@@ -259,6 +265,28 @@ mod pane_control_tests {
             assert!(t.elapsed() < Duration::from_secs(5), "a call outlived its cancel by {:?}", t.elapsed());
         }
         h.join().unwrap();
+        let _ = std::fs::remove_file(&p);
+    }
+
+    /// An app that takes a run's report and never answers holds the run
+    /// a moment, not the half minute a call may otherwise wait.
+    #[test]
+    fn pane_control_a_run_report_waits_a_moment_for_its_answer() {
+        let p = sock("done");
+        let l = UnixListener::bind(&p).unwrap();
+        std::thread::spawn(move || {
+            let mut kept = Vec::new();
+            for conn in l.incoming() {
+                let c = conn.unwrap();
+                let mut line = String::new();
+                BufReader::new(&c).read_line(&mut line).unwrap();
+                kept.push(c);
+            }
+        });
+        let t = Instant::now();
+        let e = call_at(&p, &Request { op: Op::AccountDone { run: 7 }, caller_thread: None }).unwrap_err();
+        assert_eq!(e, CallError::Lost);
+        assert!(t.elapsed() < RETRY_FOR + DONE_WITHIN * 2, "{:?}", t.elapsed());
         let _ = std::fs::remove_file(&p);
     }
 
