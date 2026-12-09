@@ -4,22 +4,38 @@
 //!
 //! A live placement is a `routed` fact of the event log: a helper, a
 //! refused pane or a badge click the caller placed where the table said.
-//! Its shadow line is the nearest one before it of the same kind (and,
-//! for a pane, the same sid), at most `WINDOW_S` earlier: the shell logs
-//! it in the same call, just before it acts.  The ladder's steps logged
-//! in range (`sched.gate*`, `sched.exec.rollback`) say whether the table
-//! was live at all.  Rotated logs are read when given unpacked: a `.gz`
-//! is refused, pass `<(gunzip -c <file>)` for it.
+//! Its shadow line is the one of the same kind (and, for a pane, the same
+//! sid) nearest its time, at most `WINDOW_MS` either side, each line
+//! paired once, placements taken oldest first.  The fact's time is whole
+//! seconds and taken on either side of the line: a pane's after the line
+//! in the same call, a helper's at the start of its pick, before the
+//! feeds are read and the accounts' pick lock is waited on, so its line
+//! can be seconds later.  Helper lines carry no sid, so two helpers
+//! started close together are told apart by time alone.
+//!
+//! The table's pick and its line's `table=` are the same account, so a
+//! `mismatched` pair means the line paired is not the placement's own:
+//! its own is missing from the logs given and another of the same kind
+//! was near.  Only the shell picks helpers and logs these lines (the
+//! accounts' pick lock is also taken by embedding processes, which
+//! write neither), so its log is the one to pass.
+//!
+//! The ladder's steps logged in range (`sched.gate*`,
+//! `sched.exec.rollback`) say whether the table was live at all.
+//! Rotated logs are read when given unpacked: a `.gz` is refused, pass
+//! `<(gunzip -c <file>)` for it.
 
 use std::fmt::Write;
 use std::path::Path;
 
 use crate::words::get;
 
-/// How much earlier than its placement a shadow line may be, seconds.
-pub const WINDOW_S: i64 = 60;
-/// The event's time is whole seconds and taken after the log line's.
-const AFTER_MS: i64 = 1000;
+/// How far a shadow line may be from its placement's time, either side,
+/// ms.  A pane's line is under a second off; a helper's waits, after its
+/// time is taken, on reading the feeds from disk and on the pick lock
+/// while another process's pick holds it, seconds at worst.  Ten keeps
+/// that slack while the old 60 s reach paired other helpers' lines.
+pub const WINDOW_MS: i64 = 10_000;
 
 /// Log tags whose message carries the ladder's `step=`.
 const LADDER_TAGS: [&str; 5] = ["sched.gate", "sched.gate.capped", "sched.gate.advance", "sched.exec.rollback", "sched.gate.reset"];
@@ -64,15 +80,24 @@ pub fn placements(events: &str, (from, to): (i64, i64)) -> Vec<Placed<'_>> {
     out
 }
 
-/// The shadow line for `p`: same kind, same sid for a pane, nearest
-/// before it within the window.
-fn shadow_of<'a>(p: &Placed, logs: &[LogLine<'a>]) -> Option<(&'a str, &'a str)> {
-    let at_ms = p.at * 1000;
-    logs.iter()
-        .filter(|l| l.tag == "sched.route.shadow" && l.ms <= at_ms + AFTER_MS && l.ms >= at_ms - WINDOW_S * 1000)
-        .filter(|l| get(l.msg, "kind") == Some(p.kind) && (p.kind == "helper" || get(l.msg, "sid") == Some(p.sid)))
-        .max_by_key(|l| l.ms)
-        .map(|l| (l.stamp, l.msg))
+/// Each placement's shadow line, `placed` oldest first: of the lines
+/// not yet paired, the one of the same kind (same sid for a pane)
+/// nearest the middle of the placement's second, within the window.
+fn shadows<'a>(placed: &[Placed], logs: &[LogLine<'a>]) -> Vec<Option<(&'a str, &'a str)>> {
+    let shadow: Vec<&LogLine> = logs.iter().filter(|l| l.tag == "sched.route.shadow").collect();
+    let mut taken = vec![false; shadow.len()];
+    placed
+        .iter()
+        .map(|p| {
+            let mid = p.at * 1000 + 500;
+            let i = (0..shadow.len())
+                .filter(|&i| !taken[i] && (shadow[i].ms - mid).abs() <= WINDOW_MS)
+                .filter(|&i| get(shadow[i].msg, "kind") == Some(p.kind) && (p.kind == "helper" || get(shadow[i].msg, "sid") == Some(p.sid)))
+                .min_by_key(|&i| (shadow[i].ms - mid).abs())?;
+            taken[i] = true;
+            Some((shadow[i].stamp, shadow[i].msg))
+        })
+        .collect()
 }
 
 /// The ladder's lines in `span`: the step of the last one before it,
@@ -109,19 +134,19 @@ pub fn report(events: &str, logs: &[String], span: (i64, i64)) -> String {
     let placed = placements(events, span);
     if placed.is_empty() {
         s += "no live placement (routed fact) in range: the table placed nothing live\n";
-        s += "placements=0 agree=0 differ=0 no_shadow=0\n";
+        s += "placements=0 agree=0 mismatched=0 no_shadow=0\n";
         return s;
     }
-    let (mut agree, mut differ, mut none) = (0, 0, 0);
-    for p in &placed {
+    let (mut agree, mut mismatched, mut none) = (0, 0, 0);
+    for (p, shadow) in placed.iter().zip(shadows(&placed, &lines)) {
         let what = if p.kind == "helper" { "helper".to_string() } else { format!("{} sid={}", p.kind, p.sid) };
         let _ = write!(s, "at={} {what} to=P{} {}", p.at, p.to, p.detail.split(' ').filter(|w| !w.starts_with("for=")).collect::<Vec<_>>().join(" "));
-        match shadow_of(p, &lines) {
+        match shadow {
             Some((stamp, msg)) => {
                 let table = get(msg, "table").unwrap_or("-");
                 let same = table.strip_prefix('P') == Some(p.to);
-                if same { agree += 1 } else { differ += 1 }
-                let _ = writeln!(s, " shadow={stamp} table={table} {}", if same { "agree" } else { "differ" });
+                if same { agree += 1 } else { mismatched += 1 }
+                let _ = writeln!(s, " shadow={stamp} table={table} {}", if same { "agree" } else { "mismatched" });
             }
             None => {
                 none += 1;
@@ -129,7 +154,7 @@ pub fn report(events: &str, logs: &[String], span: (i64, i64)) -> String {
             }
         }
     }
-    let _ = writeln!(s, "placements={} agree={agree} differ={differ} no_shadow={none}", placed.len());
+    let _ = writeln!(s, "placements={} agree={agree} mismatched={mismatched} no_shadow={none}", placed.len());
     s
 }
 

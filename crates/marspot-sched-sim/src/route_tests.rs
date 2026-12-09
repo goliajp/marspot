@@ -31,9 +31,9 @@ fn sched_sim_route_sets_each_live_placement_against_its_shadow_line() {
     let (events, logs) = fixture();
     let r = report(&events, &logs, (i64::MIN, i64::MAX));
     assert!(r.contains("at=1000100 helper to=P8 today=P8 last=0 short=0 did=start shadow=2026-12-09T00:00:00.000Z table=P8 agree"), "{r}");
-    assert!(r.contains("at=1000200 refused sid=479 to=P10 today=P8 last=0 short=1 did=move shadow=2026-12-09T00:00:00.000Z table=P8 differ"), "the pane's own line, not sid 480's: {r}");
+    assert!(r.contains("at=1000200 refused sid=479 to=P10 today=P8 last=0 short=1 did=move shadow=2026-12-09T00:00:00.000Z table=P8 mismatched"), "the pane's own line, not sid 480's: {r}");
     assert!(r.contains("at=1000300 badge sid=483 to=P5 today=P4 last=0 short=0 did=move shadow=none"), "a line 70 s earlier is out of the window: {r}");
-    assert!(r.ends_with("placements=3 agree=1 differ=1 no_shadow=1\n"), "codex lines and other kinds are not placements: {r}");
+    assert!(r.ends_with("placements=3 agree=1 mismatched=1 no_shadow=1\n"), "codex lines and other kinds are not placements: {r}");
     assert!(r.contains("ladder before range: no line"), "{r}");
     assert!(r.contains("ladder steps seen in range: a,shadow"), "{r}");
     let (shadow, a) = (r.find(" sched.gate step=shadow").expect("the first step"), r.find(" sched.gate.advance step=a").expect("the advance"));
@@ -49,7 +49,35 @@ fn sched_sim_route_says_plainly_when_nothing_was_placed_live() {
     assert!(r.contains("ladder lines in range: 1"), "{r}");
     assert!(r.contains("ladder steps seen in range: a\n"), "{r}");
     assert!(r.contains("no live placement (routed fact) in range"), "{r}");
-    assert!(r.ends_with("placements=0 agree=0 differ=0 no_shadow=0\n"), "{r}");
+    assert!(r.ends_with("placements=0 agree=0 mismatched=0 no_shadow=0\n"), "{r}");
+}
+
+fn helper_line(ms: i64, to: u8) -> String {
+    log(ms, "sched.route.shadow", &format!("kind=helper class=plain today=P{to} table=P{to} room=1>0 priced=P{to} agent=claude others=-"))
+}
+
+#[test]
+fn sched_sim_route_pairs_a_helper_with_its_own_line_logged_past_a_whole_second() {
+    // the pick's time is taken at its start, its line logged after the
+    // feeds and the lock: 2.3 s later, past the next whole second
+    let events = "1000100\tclaude\t0\trouted\t8\tplain\tfor=helper today=P8 last=0 short=0 did=start\n";
+    let logs = vec![helper_line(1_000_090_000, 3) + &helper_line(1_000_102_300, 8)];
+    let r = report(events, &logs, (i64::MIN, i64::MAX));
+    assert!(r.contains("at=1000100 helper to=P8") && r.contains("table=P8 agree"), "{r}");
+    assert!(r.ends_with("placements=1 agree=1 mismatched=0 no_shadow=0\n"), "{r}");
+}
+
+#[test]
+fn sched_sim_route_pairs_two_close_helpers_each_with_its_own_line() {
+    let events = "\
+1000100\tclaude\t0\trouted\t8\tplain\tfor=helper today=P8 last=0 short=0 did=start
+1000103\tclaude\t0\trouted\t5\tplain\tfor=helper today=P5 last=0 short=0 did=start
+";
+    // the first waited on the lock past the second's start: its line is
+    // the nearer to the second's time, and taken already when it is paired
+    let logs = vec![helper_line(1_000_103_200, 8) + &helper_line(1_000_103_900, 5)];
+    let r = report(events, &logs, (i64::MIN, i64::MAX));
+    assert!(r.ends_with("placements=2 agree=2 mismatched=0 no_shadow=0\n"), "each line paired once, with its own: {r}");
 }
 
 #[test]
