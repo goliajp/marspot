@@ -2,7 +2,7 @@ use super::*;
 use crate::quota::KAPPA_FABLE as K;
 
 fn account(r: f64, t: f64) -> Quant {
-    Quant { id: 1, r, f: r, t, tf: t, open: true, stale: false }
+    Quant { id: 1, r, f: r, t, tf: t, open: true, stale: false, five: None }
 }
 
 fn plain(rate: f64) -> Load {
@@ -79,7 +79,7 @@ fn a_reset_not_yet_usable_waits_for_its_start() {
 
 #[test]
 fn a_fable_reset_refills_the_window_and_gives_its_use_back_to_the_week() {
-    let q = Quant { id: 2, r: 0.5, f: 0.05, t: 100.0, tf: 100.0, open: true, stale: false };
+    let q = Quant { id: 2, r: 0.5, f: 0.05, t: 100.0, tf: 100.0, open: true, stale: false, five: None };
     let fable = Supply { week: false, window: true, gives_back_week: true, week_cut: WeekCut::Nothing, moves_week: false, requires_limit: true, starts_h: 0.0, ends_h: Some(40.0), left: 1, usable_below_left: None };
     let load = Load { restricted: 0.01, plain: 0.0 };
     let got = with_supply(&q, &load, K, &[fable]);
@@ -96,7 +96,7 @@ fn window_cut(cut: f64, ends_h: Option<f64>) -> Supply {
 #[test]
 fn a_window_grant_with_a_fixed_week_cut_refills_the_window_and_takes_the_cut_off_the_weeks_usage() {
     // the window is spent at 5 h, when the week has used 0.65
-    let q = Quant { id: 2, r: 0.4, f: 0.05, t: 100.0, tf: 100.0, open: true, stale: false };
+    let q = Quant { id: 2, r: 0.4, f: 0.05, t: 100.0, tf: 100.0, open: true, stale: false, five: None };
     let load = Load { restricted: 0.01, plain: 0.0 };
     let got = with_supply(&q, &load, K, &[window_cut(0.5, Some(40.0))]);
     assert!((got.f - (0.05 + K)).abs() < 1e-9, "{got:?}");
@@ -110,14 +110,14 @@ fn a_fixed_week_cut_counts_the_week_already_given_back_before_it() {
     // the full reset refills both at 13.3 h, when the week runs out; the
     // window is spent again K / 0.01 = 50 h later, with 50 h at 0.015 =
     // 0.75 of the week used, so a cut of 0.8 takes 0.75
-    let q = Quant { id: 5, r: 0.2, f: 0.4, t: 100.0, tf: 100.0, open: true, stale: false };
+    let q = Quant { id: 5, r: 0.2, f: 0.4, t: 100.0, tf: 100.0, open: true, stale: false, five: None };
     let got = with_supply(&q, &load, K, &[full(30.0), window_cut(0.8, None)]);
     assert!((got.f - (0.4 + K - (0.4 - 0.2 / 0.015 * 0.01) + K)).abs() < 1e-9, "{got:?}");
     assert!((got.r - (0.2 + 1.0 + K / 0.01 * 0.015)).abs() < 1e-9, "{got:?}");
 
     // two in a row: the first takes all 0.65 used at 5 h, so at
     // 5 + K / 0.01 = 55 h the week has used 0.5, not all of it
-    let q = Quant { id: 6, r: 0.4, f: 0.05, t: 200.0, tf: 200.0, open: true, stale: false };
+    let q = Quant { id: 6, r: 0.4, f: 0.05, t: 200.0, tf: 200.0, open: true, stale: false, five: None };
     let load = Load { restricted: 0.01, plain: 0.0 };
     let got = with_supply(&q, &load, K, &[Supply { left: 2, ..window_cut(0.8, None) }]);
     assert!((got.f - (0.05 + 2.0 * K)).abs() < 1e-9, "{got:?}");
@@ -152,7 +152,7 @@ fn a_use_that_moves_the_week_lets_a_later_reset_count_past_the_old_renewal() {
 fn a_reset_bringing_back_both_windows_is_used_once_when_the_week_runs_out() {
     // the week is empty at 20 h; the window, used at 0.01 an hour, has
     // 0.2 left then and is refilled at that same use
-    let q = Quant { id: 3, r: 0.2, f: 0.4, t: 100.0, tf: 100.0, open: true, stale: false };
+    let q = Quant { id: 3, r: 0.2, f: 0.4, t: 100.0, tf: 100.0, open: true, stale: false, five: None };
     let load = Load { restricted: 0.01, plain: 0.0 };
     let got = with_supply(&q, &load, K, &[full(30.0)]);
     assert!((got.r - 1.2).abs() < 1e-9, "{got:?}");
@@ -163,7 +163,7 @@ fn a_reset_bringing_back_both_windows_is_used_once_when_the_week_runs_out() {
 fn only_what_a_fable_reset_refills_goes_back_to_the_week() {
     // the full reset is too early for the week (empty at 50 h) and refills
     // the window at 5 h; the fable reset refills it again at 5 + K / 0.01 = 55 h
-    let q = Quant { id: 4, r: 0.5, f: 0.05, t: 100.0, tf: 100.0, open: true, stale: false };
+    let q = Quant { id: 4, r: 0.5, f: 0.05, t: 100.0, tf: 100.0, open: true, stale: false, five: None };
     let fable = Supply { week: false, window: true, gives_back_week: true, week_cut: WeekCut::Nothing, moves_week: false, requires_limit: true, starts_h: 0.0, ends_h: None, left: 1, usable_below_left: None };
     let load = Load { restricted: 0.01, plain: 0.0 };
     let got = with_supply(&q, &load, K, &[full(30.0), fable]);

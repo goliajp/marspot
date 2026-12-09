@@ -7,7 +7,7 @@ const PREFIX_MAX: usize = 24 + 13 + 5 + 5 + 5 + 12 + "plugin.claudecode.alloc.pl
 const LOGX_MAX_LINE: usize = 480;
 
 fn q(id: u8, r: f64, f: f64, t: f64, open: bool) -> Quant {
-    Quant { id, r, f, t, tf: t, open, stale: false }
+    Quant { id, r, f, t, tf: t, open, stale: false, five: None }
 }
 
 /// Eight accounts whose plan line the logger once cut after P7, so P8

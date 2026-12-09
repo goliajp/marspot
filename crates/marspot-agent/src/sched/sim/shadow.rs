@@ -158,7 +158,7 @@ impl Shadow {
             let (week, fable, renews, open) = self.last(t, id).map_or((1.0, 1.0, at, false), |r| (r.1, r.2, r.3, r.4));
             let left = 1.0 - week;
             let h = (renews - at) as f64 / 3600.0;
-            crate::quota::Quant { id, r: left, f: kappa * (1.0 - fable), t: h, tf: h, open, stale: false }
+            crate::quota::Quant { id, r: left, f: kappa * (1.0 - fable), t: h, tf: h, open, stale: false, five: None }
         })
         .collect()
     }

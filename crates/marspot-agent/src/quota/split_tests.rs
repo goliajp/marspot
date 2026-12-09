@@ -7,7 +7,7 @@ use super::{Class, Load, Quant, lasts, lasts_of};
 use crate::sched::price::pool;
 
 fn q(id: u8, r: f64, f: f64, t: f64) -> Quant {
-    Quant { id, r, f, t, tf: t, open: true, stale: false }
+    Quant { id, r, f, t, tf: t, open: true, stale: false, five: None }
 }
 
 /// The open accounts of 2026-11-26T18:24:37Z.

@@ -1,0 +1,181 @@
+//! The five-hour window in today's objective: a cap on how fast an
+//! account's week is used, so the stock it can still use before it
+//! renews is bounded, and of two stocks lapsing at once the rate-limited
+//! one is the more pressing.
+
+use super::choose::{MUST_LAST_H, Mover};
+use super::replay::{Inputs, Kind, Why};
+use super::waste::{PARAMS, decide, forecast, pick};
+use super::{Class, FIVE_FULL, FiveHour, KAPPA_FABLE, Load, Quant};
+
+/// P11 at its first reading, 2026-12-09 22:24:25Z: nothing used, the week
+/// renewing at 12:00Z (13.59 h on) and the five hours at 03:20Z (4.93 h on).
+const P11_T: f64 = 13.593;
+const P11_FIVE: FiveHour = FiveHour { left: FIVE_FULL, renews_h: 4.926, full: FIVE_FULL };
+
+fn p11(five: Option<FiveHour>) -> Quant {
+    Quant { id: 11, r: 1.0, f: KAPPA_FABLE, t: P11_T, tf: P11_T, open: true, stale: false, five }
+}
+
+/// An account the panes start on: a week that lasts them, days from its
+/// renewal.  Read stale, so it is no resting move's target and P11 is
+/// the only place the panes may go: what is tested is how many go.
+fn home(id: u8) -> Quant {
+    Quant { id, r: 1.0, f: KAPPA_FABLE, t: 150.0, tf: 150.0, open: true, stale: true, five: None }
+}
+
+fn plain(rate: f64) -> Mover {
+    Mover { class: Class::Plain, rate, tokens: None, fable: None }
+}
+
+fn fable(rate: f64, a: f64) -> Mover {
+    Mover { class: Class::Restricted, rate, tokens: None, fable: Some(a) }
+}
+
+/// Nine of the ten panes today's rule wanted on P11 within a minute of
+/// its first reading, at the speeds it gave them then (`would_move` of
+/// 22:24:25Z to 22:40:27Z); the tenth, 479 at 0.036 an hour of Fable,
+/// spends any account's Fable window within a day and moves for that
+/// alone.  Each account they start on lasts its panes past the longest
+/// stay, and its other panes (`BACKGROUND`) use up its week and its Fable
+/// window by their renewals, so no pane is kept there by a lapse.
+fn movers() -> Vec<(Mover, u8)> {
+    vec![
+        (fable(0.0285, 0.0113), 1),
+        (plain(0.00408), 2),
+        (plain(0.00177), 4),
+        (plain(0.00746), 5),
+        (plain(0.00216), 4),
+        (plain(0.00143), 1),
+        (fable(0.0144, 0.0144), 3),
+        (plain(0.00188), 4),
+        (plain(0.01614), 3),
+    ]
+}
+
+/// What the other panes on each starting account use an hour.
+const BACKGROUND: Load = Load { restricted: 0.0034, plain: 0.007 };
+
+fn homes(p11: Quant) -> Vec<Quant> {
+    vec![home(1), home(2), home(3), home(4), home(5), p11]
+}
+
+fn rest_kind() -> Kind {
+    Kind::Rest {
+        keeper: false,
+        since_move_h: Some(12.0),
+        left: Vec::new(),
+        band_last_hour: 0,
+        demand: 0.0,
+        stale_feed: false,
+        speed_known: true,
+        keeps_restricted: false,
+        moves_week: 0,
+    }
+}
+
+/// Every pass, the first resting pane today's objective moves is moved,
+/// as the shell moves one a pass; until a pass moves none.  The moves of
+/// each pass, and the panes where they end.
+fn passes(accounts: &[Quant], mut panes: Vec<(Mover, u8)>) -> (Vec<(usize, u8)>, Vec<(Mover, u8)>) {
+    let mut moved = Vec::new();
+    for pass in 0..panes.len() + 1 {
+        let loads: Vec<Load> = accounts
+            .iter()
+            .map(|q| {
+                let mut l = if q.id == 11 { Load::default() } else { BACKGROUND };
+                panes.iter().filter(|(_, on)| *on == q.id).for_each(|(m, _)| l.add_mover(*m, 1.0));
+                l
+            })
+            .collect();
+        let go = panes.iter().enumerate().find_map(|(i, (m, on))| {
+            let (to, why) = decide(accounts, &loads, *m, *on, Some(KAPPA_FABLE), &rest_kind(), 0, &PARAMS)?;
+            assert_eq!(why, Why::Waste);
+            Some((i, to))
+        });
+        let Some((i, to)) = go else { break };
+        panes[i].1 = to;
+        moved.push((pass, to));
+    }
+    (moved, panes)
+}
+
+fn load_on(panes: &[(Mover, u8)], id: u8) -> f64 {
+    panes.iter().filter(|(_, on)| *on == id).map(|(m, _)| m.rate).sum()
+}
+
+/// A window caps what each five hours serve, and a spent window waits
+/// for the next rather than refusing.
+#[test]
+fn alloc_waste_five_hour_window_bounds_what_an_account_uses_before_it_renews() {
+    // 0.1 an hour on P11 till its week renews: each of its three windows
+    // serves its 0.29 and no more, so 1 - 0.87 lapses
+    let o = forecast(&p11(Some(P11_FIVE)), &Load { restricted: 0.0, plain: 0.1 }, None, Some(KAPPA_FABLE), P11_T);
+    assert!((o.w7 - (1.0 - 3.0 * FIVE_FULL)).abs() < 1e-9, "{o:?}");
+    assert!(o.out_plain.is_none() && o.out_restricted.is_none(), "a spent window refuses nobody: {o:?}");
+    // without the window the same speed spends the week before it renews
+    let o = forecast(&p11(None), &Load { restricted: 0.0, plain: 0.1 }, None, Some(KAPPA_FABLE), P11_T);
+    assert!(o.w7.abs() < 1e-9 && o.out_plain.is_some(), "{o:?}");
+    // a window read as renewed runs full from now: a pane at 0.1 an hour
+    // uses that window and then waits out the rest of the five hours
+    let renewed = Quant { five: Some(FiveHour { left: 0.0, renews_h: 0.0, full: FIVE_FULL }), ..p11(None) };
+    let o = forecast(&renewed, &Load::default(), Some((plain(0.1), 5.0)), Some(KAPPA_FABLE), 5.0);
+    assert!((o.extra_used - FIVE_FULL).abs() < 1e-9 && o.out_plain.is_none(), "{o:?}");
+}
+
+/// P11's shape: renewing in 13.6 h, a five-hour window, empty.  Today's
+/// objective fills it from the first pass where the panes rest, and stops
+/// once its windows are used: one pane more than that would use nothing
+/// P11 would otherwise lapse.
+#[test]
+fn alloc_waste_p11_is_filled_from_the_first_idle_pass_up_to_its_windows() {
+    let accounts = homes(p11(Some(P11_FIVE)));
+    let (moved, panes) = passes(&accounts, movers());
+    assert_eq!(moved.first(), Some(&(0, 11)), "the first pass sends a pane to P11: {moved:?}");
+    assert!(moved.iter().all(|(_, to)| *to == 11), "{moved:?}");
+    let on = load_on(&panes, 11);
+    let fill = FIVE_FULL / 5.0;
+    // filled: no pane left behind would fit under a window's fill
+    let left: Vec<f64> = panes.iter().filter(|(_, on)| *on != 11).map(|(m, _)| m.rate).collect();
+    assert!(left.iter().all(|r| on + r > fill), "P11 at {on} an hour, fill {fill}, left behind {left:?}: {moved:?}");
+    // and not past them: without its last pane P11 would still use less
+    // than the most its shortest window before the renewal lets it
+    let last = panes.iter().filter(|(_, on)| *on == 11).map(|(m, _)| m.rate).fold(0.0, f64::max);
+    let shortest = FIVE_FULL / (P11_T - P11_FIVE.renews_h - 5.0);
+    assert!(on - last < shortest, "P11 overfilled: {on} an hour, fill {fill}: {moved:?}");
+    assert!(panes.iter().any(|(_, on)| *on != 11), "some pane is left where it was: {moved:?}");
+    // without the window P11 reads as able to take every one of them
+    let free = homes(p11(None));
+    let (unbounded, _) = passes(&free, movers());
+    assert!(unbounded.len() > moved.len(), "capped {} free {}", moved.len(), unbounded.len());
+}
+
+/// Two stocks the same size lapsing at the same hour: the one a window
+/// rations goes first, whatever the order or number of the accounts.
+#[test]
+fn alloc_waste_rate_limited_stock_ranks_ahead_of_an_unlimited_one_lapsing_with_it() {
+    let unlimited = Quant { id: 3, ..p11(None) };
+    let accounts = vec![unlimited.clone(), p11(Some(P11_FIVE))];
+    let loads = vec![Load::default(); 2];
+    let new = Inputs { accounts: accounts.clone(), b_f: 0.0, b_n: 0.0, kappa: Some(KAPPA_FABLE), loads: loads.clone(), mover: plain(0.0087), here: 0, kind: Kind::New { horizon_h: MUST_LAST_H } };
+    assert_eq!(pick(&new.accounts, &new.loads, new.mover, None, new.kappa, MUST_LAST_H, &PARAMS, |_| true), Some(11));
+    assert!(p11(Some(P11_FIVE)).slack_h(Class::Plain) < unlimited.slack_h(Class::Plain));
+    // the window and its renewal survive the logged line
+    let back = Inputs::decode(&new.encode()).unwrap();
+    assert_eq!(back.accounts, accounts);
+}
+
+/// The owner's placement once P11 is full to its windows: a resting pane
+/// there stays, though another account will lapse a share days from now,
+/// while P11 still has a window's room for it.
+#[test]
+fn alloc_waste_a_full_p11_keeps_its_panes_while_its_window_has_room() {
+    let fill = FIVE_FULL / 5.0;
+    // P10 at 23:11Z: 0.12 of its week left, 131.8 h from its renewal, empty
+    let p10 = Quant { id: 10, r: 0.12, f: KAPPA_FABLE * 0.78, t: 131.8, tf: 131.8, open: true, stale: false, five: None };
+    let m = plain(0.0087);
+    // P11 with its panes using just under a window an hour, one of them `m`
+    let accounts = vec![p10, p11(Some(P11_FIVE))];
+    let loads = vec![Load::default(), Load { restricted: 0.0, plain: fill - 0.002 }];
+    assert_eq!(decide(&accounts, &loads, m, 11, Some(KAPPA_FABLE), &rest_kind(), 0, &PARAMS), None);
+}

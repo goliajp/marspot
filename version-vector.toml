@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1550"  # a message that asks no answer waits for its pane's next turn
+shell   = "0.7.1551"  # a five-hour window bounds the stock the waste rule and v5 can use
 core    = "0.12.989"  # the model setting row says it only confirms /model
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock

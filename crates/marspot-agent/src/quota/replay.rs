@@ -4,7 +4,8 @@
 //!
 //! `key=value` words separated by spaces; numbers as Rust prints an
 //! `f64`, which reads back to the same bits.  Accounts are
-//! `id:R:f:T:T_F:open:stale` and loads `restricted:plain`, each list
+//! `id:R:f:T:T_F:open:stale`, then `:left:renews:full` of a five-hour
+//! window where it has one, and loads `restricted:plain`, each list
 //! joined by `;`.  A pane's two speeds are `a=` and `b=`; a line without
 //! them reads the whole `rate` under its class.  Words it does not know
 //! are skipped.  Reading a line
@@ -16,7 +17,7 @@ use super::plan::Plan;
 use super::plan::plan;
 use super::rest::{RestMove, Resting, rest_move};
 use super::waste::{self, Params};
-use super::{Class, Load, Quant};
+use super::{Class, FiveHour, Load, Quant};
 
 /// Why a pane would move.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -194,7 +195,14 @@ impl Inputs {
 
     pub fn encode(&self) -> String {
         let b = |x: bool| u8::from(x);
-        let acc: Vec<String> = self.accounts.iter().map(|q| format!("{}:{}:{}:{}:{}:{}:{}", q.id, q.r, q.f, q.t, q.tf, b(q.open), b(q.stale))).collect();
+        let acc: Vec<String> = self
+            .accounts
+            .iter()
+            .map(|q| {
+                let five = q.five.map_or_else(String::new, |w| format!(":{}:{}:{}", w.left, w.renews_h, w.full));
+                format!("{}:{}:{}:{}:{}:{}:{}{five}", q.id, q.r, q.f, q.t, q.tf, b(q.open), b(q.stale))
+            })
+            .collect();
         let loads: Vec<String> = self.loads.iter().map(|l| format!("{}:{}", l.restricted, l.plain)).collect();
         let class = if self.mover.class == Class::Restricted { "restricted" } else { "plain" };
         let kappa = self.kappa.map_or_else(|| "-".to_string(), |k| k.to_string());
@@ -269,7 +277,12 @@ impl Inputs {
 fn quant(f: &[&str]) -> Option<Quant> {
     let n = |i: usize| f.get(i)?.parse::<f64>().ok();
     let b = |i: usize| Some(*f.get(i)? == "1");
-    Some(Quant { id: f.first()?.parse().ok()?, r: n(1)?, f: n(2)?, t: n(3)?, tf: n(4)?, open: b(5)?, stale: b(6)? })
+    // lines written before five-hour windows were read carry none
+    let five = match f.len() {
+        7 => None,
+        _ => Some(FiveHour { left: n(7)?, renews_h: n(8)?, full: n(9)? }),
+    };
+    Some(Quant { id: f.first()?.parse().ok()?, r: n(1)?, f: n(2)?, t: n(3)?, tf: n(4)?, open: b(5)?, stale: b(6)?, five })
 }
 
 /// What a logged line's inputs decide, read back and run again.

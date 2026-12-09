@@ -61,7 +61,7 @@ struct W {
 }
 
 pub(super) fn run(fx: &Fixture, mode: Mode, probes: &[i64]) -> Run {
-    let accs = fx.start.iter().map(|&(id, w, f, r, rf)| (Quant { id, r: 1.0 - w, f: KAPPA_FABLE * (1.0 - f), t: 0.0, tf: 0.0, open: true, stale: false }, r, rf)).collect();
+    let accs = fx.start.iter().map(|&(id, w, f, r, rf)| (Quant { id, r: 1.0 - w, f: KAPPA_FABLE * (1.0 - f), t: 0.0, tf: 0.0, open: true, stale: false, five: None }, r, rf)).collect();
     let mut w = W { mode, accs, panes: BTreeMap::new(), run: Run::default() };
     let mut next = 0;
     let mut plan: Option<(i64, Plan)> = None;

@@ -83,7 +83,7 @@ pub fn place(input: &Input, sp: &Spread, extra: &[Pane], newcomer: &Pane, open: 
         cands.iter_mut().for_each(|p| p.price = Some(pr[p.j][c]));
     }
     let q = |k: usize| &input.accounts[k].q;
-    let lapse = |k: usize| if c == 0 && q(k).tf > 0.0 { q(k).tf.min(q(k).t) } else { q(k).t };
+    let lapse = |k: usize| super::spare(input, sp, k, c == 0, if c == 0 && q(k).tf > 0.0 { q(k).tf.min(q(k).t) } else { q(k).t });
     cands.into_iter().min_by(|a, b| {
         let (x, y) = (q(a.j).n(), q(b.j).n());
         let only = if c == 1 { y.total_cmp(&x) } else { x.total_cmp(&y) };

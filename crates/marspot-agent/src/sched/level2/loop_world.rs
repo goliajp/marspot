@@ -161,7 +161,7 @@ fn accounts(rng: &mut Rng) -> Vec<(Quant, i64)> {
         .map(|k| {
             let r = 0.3 + 0.7 * rng.next();
             let renew = (5 + 21 * i64::from(k)) * 3600;
-            (Quant { id: k + 1, r, f: KAPPA * (0.2 + 0.8 * rng.next()), t: 0.0, tf: 0.0, open: true, stale: false }, renew)
+            (Quant { id: k + 1, r, f: KAPPA * (0.2 + 0.8 * rng.next()), t: 0.0, tf: 0.0, open: true, stale: false, five: None }, renew)
         })
         .collect()
 }

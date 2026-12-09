@@ -39,7 +39,7 @@ pub(in crate::plugins::kimi) fn quants(rooms: &[(u8, Room)], extras: &Extras, no
                 (None, None) => return None,
             };
             let t = hours(renews);
-            Some(Quant { id: *n, r, f: r, t, tf: t, open: !room.refused_for(None), stale: now - measured_at > STALE_ACCOUNT_S })
+            Some(Quant { id: *n, r, f: r, t, tf: t, open: !room.refused_for(None), stale: now - measured_at > STALE_ACCOUNT_S, five: None })
         })
         .collect()
 }

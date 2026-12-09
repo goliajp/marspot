@@ -55,6 +55,8 @@ mod rescue_tests;
 #[cfg(test)]
 mod waste_tests;
 #[cfg(test)]
+mod waste_five_tests;
+#[cfg(test)]
 mod waste_world;
 #[cfg(test)]
 mod plan_world;
@@ -119,6 +121,38 @@ pub struct Quant {
     /// The reading is old (over 30 minutes): a must-move target only
     /// after every fresh one, never a resting move's target.
     pub stale: bool,
+    /// Its five-hour window, where the feed reads one: a cap on how fast
+    /// the week can be used, not a stock of its own.
+    pub five: Option<FiveHour>,
+}
+
+/// A window's length, hours.
+pub const FIVE_H: f64 = 5.0;
+
+/// A full five-hour window, weeks.  Measured on the one account with a
+/// window, over its two whole windows in the samples: 31 points of the
+/// window took 9 points of the week (each reading a whole point, so
+/// within about a quarter).
+pub const FIVE_FULL: f64 = 0.29;
+
+/// One account's five-hour window: what any work there draws on besides
+/// the week, refilled every `FIVE_H`.  A spent window refuses nothing
+/// for good: its panes wait for the renewal.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FiveHour {
+    /// Left of the running window, weeks.
+    pub left: f64,
+    /// Hours until it renews; at or below zero a full one runs from now.
+    pub renews_h: f64,
+    /// A full window, weeks.
+    pub full: f64,
+}
+
+impl FiveHour {
+    /// The most the account can be used an hour, weeks.
+    pub fn fill(&self) -> f64 {
+        self.full / FIVE_H
+    }
 }
 
 impl Quant {
@@ -149,6 +183,27 @@ impl Quant {
             Class::Restricted => self.tf,
         }
     }
+
+    /// Hours to spare before what `class` can use here lapses: its
+    /// renewal less the hours the account needs to use it at the most
+    /// its five-hour window lets it, none where it has no window.  Every
+    /// hour such a stock sits unused loses a window's fill for good, so
+    /// of two stocks lapsing at once the rate-limited one is the more
+    /// pressing, and one already short of hours the most.
+    pub fn slack_h(&self, class: Class) -> f64 {
+        let stock = match class {
+            Class::Plain => self.r.max(0.0),
+            Class::Restricted => self.phi(),
+        };
+        spare_h(self.renews_in(class), stock, self.five)
+    }
+}
+
+/// Hours to spare before `stock`, lapsing in `lapse_h`, is lost: the
+/// hours left less those the account needs to use it at the most a
+/// five-hour window `five` lets it.
+pub fn spare_h(lapse_h: f64, stock: f64, five: Option<FiveHour>) -> f64 {
+    lapse_h - five.map_or(0.0, |w| stock.max(0.0) / w.fill())
 }
 
 /// What the panes on one account use an hour, by class.

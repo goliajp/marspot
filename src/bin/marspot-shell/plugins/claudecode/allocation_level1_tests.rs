@@ -91,7 +91,7 @@ fn allocation_level1_every_line_for_16_accounts_fits_under_the_loggers_cap() {
     let acc: Vec<Quant> = (84..=99u8)
         .map(|i| {
             let t = if i % 2 == 0 { f64::from(i - 80) } else { 100.0 + f64::from(i - 80) };
-            Quant { id: i, r: 0.9, f: 0.5, t, tf: t, open: true, stale: false }
+            Quant { id: i, r: 0.9, f: 0.5, t, tf: t, open: true, stale: false, five: None }
         })
         .collect();
     let w = World { accounts: &acc, window_full: KAPPA_FABLE, demand: [0.2, 0.4], prudent: 0.2, buckets: &[], offers: &[], closures: &[], last_pi: None };

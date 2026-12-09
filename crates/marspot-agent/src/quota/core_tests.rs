@@ -9,7 +9,7 @@ use super::speed::{PaneUse, Slope, WINDOW_S};
 use super::{Class, KAPPA_FABLE, Quant, RHO0, shortage};
 
 fn acct(id: u8, r: f64, f: f64, t: f64) -> Quant {
-    Quant { id, r, f, t, tf: t, open: true, stale: false }
+    Quant { id, r, f, t, tf: t, open: true, stale: false, five: None }
 }
 
 #[test]

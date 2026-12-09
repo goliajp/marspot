@@ -33,11 +33,22 @@
 //! last percent; the objective only ranks what is left.  The five-hour
 //! window needs no such rule here: Claude's callers read an account shut
 //! once that window reads 98% (`room::FIVE_HOUR_SPENT`).
+//!
+//! An account with a five-hour window is used no faster than the window
+//! lets it: each window serves at most a full one, and once it is spent
+//! the panes there wait for the next, refused by nothing.  So the week
+//! such an account can still use before it renews is bounded by the
+//! windows left until then, and an hour it sits below a window's fill is
+//! lost for good: a pane there saves what it uses only while the panes
+//! there leave the window room, and one more past that saves nothing.
+//! Of two placements alike in cost, the stock with fewer hours to spare
+//! (`Quant::slack_h`) comes first, so a rate-limited stock goes before
+//! an unlimited one lapsing at the same time.
 
 use super::choose::{MUST_LAST_H, Mover};
 use super::replay::{Kind, Why};
 use super::rest::{BAND_COOLDOWN_H, BAND_PER_HOUR, MOVES_PER_WEEK, NO_RETURN_H};
-use super::{Class, EPS, FEED_STEP, Load, Quant};
+use super::{Class, EPS, FEED_STEP, FIVE_H, Load, Quant};
 
 /// The prompt cache a restricted pane rewrites when it restarts on
 /// another account, in weeks: the 0.365 points a move cost on the
@@ -125,6 +136,8 @@ impl Outcome {
 struct Run {
     r: f64,
     f: f64,
+    /// Left of the running five-hour window; unbounded where there is none.
+    c: f64,
     h: f64,
     o: Outcome,
 }
@@ -141,21 +154,23 @@ impl Run {
 
     /// `dur` hours at `a` restricted and `b` plain an hour, of which the
     /// extra pane is `x`: the restricted model is served while both its
-    /// window and the week last, the others while the week does.
+    /// window and the week last, the others while the week does, and
+    /// all of them while the five-hour window has room.
     fn run(&mut self, dur: f64, a: f64, b: f64, x: Load) {
         let mut left = dur;
         while left > 1e-9 {
             self.note_refusals();
             let fa = if self.f > EPS { a } else { 0.0 };
             let total = if self.r > EPS { fa + b } else { 0.0 };
-            if total <= 0.0 {
+            if total <= 0.0 || self.c <= EPS {
                 self.h += left;
                 return;
             }
             let until_f = if fa > 0.0 { self.f / fa } else { f64::INFINITY };
-            let d = left.min(self.r / total).min(until_f);
+            let d = left.min(self.r / total).min(until_f).min(self.c / total);
             self.r -= total * d;
             self.f -= fa * d;
+            self.c -= total * d;
             self.o.extra_used += (if fa > 0.0 { x.restricted } else { 0.0 } + x.plain) * d;
             self.h += d;
             left -= d;
@@ -171,7 +186,13 @@ impl Run {
 /// says the model is served.
 pub fn forecast(q: &Quant, load: &Load, extra: Option<(Mover, f64)>, kappa: Option<f64>, span_h: f64) -> Outcome {
     let span = span_h.clamp(0.0, MAX_SPAN_H);
-    let mut run = Run { r: q.r.max(0.0), f: q.f.max(0.0), h: 0.0, o: Outcome::default() };
+    // a renewal already passed is a full window running from now
+    let (c, mut five) = match q.five {
+        Some(w) if w.renews_h > EPS => (w.left.max(0.0), w.renews_h.min(FIVE_H)),
+        Some(w) => (w.full, FIVE_H),
+        None => (f64::INFINITY, f64::INFINITY),
+    };
+    let mut run = Run { r: q.r.max(0.0), f: q.f.max(0.0), c, h: 0.0, o: Outcome::default() };
     let (mut mx, mut for_h) = (Load::default(), extra.map_or(0.0, |(_, h)| h.clamp(0.0, span)));
     if let Some((m, _)) = extra {
         mx.add_mover(m, 1.0);
@@ -181,7 +202,7 @@ pub fn forecast(q: &Quant, load: &Load, extra: Option<(Mover, f64)>, kappa: Opti
     let mut window = q.tf.clamp(0.0, WEEK_H);
     let mut at = 0.0;
     loop {
-        let next = week.min(window).min(span).min(if at < for_h { for_h } else { f64::INFINITY });
+        let next = week.min(window).min(five).min(span).min(if at < for_h { for_h } else { f64::INFINITY });
         let on = at < for_h;
         let x = if on { mx } else { Load::default() };
         run.run(next - at, load.restricted + x.restricted, load.plain + x.plain, x);
@@ -203,6 +224,12 @@ pub fn forecast(q: &Quant, load: &Load, extra: Option<(Mover, f64)>, kappa: Opti
             run.o.wf += run.f;
             run.f = kappa.unwrap_or(1.0);
             window += WEEK_H;
+        }
+        if let Some(w) = q.five
+            && five <= at
+        {
+            run.c = w.full;
+            five += FIVE_H;
         }
         if at >= span {
             break;
@@ -263,9 +290,10 @@ pub fn added(q: &Quant, load: &Load, m: Mover, kappa: Option<f64>, horizon_h: f6
 
 /// The candidate that comes first among `costs` (index, cost, refuses),
 /// lowest `key` of the cost: fresh before stale, then accounts that do
-/// not refuse, then the key; near ties to the earlier renewal for the
-/// mover's class, then to the account that lasts it longest with
-/// `loads` on it, then the number.
+/// not refuse, then the key; near ties to the stock with the fewest
+/// hours to spare for the mover's class (`slack_h`: the earlier renewal
+/// where neither has a five-hour window), then to the account that
+/// lasts it longest with `loads` on it, then the number.
 fn best(accounts: &[Quant], loads: &[Load], m: Mover, costs: &[(usize, f64, bool)], key: impl Fn(f64) -> f64) -> Option<usize> {
     let rank = |i: usize, refuses: bool| (accounts[i].stale, refuses);
     let low = costs.iter().map(|(i, c, x)| (rank(*i, *x), key(*c))).min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)))?;
@@ -275,7 +303,7 @@ fn best(accounts: &[Quant], loads: &[Load], m: Mover, costs: &[(usize, f64, bool
         .min_by(|(a, ..), (b, ..)| {
             let (qa, qb) = (&accounts[*a], &accounts[*b]);
             let lasts = |i: usize| super::lasts_of(&accounts[i], &loads[i], m);
-            qa.renews_in(m.class).total_cmp(&qb.renews_in(m.class)).then(lasts(*b).total_cmp(&lasts(*a))).then(qa.id.cmp(&qb.id))
+            qa.slack_h(m.class).total_cmp(&qb.slack_h(m.class)).then(lasts(*b).total_cmp(&lasts(*a))).then(qa.id.cmp(&qb.id))
         })
         .map(|(i, ..)| *i)
 }

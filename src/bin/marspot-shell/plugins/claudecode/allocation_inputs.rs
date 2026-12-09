@@ -19,7 +19,8 @@ use super::allocation_attrib::{Found, id_of, row_of};
 use super::fable_need::{self, MARK_FOR, Marks};
 use super::quota::{self, Room};
 use super::{BindMeta, CcActivity, ScanResult, SessionInfo, account, rooms};
-use crate::plugins::allocation::{Class, KAPPA_FABLE, Load, Quant};
+use crate::plugins::allocation::{Class, FIVE_FULL, FIVE_H, FiveHour, KAPPA_FABLE, Load, Quant};
+use marspot_agent::quota::room::FIVE_HOUR_SPENT;
 use marspot_agent::sched::reset::{Supply, with_supply};
 use marspot_agent::types::account::{Account, Scope, Span, Window};
 
@@ -63,7 +64,18 @@ impl AccountIn {
         let f = if self.fable_known { KAPPA_FABLE * (1.0 - self.fable_used.unwrap_or(0.0)).max(0.0) } else { 0.0 };
         let r = (1.0 - w).max(0.0);
         let hours = |at: i64| (at - now) as f64 / 3600.0;
-        Quant { id: self.profile, r, f, t: hours(self.week_renews), tf: hours(self.fable_renews), open: self.open, stale }
+        Quant { id: self.profile, r, f, t: hours(self.week_renews), tf: hours(self.fable_renews), open: self.open, stale, five: self.five_hour(now) }
+    }
+
+    /// Its five-hour window as of `now`: what is left of the running one
+    /// at `FIVE_FULL` a window, spent from the margin the choices read it
+    /// spent at; one with no end read renews five hours on, and none
+    /// renews later than that, a window's whole length.
+    pub(super) fn five_hour(&self, now: i64) -> Option<FiveHour> {
+        let (used, renews) = self.five?;
+        let left = if used >= FIVE_HOUR_SPENT { 0.0 } else { (1.0 - used).max(0.0) * FIVE_FULL };
+        let renews_h = renews.map_or(FIVE_H, |at| ((at - now) as f64 / 3600.0).min(FIVE_H));
+        Some(FiveHour { left, renews_h, full: FIVE_FULL })
     }
 }
 

@@ -243,7 +243,7 @@ impl World {
 
     fn quants(&self, now: i64) -> Vec<Quant> {
         let h = |at: i64| (at - now) as f64 / 3600.0;
-        self.accs.iter().map(|a| Quant { id: a.id, r: a.r, f: a.f, t: h(a.renews), tf: h(a.renews_f), open: true, stale: false }).collect()
+        self.accs.iter().map(|a| Quant { id: a.id, r: a.r, f: a.f, t: h(a.renews), tf: h(a.renews_f), open: true, stale: false, five: None }).collect()
     }
 
     /// Restricted and plain speed of `sid` now, and whether measured.

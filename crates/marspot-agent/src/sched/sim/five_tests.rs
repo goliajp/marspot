@@ -69,7 +69,7 @@ fn sched_sim_five_every_policy_runs_a_five_hour_world_alike_twice() {
 
 #[test]
 fn sched_sim_five_a_spent_window_is_the_only_reason_as_the_shell_reads_it() {
-    let q = |f: f64| Quant { id: 1, r: 0.5, f, t: 50.0, tf: 50.0, open: false, stale: false };
+    let q = |f: f64| Quant { id: 1, r: 0.5, f, t: 50.0, tf: 50.0, open: false, stale: false, five: None };
     let read = [(1, 0.99, 3600, FIVE_FULL)];
     assert!(plan(&read, &[q(0.2)], 0).get(1).unwrap().only);
     // its Fable window spent too: not the window alone, as in the shell

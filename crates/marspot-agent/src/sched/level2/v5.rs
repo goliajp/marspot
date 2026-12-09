@@ -43,7 +43,7 @@ use super::v5_run;
 pub use super::v5_run::{Bands, FIVE_FULL, FIVE_H, Five, Fives, Spread, switch, waits};
 use super::value::switch_measured;
 use super::{Input, MIN_GAIN, Pane, TIE};
-use crate::quota::{Class, EPS};
+use crate::quota::{Class, EPS, FiveHour, spare_h};
 
 /// The scenarios and their weights.
 pub fn scenarios() -> impl Iterator<Item = (Bands, f64)> {
@@ -119,6 +119,15 @@ pub fn j(input: &Input, sp: &Spread, on: &[u8], extra: &[Pane]) -> J5 {
     out
 }
 
+/// Hours account `k` (by input order) has to spare before its room for
+/// the class lapses in `lapse_h`, its five-hour window as `sp` reads it
+/// bounding how fast that room can be used (`quota::spare_h`).
+pub fn spare(input: &Input, sp: &Spread, k: usize, restricted: bool, lapse_h: f64) -> f64 {
+    let q = &input.accounts[k].q;
+    let five = sp.fives.get(q.id).map(|f| FiveHour { left: f.left, renews_h: f.renews_h, full: f.full });
+    spare_h(lapse_h, if restricted { q.phi() } else { q.r }, five)
+}
+
 /// Where each pane is now.
 pub fn layout(input: &Input) -> Vec<u8> {
     input.panes.iter().map(|p| p.on).collect()
@@ -163,8 +172,9 @@ impl Move {
 /// account that takes it, has not refused it, `keeps` it there (pane,
 /// account id) and `holds` it at the level: its best move, best first;
 /// values at or below zero are kept.  Targets whose values lie within
-/// `TIE` of the best are equal: the one renewing first is taken, then the
-/// lower id.
+/// `TIE` of the best are equal: the one with the fewest hours to spare
+/// before its week lapses is taken (`spare`: the one renewing first where
+/// neither has a five-hour window), then the lower id.
 ///
 /// A target that refuses the pane within the day is no place to work:
 /// J frees its demand there to be served as well as the fleet's room
@@ -203,7 +213,7 @@ pub fn moves(input: &Input, sp: &Spread, extra: &[Pane], movable: impl Fn(usize)
                 })
                 .collect();
             let best = cands.iter().map(|c| c.1.value).fold(f64::NEG_INFINITY, f64::max);
-            let t = |k: usize| input.accounts[k].q.t;
+            let t = |k: usize| spare(input, sp, k, p.restricted, input.accounts[k].q.t);
             cands.into_iter().filter(|c| c.1.value >= best - TIE).min_by(|a, b| t(a.0).total_cmp(&t(b.0)).then(a.1.to.cmp(&b.1.to))).map(|c| c.1)
         })
         .collect();

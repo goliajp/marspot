@@ -88,7 +88,7 @@ pub fn quant(agent: Agent, a: &AccountUsage, model: Option<&str>, now: i64) -> Q
         None => (r, t),
     };
     let five_open = a.window("five_hour").is_none_or(|w| w.used < 1.0);
-    Quant { id: a.profile, r, f, t, tf, open: a.open && five_open, stale: a.stale(now) }
+    Quant { id: a.profile, r, f, t, tf, open: a.open && five_open, stale: a.stale(now), five: None }
 }
 
 fn at(secs: i64) -> SystemTime {

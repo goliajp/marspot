@@ -86,7 +86,7 @@ fn allocation_sim_is_deterministic() {
 /// could still use lapses at its renewal, the week left at the week's.
 #[test]
 fn allocation_sim_renews_each_window_on_its_own() {
-    let q = Quant { id: 1, r: 0.5, f: 0.3, t: 10.0, tf: 5.0, open: true, stale: false };
+    let q = Quant { id: 1, r: 0.5, f: 0.3, t: 10.0, tf: 5.0, open: true, stale: false, five: None };
     let o = run_from(Policy::Plan, &Case::base(0, 0, 0.0), 1, vec![q]);
     assert_eq!((o.restricted_lapsed, o.waste), (30.0, 0.5));
 }

@@ -81,10 +81,7 @@ fn helper(restricted: bool) -> Pane {
     }
 }
 
-/// The five-hour windows of `accounts` as of `now`: what is left of the
-/// running one at `v5::FIVE_FULL` a window, spent from the margin the
-/// choices read it spent at; one with no end read renews five hours on,
-/// and none renews later than that, a window's whole length.
+/// The five-hour windows of `accounts` as of `now` (`AccountIn::five_hour`).
 /// An account closed with its week and Fable window left is closed by
 /// its window alone; one that cannot log in has no window here
 /// (`allocation_inputs::logged_in_window`).
@@ -93,14 +90,11 @@ pub(super) fn fives(accounts: &[AccountIn], now: i64) -> Windows {
     let list: Vec<v5::Five> = accounts
         .iter()
         .filter_map(|a| {
-            let (used, renews) = a.five?;
+            let (used, _) = a.five?;
+            let w = a.five_hour(now)?;
             let spent = used >= FIVE_HOUR_SPENT;
-            let left = if spent { 0.0 } else { (1.0 - used).max(0.0) * v5::FIVE_FULL };
-            // an end the feed does not give is assumed a whole window
-            // away, the longest a window runs
-            let renews_h = renews.map_or(v5::FIVE_H, |at| ((at - now) as f64 / 3600.0).min(v5::FIVE_H));
             let only = !a.open && spent && a.week_used < 1.0 && a.fable_used.is_none_or(|u| u < 1.0);
-            Some(v5::Five { id: a.profile, left, renews_h, full: v5::FIVE_FULL, only })
+            Some(v5::Five { id: a.profile, left: w.left, renews_h: w.renews_h, full: w.full, only })
         })
         .collect();
     Windows { fives: v5::Fives::of(list), guessed }
@@ -157,7 +151,7 @@ mod tests {
     use marspot_agent::sched::level2::{Account, Limits};
 
     fn acct(id: u8, r: f64, f: f64, t: f64) -> Account {
-        Account { q: Quant { id, r, f, t, tf: t, open: true, stale: false }, spare: 0.0, price: [1.0, 1.0], renewed: false }
+        Account { q: Quant { id, r, f, t, tf: t, open: true, stale: false, five: None }, spare: 0.0, price: [1.0, 1.0], renewed: false }
     }
 
     #[test]

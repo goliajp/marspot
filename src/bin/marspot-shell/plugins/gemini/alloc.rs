@@ -112,7 +112,7 @@ pub(super) fn quants(refused: &HashMap<(u8, Scope), Refused>, ids: &[u8], model:
         .map(|&id| {
             let shut = shut(refused, id, model, now);
             let t = shut.map_or(day, hours);
-            Quant { id, r: 1.0, f: 1.0, t, tf: t, open: shut.is_none(), stale: false }
+            Quant { id, r: 1.0, f: 1.0, t, tf: t, open: shut.is_none(), stale: false, five: None }
         })
         .collect()
 }

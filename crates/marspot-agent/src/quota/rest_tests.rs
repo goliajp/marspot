@@ -7,7 +7,7 @@ use super::replay::{Inputs, Kind, Why};
 use super::{Class, KAPPA_FABLE, Quant};
 
 pub(super) fn acct(id: u8, r: f64, f: f64, t: f64) -> Quant {
-    Quant { id, r, f, t, tf: t, open: true, stale: false }
+    Quant { id, r, f, t, tf: t, open: true, stale: false, five: None }
 }
 
 /// An account whose Fable window renews at its own time.

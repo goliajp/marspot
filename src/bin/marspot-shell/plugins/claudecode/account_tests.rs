@@ -208,7 +208,7 @@ fn a_claude_fable_reset_counts_as_giving_the_week_back_what_fable_used() {
     let fable = Read { kind: CLAUDE_FABLE.into(), left: Some(1), use_requires_limit: Some(false), ends_at: Some(NOW + 36), ..Read::default() };
     let supply = supply_of(&resets(AGENT, vec![fable]), 1, None);
     assert_eq!(supply.len(), 1, "{supply:?}");
-    let q = Quant { id: 1, r: 0.0, f: KAPPA_FABLE * (1.0 - 0.6), t: 100.0, tf: 100.0, open: false, stale: false };
+    let q = Quant { id: 1, r: 0.0, f: KAPPA_FABLE * (1.0 - 0.6), t: 100.0, tf: 100.0, open: false, stale: false, five: None };
     let got = marspot_agent::sched::reset::with_supply(&q, &Load { restricted: 0.001, plain: 0.0 }, KAPPA_FABLE, &supply);
     assert!((got.f - KAPPA_FABLE).abs() < 1e-4, "{got:?}");
     assert!((1.0 - got.r - 0.7).abs() < 1e-4, "the week used after it: {got:?}");
