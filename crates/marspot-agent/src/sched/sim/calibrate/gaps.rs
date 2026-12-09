@@ -131,8 +131,8 @@ mod tests {
         assert_eq!(days((D, D)).collect::<Vec<_>>(), [D], "a span of one instant at midnight");
         assert_eq!(days((D, D + DAY_S + 1)).collect::<Vec<_>>(), [D, D + DAY_S]);
         assert_eq!(absent(&[D], (D, D + DAY_S)), Vec::<i64>::new());
-        let rows = [(D + DAY_S, "dropped", "agent=claude sid=0 kind=gate lines=0000000001 bytes=000000000100")];
-        assert!(gaps(&rows, "claude", (D, D + DAY_S)).is_empty());
+        let rows = [(D + DAY_S, "dropped", "agent=a1 sid=0 kind=gate lines=0000000001 bytes=000000000100")];
+        assert!(gaps(&rows, "a1", (D, D + DAY_S)).is_empty());
     }
 
     /// Read from the event log alone, a day without a file is named but
@@ -144,16 +144,16 @@ mod tests {
         assert_eq!(absent(&[D, D + 2 * DAY_S], span), [D + DAY_S]);
         let g = [Gap { day: D + 2 * DAY_S, kind: "gate".into(), lines: 3 }];
         let file = Absent::Unknown { days: vec![D + DAY_S], listed: true };
-        assert_eq!(note("claude", &g, &file), format!("days(claude) INCOMPLETE: day={} no_file day={} gate:3{NO_FILE}", D + DAY_S, D + 2 * DAY_S));
-        assert_eq!(note("claude", &[], &file), format!("days(claude) complete: no rows dropped; day={} no_file{NO_FILE}", D + DAY_S));
+        assert_eq!(note("a1", &g, &file), format!("days(a1) INCOMPLETE: day={} no_file day={} gate:3{NO_FILE}", D + DAY_S, D + 2 * DAY_S));
+        assert_eq!(note("a1", &[], &file), format!("days(a1) complete: no rows dropped; day={} no_file{NO_FILE}", D + DAY_S));
         let line = Absent::Unknown { days: vec![D + DAY_S], listed: false };
-        assert!(note("claude", &[], &line).starts_with(&format!("days(claude) complete: no rows dropped; day={} no_rows (no_rows: no line", D + DAY_S)));
+        assert!(note("a1", &[], &line).starts_with(&format!("days(a1) complete: no rows dropped; day={} no_rows (no_rows: no line", D + DAY_S)));
         let rows = Absent::Rows { missing: vec![D + 2 * DAY_S], quiet: vec![D + DAY_S] };
-        assert_eq!(note("claude", &[], &rows), format!("days(claude) INCOMPLETE: day={} quiet day={} no_rows{FROM_ROWS}", D + DAY_S, D + 2 * DAY_S));
+        assert_eq!(note("a1", &[], &rows), format!("days(a1) INCOMPLETE: day={} quiet day={} no_rows{FROM_ROWS}", D + DAY_S, D + 2 * DAY_S));
         let quiet = Absent::Rows { missing: vec![], quiet: vec![D + DAY_S] };
-        assert_eq!(note("claude", &[], &quiet), format!("days(claude) complete: no rows dropped; day={} quiet{FROM_ROWS}", D + DAY_S));
+        assert_eq!(note("a1", &[], &quiet), format!("days(a1) complete: no rows dropped; day={} quiet{FROM_ROWS}", D + DAY_S));
         let whole = Absent::Rows { missing: vec![], quiet: vec![] };
-        assert_eq!(note("codex", &[], &whole), "days(codex) complete: no rows dropped, every day of the span has rows of the event log");
+        assert_eq!(note("a2", &[], &whole), "days(a2) complete: no rows dropped, every day of the span has rows of the event log");
         assert_eq!(absent(&[], (D + 10, D + 20)), [D], "a span inside one day reaches that day");
     }
 }
