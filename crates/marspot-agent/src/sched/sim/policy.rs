@@ -256,7 +256,7 @@ impl Driver {
         self.cal_stale = None;
         let input = obs::input(&b, self.limits);
         let told = st.panes.iter().filter_map(|p| p.notice.map(|(to, at, _)| (p.sid, to, until(at))));
-        self.planner.hold(&holds(told, &self.watch, true, now));
+        self.planner.hold(&holds(told, &self.watch, now));
         let o = Obs { now, input: &input, refused, offers: 0, outside: &b.outside, digest: None, today: None };
         let mut out = Actions::default();
         self.planner.step(&o, &mut out);

@@ -84,6 +84,54 @@ fn allocation_exec_a_window_shorter_than_the_notice_still_ends_in_its_switch_a_m
     let _ = fs::remove_dir_all(&r);
 }
 
+/// The plan holds a short window for a notice rehearsed at shadow just
+/// as for one sent: the rehearsed switch comes where the live one would.
+#[test]
+fn allocation_exec_a_rehearsed_notice_holds_a_short_window_as_a_sent_one_does() {
+    let short = Watch { w: Watched { dead_at: NOW + 10, ..watch().w }, ..watch() };
+    let mut told = Vec::new();
+    for (name, step) in [("hold-live", Step::C), ("hold-shadow", Step::Shadow)] {
+        let r = root(name);
+        let mut a = Allocation::new(events_dir(&r));
+        let mut x = exec_at(&r, at(step), Step::E);
+        let mut log = Vec::new();
+        assert!(scan(&mut x, &mut a, &snap(NOW, &[(441, 3, true)]), &quiet(false), &[short], &mut log).is_empty());
+        told.push(x.told_until());
+        let _ = fs::remove_dir_all(&r);
+    }
+    assert_eq!(told[0], vec![(441, 7, NOW + NOTICE_S + TYPED_MAX_S)]);
+    assert_eq!(told[1], told[0], "shadow holds what live holds");
+}
+
+/// At C with switching set off nothing is told or rehearsed: the plan
+/// still holds a window that opens later, and holding it records no
+/// notice and orders no move, before the window, as it opens or a
+/// notice's minute after.
+#[test]
+fn allocation_exec_at_c_with_switching_off_a_held_window_records_and_moves_nothing() {
+    use marspot_agent::sched::drive::notices;
+    let r = root("hold-off");
+    let mut a = Allocation::new(events_dir(&r));
+    let mut x = exec_at(&r, at(Step::C), Step::E);
+    let mut log = Vec::new();
+    let later = Watch { w: Watched { open_at: NOW + 30, dead_at: NOW + 40, ..watch().w }, ..watch() };
+    let ws = [later];
+    let off = Scan { watches: &ws, lim: &Limits::BALANCED, unforeseen: 0, refused: &[], waits: &[], setting_live: false, person: Person::default(), full: 0 };
+    for t in [NOW, NOW + 30, NOW + 30 + NOTICE_S] {
+        let o = x.step(&mut a, &snap(t, &[(441, 3, true)]), &quiet(false), &off, &mut log);
+        assert!(o.is_empty() && !x.live(), "no move at +{}", t - NOW);
+        assert!(x.told_until().is_empty(), "nothing told or rehearsed at +{}", t - NOW);
+        let held = notices::holds(x.told_until(), &ws, t);
+        let want = if t < NOW + 30 { vec![(441, 7, notices::until(NOW + 30))] } else { vec![] };
+        assert_eq!(held, want, "the plan's hold at +{}", t - NOW);
+    }
+    for kind in ["told", "switch", "would_notify", "would_switch"] {
+        assert!(events(&a, kind).is_empty(), "no {kind} record");
+    }
+    assert!(!log.iter().any(|(t, _)| *t == "sched.switch.order"), "no order logged");
+    let _ = fs::remove_dir_all(&r);
+}
+
 fn taken(sid: u64, from: u8) -> Option<(u8, i64, bool)> {
     super::handed::take_over(sid, from, |_| 40).map(|t| (t.to, t.at, t.delivered.load(Ordering::Relaxed)))
 }

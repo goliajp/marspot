@@ -101,10 +101,10 @@ fn sched_level2_an_open_switch_on_a_renewal_whose_target_stops_taking_the_pane_w
 /// half an hour ago and may switch only from P10's renewal; what is left
 /// on P2 is worth more than on P10.  The return is placed there, past
 /// that latest moment: its window opens at the renewal and closes as it
-/// opens.  While the executor acts, a window that opens later is held
-/// for the notice (`notices::holds`), and the switch is not missed at
-/// the renewal; at shadow nothing holds it, and the first pass at the
-/// renewal calls it missed and pins the pane.
+/// opens.  A window that opens later is held for the notice
+/// (`notices::holds`), whether the executor acts or only rehearses, so
+/// shadow takes the decision live takes: the switch is not missed at the
+/// renewal, and the notice told there holds it for its minute.
 #[test]
 fn sched_level2_a_return_on_a_renewal_past_its_source_deadline_has_a_window_that_closes_as_it_opens() {
     let mut a = vec![acct(2, 0.03, 0.0, 100.0), acct(10, 0.5, 0.0, RENEWS_H)];
@@ -123,15 +123,19 @@ fn sched_level2_a_return_on_a_renewal_past_its_source_deadline_has_a_window_that
     assert!((sw.t_open - RENEWS_H).abs() < 1e-9 && sw.t_dead == sw.t_open, "a window at the renewal that closes as it opens: {sw:?}");
     let planned = *st.switches.iter().find(|s| s.sid == 482).expect("the return stands");
     let at = renews_at();
-    let (aa, pp) = moved(&a, &p, RENEWS_H);
-    let i = input(&aa, &pp);
-    let mut live = st.clone();
     let w = watched(&r.plan, &input(&a, &p), T0).expect("the return is watched");
-    live.hold_until(482, 10, notices::until(w.w.open_at));
-    let held = pass::full(&mut live, &i, 2, at);
-    assert!(held.ended.missed.is_empty() && held.ended.cancelled.is_empty(), "held for the notice: {:?}", held.ended);
-    assert_eq!(live.pinned_h(482, at), None);
-    let shadow = pass::full(&mut st, &i, 2, at);
-    assert_eq!(shadow.ended.missed, vec![482], "at shadow, opened and closed at once: {planned:?}");
-    assert!(st.pinned_h(482, at).is_some());
+    let hold = |st: &mut Standing, h: Vec<(u64, u8, i64)>| h.into_iter().for_each(|(sid, to, until)| st.hold_until(sid, to, until));
+    hold(&mut st, notices::holds([], &[w], T0));
+    let (aa, pp) = moved(&a, &p, RENEWS_H);
+    let held = pass::full(&mut st, &input(&aa, &pp), 2, at);
+    assert!(held.ended.missed.is_empty() && held.ended.cancelled.is_empty(), "held for the notice: {:?} {planned:?}", held.ended);
+    assert_eq!(st.pinned_h(482, at), None);
+    // told at the renewal, whether sent or rehearsed, the switch comes a
+    // minute later
+    hold(&mut st, notices::holds([(482, 10, notices::until(at))], &[], at));
+    let due = at + exec::NOTICE_S - 1;
+    let (aa, pp) = moved(&a, &p, RENEWS_H + (exec::NOTICE_S - 1) as f64 / 3600.0);
+    let r = pass::full(&mut st, &input(&aa, &pp), 3, due);
+    assert!(r.ended.missed.is_empty() && r.ended.cancelled.is_empty(), "held through the notice's minute: {:?}", r.ended);
+    assert_eq!(st.pinned_h(482, due), None);
 }
