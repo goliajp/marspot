@@ -56,12 +56,31 @@ fn helper_line(ms: i64, to: u8) -> String {
     log(ms, "sched.route.shadow", &format!("kind=helper class=plain today=P{to} table=P{to} room=1>0 priced=P{to} agent=claude others=-"))
 }
 
+fn helper_line_at(ms: i64, to: u8, at: i64) -> String {
+    log(ms, "sched.route.shadow", &format!("kind=helper class=plain today=P{to} table=P{to} room=1>0 priced=P{to} agent=claude others=- at={at}"))
+}
+
 #[test]
-fn sched_sim_route_pairs_a_helper_with_its_own_line_logged_past_a_whole_second() {
-    // the pick's time is taken at its start, its line logged after the
-    // feeds and the lock: 2.3 s later, past the next whole second
+fn sched_sim_route_pairs_a_helper_with_the_line_of_its_own_at() {
+    let events = "\
+1000100\tclaude\t0\trouted\t8\tplain\tfor=helper today=P8 last=0 short=0 did=start
+1000101\tclaude\t0\trouted\t5\tplain\tfor=helper today=P5 last=0 short=0 did=start
+";
+    // a pick the caller did not act on just before, and the second
+    // helper's line logged before the first's, which waited on the lock
+    let logs = vec![helper_line_at(1_000_099_600, 3, 1_000_099) + &helper_line_at(1_000_101_500, 5, 1_000_101) + &helper_line_at(1_000_102_000, 8, 1_000_100)];
+    let r = report(events, &logs, (i64::MIN, i64::MAX));
+    assert!(r.contains("at=1000100 helper to=P8 today=P8 last=0 short=0 did=start shadow=2026-12-09T00:00:00.000Z table=P8 agree"), "{r}");
+    assert!(r.contains("at=1000101 helper to=P5 today=P5 last=0 short=0 did=start shadow=2026-12-09T00:00:00.000Z table=P5 agree"), "{r}");
+    assert!(r.ends_with("placements=2 agree=2 mismatched=0 no_shadow=0\n"), "{r}");
+}
+
+#[test]
+fn sched_sim_route_pairs_a_helper_without_at_with_its_own_line_past_a_decoy() {
+    // another pick's line 0.4 s before the fact's second, the helper's
+    // own logged after the feeds and the lock, 2.5 s into it
     let events = "1000100\tclaude\t0\trouted\t8\tplain\tfor=helper today=P8 last=0 short=0 did=start\n";
-    let logs = vec![helper_line(1_000_090_000, 3) + &helper_line(1_000_102_300, 8)];
+    let logs = vec![helper_line(1_000_099_600, 3) + &helper_line(1_000_102_500, 8)];
     let r = report(events, &logs, (i64::MIN, i64::MAX));
     assert!(r.contains("at=1000100 helper to=P8") && r.contains("table=P8 agree"), "{r}");
     assert!(r.ends_with("placements=1 agree=1 mismatched=0 no_shadow=0\n"), "{r}");
@@ -73,8 +92,9 @@ fn sched_sim_route_pairs_two_close_helpers_each_with_its_own_line() {
 1000100\tclaude\t0\trouted\t8\tplain\tfor=helper today=P8 last=0 short=0 did=start
 1000103\tclaude\t0\trouted\t5\tplain\tfor=helper today=P5 last=0 short=0 did=start
 ";
-    // the first waited on the lock past the second's start: its line is
-    // the nearer to the second's time, and taken already when it is paired
+    // the first waited on the lock past the second's start: A's line at
+    // 103.2 is nearer to B's mid-second than B's own line, and is taken
+    // by A first
     let logs = vec![helper_line(1_000_103_200, 8) + &helper_line(1_000_103_900, 5)];
     let r = report(events, &logs, (i64::MIN, i64::MAX));
     assert!(r.ends_with("placements=2 agree=2 mismatched=0 no_shadow=0\n"), "each line paired once, with its own: {r}");

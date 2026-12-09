@@ -4,19 +4,30 @@
 //!
 //! A live placement is a `routed` fact of the event log: a helper, a
 //! refused pane or a badge click the caller placed where the table said.
-//! Its shadow line is the one of the same kind (and, for a pane, the same
-//! sid) nearest its time, at most `WINDOW_MS` either side, each line
-//! paired once, placements taken oldest first.  The fact's time is whole
-//! seconds and taken on either side of the line: a pane's after the line
-//! in the same call, a helper's at the start of its pick, before the
-//! feeds are read and the accounts' pick lock is waited on, so its line
-//! can be seconds later.  Helper lines carry no sid, so two helpers
-//! started close together are told apart by time alone.
+//! Placements are taken oldest first and each line is paired once.  The
+//! shell writes the fact's time on its line as `at=`, so its shadow line
+//! is the one of the same kind, the same `at=` and, for a pane, the same
+//! sid.
+//!
+//! Lines without `at=`, from shells before it was logged, are paired by
+//! time.  The fact's time is whole seconds, taken at the start of a
+//! helper's pick, which then reads the feeds and waits on the accounts'
+//! pick lock before it logs: the helper takes the earliest unpaired
+//! helper line in `[at, at + HELPER_REACH_MS]` ms.  A pane's line is
+//! logged in the second of its fact: it takes the line with its sid
+//! nearest that second within a second either side.  Every Claude
+//! helper pick logs a line, while only the picks the caller acted on
+//! leave a fact, so other helpers' lines are near; by time, two helpers
+//! whose feed reads let the later one take the lock first get each
+//! other's lines, and a helper whose own line is past the reach gets
+//! another's, which can take the next helper's line in turn.
 //!
 //! The table's pick and its line's `table=` are the same account, so a
 //! `mismatched` pair means the line paired is not the placement's own:
 //! its own is missing from the logs given and another of the same kind
-//! was near.  Only the shell picks helpers and logs these lines (the
+//! was near.  The reverse does not hold: a wrong line that names the
+//! same account shows `agree`, so by time `agree` does not prove the
+//! pairing.  Only the shell picks helpers and logs these lines (the
 //! accounts' pick lock is also taken by embedding processes, which
 //! write neither), so its log is the one to pass.
 //!
@@ -30,12 +41,15 @@ use std::path::Path;
 
 use crate::words::get;
 
-/// How far a shadow line may be from its placement's time, either side,
-/// ms.  A pane's line is under a second off; a helper's waits, after its
-/// time is taken, on reading the feeds from disk and on the pick lock
-/// while another process's pick holds it, seconds at worst.  Ten keeps
-/// that slack while the old 60 s reach paired other helpers' lines.
-pub const WINDOW_MS: i64 = 10_000;
+/// How long after its fact's whole second a helper's line without `at=`
+/// may be logged, ms: 1 s for the second's rounding, 5 s for the pick
+/// lock (a pick gives up after `PICK_WAIT` in marspot-accounts' lock.rs
+/// and logs nothing), and 2 s for reading the feeds.
+pub const HELPER_REACH_MS: i64 = 1_000 + 5_000 + 2_000;
+
+/// How far a pane's line without `at=` may be from its fact's whole
+/// second, either side, ms.
+pub const PANE_REACH_MS: i64 = 1_000;
 
 /// Log tags whose message carries the ladder's `step=`.
 const LADDER_TAGS: [&str; 5] = ["sched.gate", "sched.gate.capped", "sched.gate.advance", "sched.exec.rollback", "sched.gate.reset"];
@@ -80,20 +94,25 @@ pub fn placements(events: &str, (from, to): (i64, i64)) -> Vec<Placed<'_>> {
     out
 }
 
-/// Each placement's shadow line, `placed` oldest first: of the lines
-/// not yet paired, the one of the same kind (same sid for a pane)
-/// nearest the middle of the placement's second, within the window.
+/// Each placement's shadow line, `placed` oldest first, `logs` in time
+/// order: of the lines not yet paired, the one of the same kind (same
+/// sid for a pane) and the same `at=`; failing that, of the lines with
+/// no `at=`, the one the module doc says by time.
 fn shadows<'a>(placed: &[Placed], logs: &[LogLine<'a>]) -> Vec<Option<(&'a str, &'a str)>> {
     let shadow: Vec<&LogLine> = logs.iter().filter(|l| l.tag == "sched.route.shadow").collect();
     let mut taken = vec![false; shadow.len()];
     placed
         .iter()
         .map(|p| {
-            let mid = p.at * 1000 + 500;
-            let i = (0..shadow.len())
-                .filter(|&i| !taken[i] && (shadow[i].ms - mid).abs() <= WINDOW_MS)
-                .filter(|&i| get(shadow[i].msg, "kind") == Some(p.kind) && (p.kind == "helper" || get(shadow[i].msg, "sid") == Some(p.sid)))
-                .min_by_key(|&i| (shadow[i].ms - mid).abs())?;
+            let at = p.at.to_string();
+            let open = |i: &usize| !taken[*i] && get(shadow[*i].msg, "kind") == Some(p.kind) && (p.kind == "helper" || get(shadow[*i].msg, "sid") == Some(p.sid));
+            let exact = (0..shadow.len()).filter(open).find(|&i| get(shadow[i].msg, "at") == Some(at.as_str()));
+            let mut untimed = (0..shadow.len()).filter(open).filter(|&i| get(shadow[i].msg, "at").is_none());
+            let (start, mid) = (p.at * 1000, p.at * 1000 + 500);
+            let i = exact.or_else(|| match p.kind {
+                "helper" => untimed.find(|&i| (start..=start + HELPER_REACH_MS).contains(&shadow[i].ms)),
+                _ => untimed.filter(|&i| (start - PANE_REACH_MS..=start + PANE_REACH_MS).contains(&shadow[i].ms)).min_by_key(|&i| (shadow[i].ms - mid).abs()),
+            })?;
             taken[i] = true;
             Some((shadow[i].stamp, shadow[i].msg))
         })
