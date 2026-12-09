@@ -215,16 +215,16 @@ fn a_panel_seen_stays_a_refusal_of_that_claude_only() {
     let (a, b) = (claude(10), claude(11));
     let mut seen = Panels::default();
     let log = &mut Vec::new();
-    let r = seen.shown(3, a, true, None, NOW, frame(1, &recorded(1)), log);
+    let r = seen.shown(3, a, true, None, NOW, || None, frame(1, &recorded(1)), log);
     assert_eq!(r.map(|r| r.at), Some(NOW));
     assert_eq!(log.iter().filter(|l| l.1 == "limit_panel.seen").count(), 1);
-    let r = seen.shown(3, a, true, None, NOW + 100, |_| panic!("a seen panel is not read again"), log);
+    let r = seen.shown(3, a, true, None, NOW + 100, || None, |_| panic!("a seen panel is not read again"), log);
     assert_eq!(r.map(|r| r.at), Some(NOW), "closed, the account is no less out");
-    assert_eq!(seen.shown(3, b, true, None, NOW, frame(2, COMPOSER), log), None, "the claude that replaced it was not refused");
+    assert_eq!(seen.shown(3, b, true, None, NOW, || None, frame(2, COMPOSER), log), None, "the claude that replaced it was not refused");
     let quoted = format!("{}\n{COMPOSER}", recorded(3));
-    assert_eq!(seen.shown(4, a, true, None, NOW, frame(1, &quoted), log), None);
+    assert_eq!(seen.shown(4, a, true, None, NOW, || None, frame(1, &quoted), log), None);
     seen.retain(|sid| sid != 3, log);
-    assert_eq!(seen.shown(3, a, true, None, NOW, |_| None, log), None);
+    assert_eq!(seen.shown(3, a, true, None, NOW, || None, |_| None, log), None);
 }
 
 /// A frame read once is not read again until it changes; the pane
@@ -236,7 +236,7 @@ fn an_unchanged_frame_is_read_once() {
     let reads = std::cell::Cell::new(0);
     let mut look = |seq: u64, screen: &str| {
         let screen = screen.to_string();
-        seen.shown(5, claude(1), true, None, NOW, |last| (last != Some(seq)).then(|| { reads.set(reads.get() + 1); (seq, Some(screen)) }), log)
+        seen.shown(5, claude(1), true, None, NOW, || None, |last| (last != Some(seq)).then(|| { reads.set(reads.get() + 1); (seq, Some(screen)) }), log)
     };
     for _ in 0..3 {
         assert_eq!(look(7, COMPOSER), None);
@@ -257,7 +257,7 @@ fn an_unchanged_frame_is_read_once() {
 fn a_transcript_refusal_is_kept_over_the_panel() {
     let own = panel(&recorded(1)).unwrap().refusal(NOW, None).unwrap();
     let mut log = Vec::new();
-    let got = Panels::default().or_shown(Some(own.clone()), 9, claude(1), None, None, &mut log);
+    let got = Panels::default().or_shown(Some(own.clone()), 9, claude(1), None, None, None, &mut log);
     assert_eq!(got, Some(own));
     assert!(log.is_empty());
 }
@@ -286,8 +286,8 @@ fn a_panel_up_is_read_on_a_pane_not_working() {
     assert_eq!((own.at, own.window), (1_796_765_986, Window::Week));
     let mut seen = Panels::default();
     let log = &mut Vec::new();
-    assert_eq!(seen.shown(6, claude(1), false, None, NOW, |_| panic!("a working pane is read"), log), None);
-    assert!(seen.shown(6, claude(1), true, None, NOW, frame(1, &recorded(1)), log).is_some());
+    assert_eq!(seen.shown(6, claude(1), false, None, NOW, || None, |_| panic!("a working pane is read"), log), None);
+    assert!(seen.shown(6, claude(1), true, None, NOW, || None, frame(1, &recorded(1)), log).is_some());
 }
 
 /// A claude that takes Esc as the panel's cancel: back to its input box.
@@ -468,10 +468,10 @@ fn a_panel_waiting_for_the_model_is_read_again() {
     let log = &mut Vec::new();
     let screen = with_above("", 1);
     for _ in 0..3 {
-        assert_eq!(seen.shown(5, claude(1), true, None, NOW, frame(4, &screen), log), None);
+        assert_eq!(seen.shown(5, claude(1), true, None, NOW, || None, frame(4, &screen), log), None);
     }
     assert_eq!(log.iter().filter(|l| l.1 == "limit_panel.model_unknown").count(), 1);
-    let r = seen.shown(5, claude(1), true, Some("opus-5-5"), NOW, frame(4, &screen), log);
+    let r = seen.shown(5, claude(1), true, Some("opus-5-5"), NOW, || None, frame(4, &screen), log);
     assert_eq!(r.map(|r| r.model), Some("opus-5-5".to_string()));
 }
 

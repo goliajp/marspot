@@ -6,11 +6,14 @@
 use super::limit_panels::{claude, frame, recorded, with_above};
 use crate::plugins::LogLevel;
 use crate::plugins::claudecode::limit_panel::Panels;
-use crate::plugins::claudecode::limit_panel::first::{FirstSeen, PANELS_FILE, decode};
+use crate::plugins::claudecode::limit_panel::first::{FirstSeen, PANELS_FILE, Row, decode};
 use crate::plugins::claudecode::limit_reset::{Reset, local, reset_at, reset_seen};
 use crate::plugins::claudecode::refusal::Window;
 
 const H: i64 = 3_600;
+
+#[path = "limit_panel_turns.rs"]
+mod turns;
 
 /// claude's input box, the panel closed.
 const COMPOSER: &str = "────────────\n❯ \n────────────\n  ? for shortcuts\n";
@@ -37,9 +40,9 @@ fn log() -> Vec<(LogLevel, &'static str, String)> {
 fn an_hour_only_panel_seen_fresh_counts() {
     let two = local(2026, 11, 9, 14, 0);
     let log = &mut log();
-    let r = Panels::default().shown(3, claude(1), true, None, two, frame(1, &session_panel("3pm")), log);
+    let r = Panels::default().shown(3, claude(1), true, None, two, || None, frame(1, &session_panel("3pm")), log);
     assert_eq!(r.map(|r| (r.at, r.window)), Some((two, Window::FiveHour)));
-    let r = Panels::default().shown(3, claude(1), true, Some("opus-5-5"), two, frame(1, &bare_panel("3pm")), log);
+    let r = Panels::default().shown(3, claude(1), true, Some("opus-5-5"), two, || None, frame(1, &bare_panel("3pm")), log);
     assert_eq!(r.map(|r| (r.model, r.window)), Some(("opus-5-5".to_string(), Window::FiveHour)));
 }
 
@@ -54,13 +57,13 @@ fn the_same_hour_only_panel_20_hours_later_is_no_refusal() {
     let four = local(2026, 11, 9, 16, 0);
     let screen = session_panel("3pm");
     let mut panels = Panels::default();
-    assert_eq!(panels.shown(3, claude(1), true, None, four, frame(1, &screen), log), None);
-    assert_eq!(panels.shown(3, claude(1), true, None, four + 19 * H, frame(2, &screen), log), None, "11am the next day");
+    assert_eq!(panels.shown(3, claude(1), true, None, four, || None, frame(1, &screen), log), None);
+    assert_eq!(panels.shown(3, claude(1), true, None, four + 19 * H, || None, frame(2, &screen), log), None, "11am the next day");
     let two = local(2026, 11, 9, 14, 0);
     let bare = bare_panel("3pm");
     let mut panels = Panels::default();
-    assert_eq!(panels.shown(4, claude(1), true, None, two, frame(1, &bare), log), None, "model unknown");
-    let r = panels.shown(4, claude(1), true, Some("opus-5-5"), two + 20 * H, frame(1, &bare), log);
+    assert_eq!(panels.shown(4, claude(1), true, None, two, || None, frame(1, &bare), log), None, "model unknown");
+    let r = panels.shown(4, claude(1), true, Some("opus-5-5"), two + 20 * H, || None, frame(1, &bare), log);
     assert_eq!(r, None, "10am the next day");
 }
 
@@ -73,13 +76,13 @@ fn a_panel_drawn_again_is_read_afresh() {
     let four = local(2026, 11, 9, 16, 0);
     let screen = session_panel("3pm");
     let mut panels = Panels::default();
-    assert_eq!(panels.shown(3, claude(1), true, None, four, frame(1, &screen), log), None);
-    assert_eq!(panels.shown(3, claude(1), true, None, four + H, frame(2, COMPOSER), log), None);
-    let r = panels.shown(3, claude(1), true, None, four + 19 * H, frame(3, &screen), log);
+    assert_eq!(panels.shown(3, claude(1), true, None, four, || None, frame(1, &screen), log), None);
+    assert_eq!(panels.shown(3, claude(1), true, None, four + H, || None, frame(2, COMPOSER), log), None);
+    let r = panels.shown(3, claude(1), true, None, four + 19 * H, || None, frame(3, &screen), log);
     assert_eq!(r.map(|r| r.window), Some(Window::FiveHour));
     let mut panels = Panels::default();
-    assert_eq!(panels.shown(3, claude(1), true, None, four, frame(1, &screen), log), None);
-    assert!(panels.shown(3, claude(2), true, None, four + 19 * H, frame(2, &screen), log).is_some());
+    assert_eq!(panels.shown(3, claude(1), true, None, four, || None, frame(1, &screen), log), None);
+    assert!(panels.shown(3, claude(2), true, None, four + 19 * H, || None, frame(2, &screen), log).is_some());
 }
 
 /// A "1am" reset across midnight: found at 11pm it is a refusal, also
@@ -91,20 +94,20 @@ fn an_hour_only_reset_across_midnight() {
     let log = &mut log();
     let eleven = local(2026, 11, 9, 23, 0);
     let screen = session_panel("1am");
-    let r = Panels::default().shown(3, claude(1), true, None, eleven, frame(1, &screen), log);
+    let r = Panels::default().shown(3, claude(1), true, None, eleven, || None, frame(1, &screen), log);
     assert_eq!(r.map(|r| r.window), Some(Window::FiveHour));
     let bare = bare_panel("1am");
     let mut panels = Panels::default();
-    assert_eq!(panels.shown(4, claude(1), true, None, eleven, frame(1, &bare), log), None);
-    let r = panels.shown(4, claude(1), true, Some("opus-5-5"), eleven + 90 * 60, frame(1, &bare), log);
+    assert_eq!(panels.shown(4, claude(1), true, None, eleven, || None, frame(1, &bare), log), None);
+    let r = panels.shown(4, claude(1), true, Some("opus-5-5"), eleven + 90 * 60, || None, frame(1, &bare), log);
     assert_eq!(r.map(|r| r.window), Some(Window::FiveHour), "half past midnight");
     let mut panels = Panels::default();
-    assert_eq!(panels.shown(4, claude(1), true, None, eleven, frame(1, &bare), log), None);
-    assert_eq!(panels.shown(4, claude(1), true, Some("opus-5-5"), eleven + 20 * H, frame(1, &bare), log), None, "7pm");
+    assert_eq!(panels.shown(4, claude(1), true, None, eleven, || None, frame(1, &bare), log), None);
+    assert_eq!(panels.shown(4, claude(1), true, Some("opus-5-5"), eleven + 20 * H, || None, frame(1, &bare), log), None, "7pm");
     let two = local(2026, 11, 10, 2, 0);
     let mut panels = Panels::default();
-    assert_eq!(panels.shown(5, claude(1), true, None, two, frame(1, &screen), log), None);
-    assert_eq!(panels.shown(5, claude(1), true, None, two + 20 * H, frame(2, &screen), log), None, "10pm");
+    assert_eq!(panels.shown(5, claude(1), true, None, two, || None, frame(1, &screen), log), None);
+    assert_eq!(panels.shown(5, claude(1), true, None, two + 20 * H, || None, frame(2, &screen), log), None, "10pm");
 }
 
 /// A claude that went back to work closed its panel: the same hour-only
@@ -116,14 +119,14 @@ fn a_panel_drawn_after_the_claude_worked_is_first_seen_afresh() {
     let four = local(2026, 11, 9, 16, 0);
     let screen = session_panel("3pm");
     let mut panels = Panels::default();
-    assert_eq!(panels.shown(3, claude(1), true, None, four, frame(1, &screen), log), None);
+    assert_eq!(panels.shown(3, claude(1), true, None, four, || None, frame(1, &screen), log), None);
     panels.working(3);
     let next_two = four + 22 * H;
-    let r = panels.shown(3, claude(1), true, None, next_two, frame(2, &screen), log);
+    let r = panels.shown(3, claude(1), true, None, next_two, || None, frame(2, &screen), log);
     assert_eq!(r.map(|r| r.window), Some(Window::FiveHour), "2pm the next day, an hour before its reset");
     let mut panels = Panels::default();
-    assert_eq!(panels.shown(3, claude(1), true, None, four, frame(1, &screen), log), None);
-    assert_eq!(panels.shown(3, claude(1), true, None, next_two, frame(2, &screen), log), None, "no work in between: still the old panel");
+    assert_eq!(panels.shown(3, claude(1), true, None, four, || None, frame(1, &screen), log), None);
+    assert_eq!(panels.shown(3, claude(1), true, None, next_two, || None, frame(2, &screen), log), None, "no work in between: still the old panel");
 }
 
 /// A dated reset is read at the look whenever the panel was first seen;
@@ -166,13 +169,13 @@ fn a_restart_keeps_when_the_panel_was_first_seen() {
     let four = local(2026, 11, 9, 16, 0);
     let screen = session_panel("3pm");
     let mut panels = kept(&file);
-    assert_eq!(panels.shown(3, claude(1), true, None, four, frame(1, &screen), log), None);
+    assert_eq!(panels.shown(3, claude(1), true, None, four, || None, frame(1, &screen), log), None);
     panels.retain(|_| true, log);
     assert!(log.iter().all(|(level, ..)| !matches!(level, LogLevel::Warn)), "{log:?}");
     let mut after = kept(&file);
-    assert_eq!(after.shown(3, claude(1), true, None, four + 19 * H, frame(7, &screen), log), None, "11am the next day, after a restart");
+    assert_eq!(after.shown(3, claude(1), true, None, four + 19 * H, || None, frame(7, &screen), log), None, "11am the next day, after a restart");
     after.retain(|sid| sid != 3, log);
-    let r = kept(&file).shown(3, claude(1), true, None, four + 19 * H, frame(7, &screen), log);
+    let r = kept(&file).shown(3, claude(1), true, None, four + 19 * H, || None, frame(7, &screen), log);
     assert_eq!(r.map(|r| r.window), Some(Window::FiveHour), "the pane's row went with it");
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -189,12 +192,12 @@ fn a_file_not_written_by_this_starts_empty() {
     let many: String = (0..600).map(row).collect();
     for text in [String::new(), row(3), format!("limit_panels\t0\n{}", row(3)), format!("limit_panels\t1\n{}3\tx\n", row(3)), format!("limit_panels\t1\n{many}")] {
         std::fs::write(&file, text).unwrap();
-        let r = kept(&file).shown(3, claude(1), true, None, two, frame(1, &screen), &mut log());
+        let r = kept(&file).shown(3, claude(1), true, None, two, || None, frame(1, &screen), &mut log());
         assert_eq!(r.map(|r| r.window), Some(Window::FiveHour));
     }
     assert!(decode(&format!("limit_panels\t1\n{many}")).is_none(), "more rows than panes");
     std::fs::write(&file, format!("limit_panels\t1\n{}", row(3))).unwrap();
-    assert_eq!(kept(&file).shown(3, claude(1), true, None, two, frame(1, &screen), &mut log()), None, "the row read back");
+    assert_eq!(kept(&file).shown(3, claude(1), true, None, two, || None, frame(1, &screen), &mut log()), None, "the row read back");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -205,9 +208,9 @@ fn a_panel_with_no_reset_time_is_read_back() {
     let dir = scratch("empty-reset");
     let file = dir.join(PANELS_FILE);
     let mut first = FirstSeen::at(file.clone());
-    first.first(3, (claude(1), Some(String::new())), 100);
+    first.first(3, (claude(1), Some(String::new())), 100, None);
     first.retain(|_| true, &mut log());
     let rows = decode(&std::fs::read_to_string(&file).unwrap()).expect("the file it wrote");
-    assert_eq!(rows.get(&3), Some(&((claude(1), Some(String::new())), 100)));
+    assert_eq!(rows.get(&3), Some(&Row { key: (claude(1), Some(String::new())), first: 100, turn: None }));
     std::fs::remove_dir_all(&dir).unwrap();
 }

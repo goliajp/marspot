@@ -700,14 +700,10 @@ impl WorkerCtx {
                     project_basename,
                     project_dir,
                     // the tail's third question, or the limit panel on screen
-                    refused_at: self.caches.panels.or_shown(told.own, f.shelld_sid, f.claude, new_activity.get(&f.shelld_sid), self.last_model_by_pane.get(&f.shelld_sid).map(|m| m.model.as_str()), &mut log_lines),
+                    refused_at: self.caches.panels.or_shown(told.own, f.shelld_sid, f.claude, new_activity.get(&f.shelld_sid), self.last_model_by_pane.get(&f.shelld_sid).map(|m| m.model.as_str()), tail.as_deref(), &mut log_lines),
                     transcript_at,
                     // a file with no conversation is one `--resume` refuses
-                    has_transcript: jsonl_path.as_ref().is_some_and(|p| {
-                        self.seen
-                            .get(p)
-                            .map_or_else(|| has_conversation(p), |s| s.has_conversation)
-                    }),
+                    has_transcript: jsonl_path.as_ref().is_some_and(|p| self.seen.get(p).map_or_else(|| has_conversation(p), |s| s.has_conversation)),
                 },
             );
             // no log line here: the main side logs what differs from its last mapping

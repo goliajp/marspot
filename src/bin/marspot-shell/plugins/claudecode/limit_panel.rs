@@ -330,11 +330,11 @@ impl Panels {
         Panels { first, ..Default::default() }
     }
 
-    /// The refusal of pane `sid`'s claude: `own` when its transcript has
-    /// one, else a panel it showed.  The screen is read only when the
-    /// claude is not working and no run holds the pane: a held pane's
-    /// frame may still be the claude a switch replaced.
-    pub(super) fn or_shown(&mut self, own: Option<Refusal>, sid: u64, claude: ProcId, activity: Option<&CcActivity>, model: Option<&str>, log: &mut Vec<(LogLevel, &'static str, String)>) -> Option<Refusal> {
+    /// The refusal of pane `sid`'s claude: `own` when its transcript
+    /// (`tail` its end) has one, else a panel it showed.  The screen is
+    /// read only when the claude is not working and no run holds the
+    /// pane: a held pane's frame may still be the claude a switch replaced.
+    pub(super) fn or_shown(&mut self, own: Option<Refusal>, sid: u64, claude: ProcId, activity: Option<&CcActivity>, model: Option<&str>, tail: Option<&str>, log: &mut Vec<(LogLevel, &'static str, String)>) -> Option<Refusal> {
         if own.is_some() {
             return own;
         }
@@ -343,13 +343,13 @@ impl Panels {
             self.working(sid);
         }
         let look = !working && pty_op::locks::held_since(sid).is_none();
-        self.shown(sid, claude, look, model, super::rooms::unix_now(), |seq| live_if_changed(sid, seq), log)
+        self.shown(sid, claude, look, model, super::rooms::unix_now(), || tail.and_then(first::last_turn), |seq| live_if_changed(sid, seq), log)
     }
 
     /// The refusal a panel pane `sid`'s claude showed stands for: one
     /// already seen, else, with `look`, what `read` finds at `now` when
-    /// given the sequence the pane was last read at.
-    pub(super) fn shown(&mut self, sid: u64, claude: ProcId, look: bool, model: Option<&str>, now: i64, read: impl FnOnce(Option<u64>) -> Looked, log: &mut Vec<(LogLevel, &'static str, String)>) -> Option<Refusal> {
+    /// given the sequence the pane was last read at, new after `turn`.
+    pub(super) fn shown(&mut self, sid: u64, claude: ProcId, look: bool, model: Option<&str>, now: i64, turn: impl FnOnce() -> Option<first::Turn>, read: impl FnOnce(Option<u64>) -> Looked, log: &mut Vec<(LogLevel, &'static str, String)>) -> Option<Refusal> {
         if self.seen.get(&sid).is_some_and(|(id, _)| *id != claude) {
             self.seen.remove(&sid);
         }
@@ -369,7 +369,7 @@ impl Panels {
             return None;
         };
         // not the limit line: its wrapping follows the pane's width
-        let first = self.first.first(sid, (claude, p.reset.clone()), now);
+        let first = self.first.first(sid, (claude, p.reset.clone()), now, turn());
         let here = local_zone();
         let verdict = p.verdict_seen(first, now, here.as_deref());
         let model_unknown = model.map(short_model).is_none_or(|m| m.is_empty());
