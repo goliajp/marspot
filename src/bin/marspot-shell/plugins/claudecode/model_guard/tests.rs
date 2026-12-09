@@ -4,7 +4,7 @@
 use super::decide::Seen;
 use super::watch::{Entry, Watch};
 use super::*;
-use marspot::settings::{CcModel, Settings};
+use std::time::Instant;
 
 const OPUS: &str = "{\n  \"model\": \"opus\",\n  \"theme\": \"dark\"\n}\n";
 const FABLE: &str = "{\n  \"model\": \"fable\",\n  \"theme\": \"dark\"\n}\n";
@@ -34,60 +34,28 @@ fn read(file: &Path) -> String {
     std::fs::read_to_string(file).unwrap()
 }
 
-fn managed(on: bool) {
-    let cc_model = if on { CcModel::Managed } else { CcModel::Manual };
-    marspot::settings::set_for_test(Settings { cc_model, ..Settings::default() });
-}
-
 #[test]
-fn an_unconfirmed_model_is_put_back_through_the_link_and_said() {
-    managed(true);
-    let (link, file) = shared_file("putback", OPUS);
+fn a_changed_model_is_said_and_never_written_back() {
+    let (link, file) = shared_file("said", OPUS);
     let mut e = Entry::of(file.clone());
     replace(&link, FABLE);
     e.look();
-    assert_eq!(read(&file), OPUS);
+    assert_eq!(read(&file), FABLE);
     assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "the link is still a link");
     let told = take_notices();
     assert_eq!(told.len(), 1, "{told:?}");
-    assert!(told[0].contains("fable") && told[0].contains("opus"), "{told:?}");
-    e.look();
-    assert!(take_notices().is_empty(), "its own write back is not a change");
-}
-
-#[test]
-fn putting_back_keeps_every_other_key_changed_with_the_model() {
-    managed(true);
-    let (link, file) = shared_file("keys", OPUS);
-    let mut e = Entry::of(file.clone());
-    // one write changes the model and adds a key, as two coalesced writes would
-    let both = "{\n  \"model\": \"fable\",\n  \"theme\": \"dark\",\n  \"hooks\": {\"Stop\": []}\n}\n";
-    replace(&link, both);
-    e.look();
-    assert_eq!(read(&file), both.replace("fable", "opus"));
-}
-
-#[test]
-fn a_model_that_appeared_is_taken_out_and_the_file_is_never_removed() {
-    managed(true);
-    let (link, file) = shared_file("appeared", "{\n  \"theme\": \"dark\"\n}\n");
-    let mut e = Entry::of(file.clone());
-    replace(&link, FABLE);
+    assert!(told[0].contains("fable"), "{told:?}");
+    // a removed model key stays removed
+    replace(&link, "{\n  \"theme\": \"dark\"\n}\n");
     e.look();
     assert_eq!(read(&file), "{\n  \"theme\": \"dark\"\n}\n");
-    // a file that was not there at the start: the model is taken out, the file stays
-    let (_link, file) = shared_file("absent", OPUS);
-    std::fs::remove_file(&file).unwrap();
-    let mut e = Entry::of(file.clone());
-    assert_eq!(e.seen, Seen::Absent);
-    std::fs::write(&file, FABLE).unwrap();
+    assert_eq!(take_notices().len(), 1);
     e.look();
-    assert_eq!(read(&file), "{\n  \"theme\": \"dark\"\n}\n");
+    assert!(take_notices().is_empty(), "the same text again is no change");
 }
 
 #[test]
 fn an_unreadable_file_is_never_acted_from() {
-    managed(true);
     let (link, file) = shared_file("unreadable", OPUS);
     std::fs::write(&file, [0xff, 0xfe, b'{']).unwrap();
     let mut e = Entry::of(file.clone());
@@ -99,26 +67,21 @@ fn an_unreadable_file_is_never_acted_from() {
 }
 
 #[test]
-fn a_truncated_file_is_waited_out_and_the_next_write_is_not_put_back_to_empty() {
-    managed(true);
+fn a_truncated_file_is_waited_out_and_nothing_is_written() {
     let (_link, file) = shared_file("truncate", OPUS);
     let mut e = Entry::of(file.clone());
-    confirmed(3);
-    // the look lands between the truncate and the write, and nothing writes
+    // the look lands between the truncate and the write
     std::fs::write(&file, "").unwrap();
     e.look();
     assert_eq!(read(&file), "", "nothing is written over a file caught half way");
     assert_eq!(e.seen, Seen::of_text(OPUS.into()), "the last whole text is kept");
-    assert!(take_confirmation(Instant::now()), "the confirmation is still there");
-    // the write finishes with a model nobody confirmed: put back onto what is there now
     std::fs::write(&file, FABLE).unwrap();
     e.look();
-    assert_eq!(read(&file), OPUS);
+    assert_eq!(read(&file), FABLE);
 }
 
 #[test]
 fn a_write_that_completes_within_the_settle_is_read_whole() {
-    managed(true);
     let (_link, file) = shared_file("settle", OPUS);
     let mut e = Entry::of(file.clone());
     std::fs::write(&file, "").unwrap();
@@ -136,48 +99,7 @@ fn a_write_that_completes_within_the_settle_is_read_whole() {
 }
 
 #[test]
-fn a_confirmed_model_is_kept_once_and_the_next_is_put_back() {
-    managed(true);
-    let (link, file) = shared_file("confirmed", OPUS);
-    let mut e = Entry::of(file.clone());
-    confirmed(7);
-    replace(&link, FABLE);
-    e.look();
-    assert_eq!(read(&file), FABLE);
-    assert!(take_notices()[0].contains("fable"));
-    replace(&link, OPUS);
-    e.look();
-    assert_eq!(read(&file), FABLE, "the confirmation was for one change");
-}
-
-#[test]
-fn a_confirmation_too_old_does_not_count() {
-    shared().confirmed_at = Some(Instant::now() - CONFIRMED_FOR - Duration::from_secs(1));
-    assert!(!take_confirmation(Instant::now()));
-    confirmed(1);
-    assert!(take_confirmation(Instant::now()));
-    assert!(!take_confirmation(Instant::now()), "taken once");
-}
-
-#[test]
-fn under_manual_and_for_other_keys_nothing_is_put_back() {
-    managed(false);
-    let (link, file) = shared_file("manual", OPUS);
-    let mut e = Entry::of(file.clone());
-    replace(&link, FABLE);
-    e.look();
-    assert_eq!(read(&file), FABLE);
-    assert_eq!(take_notices().len(), 1);
-    managed(true);
-    replace(&link, "{\n  \"model\": \"fable\",\n  \"theme\": \"light\"\n}\n");
-    e.look();
-    assert!(read(&file).contains("light"), "another key is not put back");
-    assert_eq!(take_notices().len(), 1, "but it is said");
-}
-
-#[test]
 fn marspots_own_writes_are_not_said_and_are_remembered_once() {
-    managed(true);
     let (link, file) = shared_file("own", OPUS);
     let mut e = Entry::of(file.clone());
     crate::plugins::claudecode::write_through_symlink(&file, LIGHT).unwrap();
@@ -194,20 +116,7 @@ fn marspots_own_writes_are_not_said_and_are_remembered_once() {
 }
 
 #[test]
-fn an_own_write_carrying_an_unconfirmed_model_is_put_back() {
-    managed(true);
-    let (_link, file) = shared_file("own-model", OPUS);
-    let mut e = Entry::of(file.clone());
-    // a read-modify-write of marspot's that picked up a model someone just wrote
-    let carried = "{\n  \"model\": \"fable\",\n  \"theme\": \"dark\",\n  \"hooks\": {}\n}\n";
-    crate::plugins::claudecode::write_through_symlink(&file, carried).unwrap();
-    e.look();
-    assert_eq!(read(&file), carried.replace("fable", "opus"));
-}
-
-#[test]
 fn writes_to_files_not_watched_are_not_remembered_as_marspots() {
-    managed(true);
     let (_link, file) = shared_file("unwatched", OPUS);
     let other = file.with_file_name("config.toml");
     let write_others = || {
@@ -225,51 +134,26 @@ fn writes_to_files_not_watched_are_not_remembered_as_marspots() {
 }
 
 #[test]
-fn two_model_keys_on_either_side_are_only_said() {
-    managed(true);
-    let two = "{\n  \"model\": \"opus\",\n  \"model\": \"fable\"\n}\n";
-    let (link, file) = shared_file("two-before", two);
-    let mut e = Entry::of(file.clone());
-    replace(&link, "{\n  \"model\": \"haiku\"\n}\n");
-    e.look();
-    assert_eq!(read(&file), "{\n  \"model\": \"haiku\"\n}\n", "nothing put back from a text with two");
-    assert_eq!(take_notices().len(), 1, "but it is said");
-    let (link, file) = shared_file("two-after", OPUS);
-    let mut e = Entry::of(file.clone());
-    let after = "{\n  \"model\": \"fable\",\n  \"model\": \"opus\"\n}\n";
-    replace(&link, after);
-    e.look();
-    assert_eq!(read(&file), after, "nothing put back into a text with two");
-    assert_eq!(take_notices().len(), 1);
-}
-
-/// The whole watch: a write through the link is put back well within a
-/// second, with nothing polling.
-#[test]
-fn the_watch_puts_a_model_back_within_a_second() {
-    managed(true);
+fn the_watch_says_a_changed_model_within_a_second_and_leaves_it() {
     let (link, file) = shared_file("watch", OPUS);
     let _w = Watch::start(vec![file.clone()]).expect("a watch");
     let t0 = Instant::now();
     replace(&link, FABLE);
-    while read(&file) != OPUS && t0.elapsed() < Duration::from_secs(3) {
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    assert_eq!(read(&file), OPUS);
-    assert!(t0.elapsed() < Duration::from_secs(1), "{:?}", t0.elapsed());
     let mut told = take_notices();
     while told.is_empty() && t0.elapsed() < Duration::from_secs(3) {
         std::thread::sleep(Duration::from_millis(20));
         told = take_notices();
     }
+    assert!(t0.elapsed() < Duration::from_secs(1), "{:?}", t0.elapsed());
     assert_eq!(told.len(), 1, "{told:?}");
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(read(&file), FABLE);
 }
 
 /// A writer that truncates and then writes, many times over, under the
 /// whole watch: the file never ends empty or short of a key.
 #[test]
 fn the_watch_never_leaves_a_truncating_writer_with_an_empty_or_short_file() {
-    managed(true);
     let (_link, file) = shared_file("truncating", OPUS);
     let _w = Watch::start(vec![file.clone()]).expect("a watch");
     for i in 0..40 {

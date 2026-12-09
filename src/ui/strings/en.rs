@@ -22,7 +22,7 @@ fn text(m: Msg) -> &'static str {
         Msg::HelperStrip => "List helpers under their pane",
         Msg::CircledDigitsWide => "Circled digits take two cells",
         Msg::ClaudeCodeReportsModel => "Let Claude Code report its model",
-        Msg::ClaudeCodeGuardModel => "Guard the default model all accounts share",
+        Msg::ClaudeCodeGuardModel => "Confirm /model before it changes every account's default",
         Msg::ClaudeCodeSchedProfile => "Switch panes between accounts",
         Msg::CodexSchedCredits => "Codex paid credits",
         Msg::WheelSpeed => "Wheel speed",
@@ -43,7 +43,7 @@ fn text(m: Msg) -> &'static str {
              and restored"
         }
         Msg::CostClaudeCodeGuardModel => {
-            "/model asks again before it is sent; a change nobody confirmed is put back"
+            "/model typed in a pane asks again before it is sent; one sent by a program is refused"
         }
         Msg::CostClaudeCodeSchedProfile => {
             "checked steps; a switch comes a minute after its notice; freer wastes less Fable"
@@ -308,11 +308,6 @@ fn write(a: Arg<'_>, out: &mut dyn fmt::Write) -> fmt::Result {
         Arg::WindowFull(n) => write!(out, "This window already holds {n} panes, the most it can"),
         Arg::RanFor { minutes: m @ 0..60 } => write!(out, "{m}m"),
         Arg::RanFor { minutes: m } => write!(out, "{}h {}m", m / 60, m % 60),
-        Arg::ModelPutBack { to, back } => write!(
-            out,
-            "Claude Code's default model for every account was changed to {to} without confirmation; \
-             it was put back to {back}"
-        ),
         Arg::ModelNowIs(to) => write!(out, "Claude Code's default model for every account is now {to}"),
         Arg::WebOpening(url) => write!(out, "opening {url}…"),
         Arg::WebPageRow(url) => write!(out, "Web page {url}"),

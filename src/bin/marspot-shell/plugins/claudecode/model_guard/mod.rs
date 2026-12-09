@@ -5,17 +5,16 @@
 //! them.  A kqueue watch on that file (and its directory, for writers
 //! that replace it by rename) keeps the text before each change in
 //! memory.  When the `model` key appears or changes it is logged and
-//! the person at the window is told within a second.  Under
-//! `claude.model = managed`, a change no `/model` confirmed at the
-//! keyboard is undone by setting that one key back in the file's
-//! current text, through the link; a confirmed one is kept.  Any other
-//! change is only told.
+//! the person at the window is told within a second; any other change
+//! is only told.  The watch never writes the file: the shared default
+//! belongs to whoever runs the machine, and every claude marspot starts
+//! names its own `--model`.
 //!
-//! The file is never removed, and nothing is done from a reading that
-//! is not a whole JSON object (an unreadable file, a missing one, or a
-//! writer caught between truncating and writing): such a reading is
-//! read again for a moment, and if it does not become whole the last
-//! whole one stays the one to go back to.
+//! Nothing is said from a reading that is not a whole JSON object (an
+//! unreadable file, a missing one, or a writer caught between
+//! truncating and writing): such a reading is read again for a moment,
+//! and if it does not become whole the last whole one stays the one the
+//! next change is told against.
 //!
 //! Only an installed app watches the person's files.  Tests and
 //! sandboxes watch only the file `MARSPOT_TEST_CC_SETTINGS` names (see
@@ -25,27 +24,12 @@
 //! with the file quiet it costs nothing.
 
 mod decide;
-mod model_key;
 mod watch;
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
-
-/// How long after a `/model` confirmed at the keyboard the next change
-/// of model counts as that one.  The time starts at the confirming
-/// Enter, and the person may then spend a while in `/model`'s list, so
-/// it is a minute.  It ends sooner on the first change of model the
-/// watch sees, kept or put back: one confirmation is good for one write.
-///
-/// It does not end when the list is closed without a choice.  The core
-/// could look for Claude Code's box coming back, but that redraw and
-/// the settings write of a choice race each other, so ending on it
-/// could put back the very model the person just confirmed; a list left
-/// with Esc therefore leaves the confirmation open for the rest of the
-/// minute.
-pub(crate) const CONFIRMED_FOR: Duration = Duration::from_secs(60);
+use std::time::Duration;
 
 /// The most notices waiting for the main thread, and own writes
 /// remembered.
@@ -58,7 +42,6 @@ pub(crate) const ENV_TEST_FILE: &str = "MARSPOT_TEST_CC_SETTINGS";
 
 #[derive(Default)]
 struct Shared {
-    confirmed_at: Option<Instant>,
     /// Each pane a `/model` was confirmed in, with when (unix seconds),
     /// for the switching sweep to take as a pick by hand.
     picks: VecDeque<(u64, i64)>,
@@ -73,7 +56,7 @@ struct Shared {
 }
 
 static SHARED: Mutex<Shared> =
-    Mutex::new(Shared { confirmed_at: None, picks: VecDeque::new(), notices: VecDeque::new(), own: VecDeque::new(), watched: Vec::new() });
+    Mutex::new(Shared { picks: VecDeque::new(), notices: VecDeque::new(), own: VecDeque::new(), watched: Vec::new() });
 
 fn shared() -> std::sync::MutexGuard<'static, Shared> {
     SHARED.lock().unwrap_or_else(|p| p.into_inner())
@@ -89,7 +72,6 @@ fn hash(text: &str) -> u64 {
 /// The keyboard confirmed a `/model` in pane `sid`, and it was sent.
 pub(crate) fn confirmed(sid: u64) {
     let mut s = shared();
-    s.confirmed_at = Some(Instant::now());
     if s.picks.len() == NOTICES_CAP {
         s.picks.pop_front();
     }
@@ -102,14 +84,6 @@ pub(crate) fn confirmed(sid: u64) {
 /// first, with when.
 pub(crate) fn take_confirmed() -> Vec<(u64, i64)> {
     shared().picks.drain(..).collect()
-}
-
-/// Takes the confirmation when it is recent enough to count.
-fn take_confirmation(now: Instant) -> bool {
-    let mut s = shared();
-    let fresh = s.confirmed_at.is_some_and(|t| now.duration_since(t) <= CONFIRMED_FOR);
-    s.confirmed_at = None;
-    fresh
 }
 
 /// Marspot is about to write `text` to `path`.

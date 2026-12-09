@@ -25,41 +25,39 @@ fn a_reading_is_whole_only_as_a_json_object() {
 #[test]
 fn an_empty_missing_or_half_written_file_after_a_whole_one_is_waited_out() {
     for now in [w(""), w("{\"model\": "), Seen::Absent, Seen::Unreadable] {
-        assert_eq!(act(&w(OPUS), &now, true, false), Act::Wait, "{now:?}");
-        assert_eq!(act(&w(BARE), &now, true, false), Act::Wait, "{now:?}");
+        assert_eq!(act(&w(OPUS), &now, false), Act::Wait, "{now:?}");
+        assert_eq!(act(&w(BARE), &now, false), Act::Wait, "{now:?}");
     }
     // a file known to have no model keeps that through a write half way
-    assert_eq!(act(&Seen::Absent, &w("{\"mo"), true, false), Act::Wait);
-    assert_eq!(act(&w(""), &Seen::Unreadable, true, false), Act::Wait);
-    assert_eq!(act(&Seen::Absent, &w(""), true, false), Act::Adopt);
+    assert_eq!(act(&Seen::Absent, &w("{\"mo"), false), Act::Wait);
+    assert_eq!(act(&w(""), &Seen::Unreadable, false), Act::Wait);
+    assert_eq!(act(&Seen::Absent, &w(""), false), Act::Adopt);
 }
 
 #[test]
 fn nothing_is_done_from_an_unreadable_or_unknown_reading() {
-    assert_eq!(act(&Seen::Unreadable, &w(FABLE), true, false), Act::Adopt);
-    assert_eq!(act(&w("{\"x"), &w(FABLE), true, false), Act::Adopt);
-    assert_eq!(act(&Seen::Unreadable, &w("{\"x"), true, false), Act::Adopt);
+    assert_eq!(act(&Seen::Unreadable, &w(FABLE), false), Act::Adopt);
+    assert_eq!(act(&w("{\"x"), &w(FABLE), false), Act::Adopt);
+    assert_eq!(act(&Seen::Unreadable, &w("{\"x"), false), Act::Adopt);
 }
 
 #[test]
-fn under_managed_a_changed_model_is_for_the_guard_and_under_manual_kept() {
-    assert_eq!(act(&w(BARE), &w(FABLE), true, false), Act::PutBack { to: m("fable"), back: None });
-    assert_eq!(act(&w(OPUS), &w(FABLE), true, false), Act::PutBack { to: m("fable"), back: m("opus") });
-    assert_eq!(act(&w(OPUS), &w(BARE), true, false), Act::PutBack { to: None, back: m("opus") });
-    assert_eq!(act(&Seen::Absent, &w(FABLE), true, false), Act::PutBack { to: m("fable"), back: None });
-    assert_eq!(act(&w(""), &w(FABLE), true, false), Act::PutBack { to: m("fable"), back: None });
-    assert_eq!(act(&w(OPUS), &w(FABLE), false, false), Act::Keep { from: m("opus"), to: m("fable") });
+fn a_changed_model_is_only_said() {
+    assert_eq!(act(&w(BARE), &w(FABLE), false), Act::Changed { from: None, to: m("fable") });
+    assert_eq!(act(&w(OPUS), &w(FABLE), false), Act::Changed { from: m("opus"), to: m("fable") });
+    assert_eq!(act(&w(OPUS), &w(BARE), false), Act::Changed { from: m("opus"), to: None });
+    assert_eq!(act(&Seen::Absent, &w(FABLE), false), Act::Changed { from: None, to: m("fable") });
+    assert_eq!(act(&w(""), &w(FABLE), false), Act::Changed { from: None, to: m("fable") });
 }
 
 #[test]
 fn an_own_write_is_quiet_unless_it_changes_the_model() {
-    assert_eq!(act(&w(BARE), &w(LIGHT), true, true), Act::Adopt);
-    assert_eq!(act(&w(OPUS), &w(FABLE), true, true), Act::PutBack { to: m("fable"), back: m("opus") });
+    assert_eq!(act(&w(BARE), &w(LIGHT), true), Act::Adopt);
+    assert_eq!(act(&w(OPUS), &w(FABLE), true), Act::Changed { from: m("opus"), to: m("fable") });
 }
 
 #[test]
 fn other_changes_are_only_said() {
-    assert_eq!(act(&w(BARE), &w(LIGHT), true, false), Act::Tell);
-    assert_eq!(act(&w(BARE), &w(LIGHT), false, false), Act::Tell);
-    assert_eq!(act(&w(OPUS), &w(OPUS), true, false), Act::Nothing);
+    assert_eq!(act(&w(BARE), &w(LIGHT), false), Act::Tell);
+    assert_eq!(act(&w(OPUS), &w(OPUS), false), Act::Nothing);
 }

@@ -62,9 +62,7 @@ pub enum Arg<'a> {
     WindowFull(usize),
     /// Helper panel: how long a pane has run.
     RanFor { minutes: u64 },
-    /// The shared default model changed without confirmation and was put back.
-    ModelPutBack { to: &'a str, back: &'a str },
-    /// The shared default model changed and was kept.
+    /// The shared default model changed.
     ModelNowIs(&'a str),
     /// Over the focused pane: may this agent CLI be installed, there, taking that much.
     InstallAsk { cli: &'a str, place: &'a str, megabytes: u32 },

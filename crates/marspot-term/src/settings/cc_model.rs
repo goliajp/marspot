@@ -5,10 +5,10 @@
 ///
 /// One account's `/model` writes `model` into that file, and every
 /// account then starts on it.  `managed` (the default) asks twice before
-/// a `/model` typed in a pane is sent, refuses one sent by a program,
-/// and puts the file back when the key changes without that
-/// confirmation.  `manual` only says that it changed.  Every word that
-/// is not `manual` reads as managed.
+/// a `/model` typed in a pane is sent and refuses one sent by a program;
+/// `manual` sends both.  Marspot never writes the key itself either way,
+/// and says when it changes.  Every word that is not `manual` reads as
+/// managed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CcModel {
     #[default]
