@@ -1,6 +1,7 @@
 use marspot_term::id_hash::IdMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Instant;
 
 use marspot_proc::{self as pidtree, ProcTable};
@@ -13,13 +14,19 @@ const U7: &str = "11111111-2222-4333-8444-555555555555";
 const OLD: &str = "32f6eecf-5377-400d-958d-1ca24f1821d7";
 const STRAY: &str = "0a76d287-c435-4cc2-b9e7-a68ffca225db";
 
-/// A real process, killed and reaped when the test ends.
-pub(in crate::plugins::zombie) struct Real(Child);
+/// A real process, killed and reaped when the test ends, and the
+/// directory of its binary, removed after that.  The system's check of
+/// a newly executed file reads it by path while the process is held at
+/// its start, and ends a process whose file is no longer there.
+pub(in crate::plugins::zombie) struct Real {
+    child: Child,
+    _dir: Scratch,
+}
 
 impl Drop for Real {
     fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        let _ = self.child.kill();
+        let _ = self.child.wait();
     }
 }
 
@@ -37,10 +44,13 @@ const WAITER: &str = "plugins::zombie::attrib::tests::a_child_left_waiting";
 /// This test binary under a hard link named `name`.  The kernel keeps
 /// the environment of a system binary from other processes, so the
 /// children whose environment is read are this binary, waiting in
-/// `a_child_left_waiting`.
+/// `a_child_left_waiting`.  Each link has a directory of its own: a
+/// test holds several at once.
 fn linked(name: &str) -> (Scratch, PathBuf) {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
     let exe = std::env::current_exe().unwrap();
-    let dir = Scratch(exe.parent().unwrap().join(format!("zombie-attrib-{}-{name}", std::process::id())));
+    let dir = Scratch(exe.parent().unwrap().join(format!("zombie-attrib-{}-{n}-{name}", std::process::id())));
     std::fs::create_dir_all(&dir.0).unwrap();
     let bin = dir.0.join(name);
     std::fs::hard_link(&exe, &bin).unwrap();
@@ -57,15 +67,15 @@ fn a_child_left_waiting() {
 }
 
 impl Real {
-    fn spawn(bin: &Path, first: &[&str], env: &[(&str, &str)]) -> Real {
-        let mut c = Command::new(bin);
+    fn spawn((dir, bin): (Scratch, PathBuf), first: &[&str], env: &[(&str, &str)]) -> Real {
+        let mut c = Command::new(&bin);
         c.args(first).args(["--exact", WAITER, "--nocapture"]).env_clear().env("MARSPOT_ZOMBIE_CHILD", "1");
         c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
         for (k, v) in env {
             c.env(k, v);
         }
-        let real = Real(c.spawn().unwrap());
-        let pid = real.0.id() as i32;
+        let real = Real { child: c.spawn().unwrap(), _dir: dir };
+        let pid = real.child.id() as i32;
         // the environment is the child's once it has exec'd
         let end = Instant::now() + std::time::Duration::from_secs(5);
         while pidtree::proc_env_value(pid, "MARSPOT_ZOMBIE_CHILD").is_none() {
@@ -75,15 +85,14 @@ impl Real {
         real
     }
 
-    pub(in crate::plugins::zombie) fn sleeping(env: &[(&str, &str)]) -> (Real, Scratch) {
-        let (dir, bin) = linked("waiter");
-        (Real::spawn(&bin, &[], env), dir)
+    pub(in crate::plugins::zombie) fn sleeping(env: &[(&str, &str)]) -> Real {
+        Real::spawn(linked("waiter"), &[], env)
     }
 
     /// Its row as the kernel has it, with the parent `ppid`: adopted by
     /// launchd when 1.
     pub(in crate::plugins::zombie) fn row(&self, ppid: i32) -> ProcRow {
-        let mut r = pidtree::proc_row(self.0.id() as i32).expect("the process is running");
+        let mut r = pidtree::proc_row(self.child.id() as i32).expect("the process is running");
         r.ppid = ppid;
         r
     }
@@ -129,7 +138,7 @@ fn a_process_under_a_pane_shell_is_that_panes_whatever_it_inherited() {
 #[test]
 fn a_claude_pane_running_codex_exec_keeps_what_codex_left_behind() {
     // codex exec hands its children a thread no pane is bound to, beside the claude session's id
-    let (p, _) = Real::sleeping(&[("CODEX_THREAD_ID", "thread-of-the-exec"), ("CLAUDE_CODE_SESSION_ID", U7)]);
+    let p = Real::sleeping(&[("CODEX_THREAD_ID", "thread-of-the-exec"), ("CLAUDE_CODE_SESSION_ID", U7)]);
     let root = p.row(1);
     let child = row(99_001, root.pid, "tail");
     let obs = observe(vec![root.clone(), child.clone()]);
@@ -144,13 +153,13 @@ fn a_claude_pane_running_codex_exec_keeps_what_codex_left_behind() {
 #[test]
 fn a_codex_pane_running_claude_p_keeps_what_claude_left_behind() {
     // claude -p hands its children a session id no pane holds, beside the codex thread
-    let (p, _) = Real::sleeping(&[("CLAUDE_CODE_SESSION_ID", STRAY), ("CODEX_THREAD_ID", "thread-of-pane-9")]);
+    let p = Real::sleeping(&[("CLAUDE_CODE_SESSION_ID", STRAY), ("CODEX_THREAD_ID", "thread-of-pane-9")]);
     let obs = observe(vec![p.row(1)]);
     assert_eq!(owner_of(&obs, &known(None), &p.row(1)), Owner::Pane(9));
 
     ensure_secret().expect("a secret");
     let token = token_for(9).unwrap();
-    let (p, _) = Real::sleeping(&[("CLAUDE_CODE_SESSION_ID", STRAY), ("MARSPOT_SUBMIT_TOKEN", &token)]);
+    let p = Real::sleeping(&[("CLAUDE_CODE_SESSION_ID", STRAY), ("MARSPOT_SUBMIT_TOKEN", &token)]);
     let obs = observe(vec![p.row(1)]);
     assert_eq!(owner_of(&obs, &known(None), &p.row(1)), Owner::Pane(9), "the token, when no thread names the pane");
 }
@@ -159,7 +168,7 @@ fn a_codex_pane_running_claude_p_keeps_what_claude_left_behind() {
 fn a_token_of_a_pane_no_longer_running_names_a_closed_pane() {
     ensure_secret().expect("a secret");
     let token = token_for(12).unwrap();
-    let (p, _) = Real::sleeping(&[("MARSPOT_SUBMIT_TOKEN", &token)]);
+    let p = Real::sleeping(&[("MARSPOT_SUBMIT_TOKEN", &token)]);
     let obs = observe(vec![p.row(1)]);
     assert_eq!(owner_of(&obs, &known(None), &p.row(1)), Owner::Closed(12));
 }
@@ -168,7 +177,7 @@ fn a_token_of_a_pane_no_longer_running_names_a_closed_pane() {
 fn a_closed_helpers_process_is_its_parent_panes_while_the_parent_runs() {
     ensure_secret().expect("a secret");
     let token = token_for(12).unwrap();
-    let (p, _) = Real::sleeping(&[("MARSPOT_SUBMIT_TOKEN", &token)]);
+    let p = Real::sleeping(&[("MARSPOT_SUBMIT_TOKEN", &token)]);
     let obs = observe(vec![p.row(1)]);
     let mut k = known(None);
     k.helper_parents.insert(12, 7);
@@ -180,8 +189,8 @@ fn a_closed_helpers_process_is_its_parent_panes_while_the_parent_runs() {
 #[test]
 fn a_forged_token_or_no_environment_names_nothing() {
     ensure_secret().expect("a secret");
-    let (forged, _) = Real::sleeping(&[("MARSPOT_SUBMIT_TOKEN", "9-0000000000000000")]);
-    let (bare, _) = Real::sleeping(&[]);
+    let forged = Real::sleeping(&[("MARSPOT_SUBMIT_TOKEN", "9-0000000000000000")]);
+    let bare = Real::sleeping(&[]);
     let obs = observe(vec![forged.row(1), bare.row(1)]);
     assert_eq!(owner_of(&obs, &known(None), &forged.row(1)), Owner::Unknown);
     assert_eq!(owner_of(&obs, &known(None), &bare.row(1)), Owner::Unknown);
@@ -200,7 +209,7 @@ fn a_session_whose_conversation_went_on_in_a_pane_is_that_panes() {
     );
     std::fs::write(dir.join(format!("{OLD}.jsonl")), continued).unwrap();
     std::fs::write(dir.join(format!("{U7}.jsonl")), "{\"type\":\"assistant\"}\n").unwrap();
-    let (p, _) = Real::sleeping(&[("CLAUDE_CODE_SESSION_ID", OLD)]);
+    let p = Real::sleeping(&[("CLAUDE_CODE_SESSION_ID", OLD)]);
     let obs = observe(vec![p.row(1)]);
     assert_eq!(owner_of(&obs, &known(Some(dir.clone())), &p.row(1)), Owner::Pane(7));
     assert_eq!(owner_of(&obs, &known(None), &p.row(1)), Owner::Unknown, "not without the transcripts");
@@ -213,18 +222,17 @@ fn a_session_id_that_is_not_one_is_never_a_file_name() {
 }
 
 /// A process named `codex` whose argv[1] is `app-server`.
-fn app_server(env: &[(&str, &str)]) -> (Real, Scratch) {
-    let (dir, bin) = linked("codex");
-    (Real::spawn(&bin, &["app-server"], env), dir)
+fn app_server(env: &[(&str, &str)]) -> Real {
+    Real::spawn(linked("codex"), &["app-server"], env)
 }
 
 #[test]
 fn a_process_of_a_codex_app_server_goes_by_its_own_thread_and_one_without_a_thread_is_nobodys() {
     ensure_secret().expect("a secret");
     let token = token_for(12).unwrap();
-    let (server, _dir) = app_server(&[("MARSPOT_SUBMIT_TOKEN", &token)]);
-    let (tool, _) = Real::sleeping(&[("CODEX_THREAD_ID", "thread-of-pane-9"), ("MARSPOT_SUBMIT_TOKEN", &token)]);
-    let (mcp, _) = Real::sleeping(&[("MARSPOT_SUBMIT_TOKEN", &token)]);
+    let server = app_server(&[("MARSPOT_SUBMIT_TOKEN", &token)]);
+    let tool = Real::sleeping(&[("CODEX_THREAD_ID", "thread-of-pane-9"), ("MARSPOT_SUBMIT_TOKEN", &token)]);
+    let mcp = Real::sleeping(&[("MARSPOT_SUBMIT_TOKEN", &token)]);
     let s = server.row(1);
     assert_eq!(s.comm, "codex");
     let (tool_row, mcp_row) = (tool.row(s.pid), mcp.row(s.pid));
@@ -238,7 +246,7 @@ fn a_process_of_a_codex_app_server_goes_by_its_own_thread_and_one_without_a_thre
 
 #[test]
 fn a_process_under_something_that_is_neither_a_pane_nor_launchd_is_not_placed() {
-    let (p, _) = Real::sleeping(&[("CODEX_THREAD_ID", "thread-of-pane-9")]);
+    let p = Real::sleeping(&[("CODEX_THREAD_ID", "thread-of-pane-9")]);
     let app = row(99_003, 1, "Xcode");
     let r = p.row(app.pid);
     let obs = observe(vec![app, r.clone()]);
@@ -262,7 +270,7 @@ fn one_check_reads_the_environment_of_a_bounded_number_of_new_processes() {
 
 #[test]
 fn a_process_read_in_an_earlier_check_is_placed_past_the_budget() {
-    let (p, _) = Real::sleeping(&[("CODEX_THREAD_ID", "thread-of-pane-9")]);
+    let p = Real::sleeping(&[("CODEX_THREAD_ID", "thread-of-pane-9")]);
     let mine = p.row(1);
     let mut rows: Vec<ProcRow> = (0..NEW_PER_CHECK as i32).map(|i| row(99_200 + i, 1, "gone")).collect();
     rows.push(mine.clone());
@@ -284,8 +292,8 @@ fn a_process_read_in_an_earlier_check_is_placed_past_the_budget() {
 
 #[test]
 fn a_placement_is_kept_across_checks_until_the_bindings_or_panes_change() {
-    let (p, _) = Real::sleeping(&[("CLAUDE_CODE_SESSION_ID", STRAY)]);
-    let (q, _) = Real::sleeping(&[("CODEX_THREAD_ID", "thread-of-pane-9")]);
+    let p = Real::sleeping(&[("CLAUDE_CODE_SESSION_ID", STRAY)]);
+    let q = Real::sleeping(&[("CODEX_THREAD_ID", "thread-of-pane-9")]);
     let (pr, qr) = (p.row(1), q.row(1));
     let obs = observe(vec![pr.clone(), qr.clone()]);
     let mut a = Attributor::default();

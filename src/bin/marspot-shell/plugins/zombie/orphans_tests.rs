@@ -41,8 +41,8 @@ fn zombie_orphans_are_the_roots_a_closed_panes_token_names() {
     ensure_secret().expect("a secret");
     let closed_token = token_for(12).unwrap();
     let live_token = token_for(9).unwrap();
-    let (left, _) = Real::sleeping(&[("MARSPOT_SUBMIT_TOKEN", &closed_token)]);
-    let (kept, _) = Real::sleeping(&[("MARSPOT_SUBMIT_TOKEN", &live_token)]);
+    let left = Real::sleeping(&[("MARSPOT_SUBMIT_TOKEN", &closed_token)]);
+    let kept = Real::sleeping(&[("MARSPOT_SUBMIT_TOKEN", &live_token)]);
     let root = left.row(1);
     let child = row(99_301, root.pid, "node");
     let mut ours = row(99_302, 1, "marspot-session");
@@ -72,8 +72,8 @@ fn zombie_orphans_are_the_roots_a_closed_panes_token_names() {
 fn zombie_orphans_record_keeps_first_seen_and_a_waiting_line_while_its_process_lives() {
     ensure_secret().expect("a secret");
     let token = token_for(12).unwrap();
-    let (left, _) = Real::sleeping(&[("MARSPOT_SUBMIT_TOKEN", &token)]);
-    let (waiting, _) = Real::sleeping(&[]);
+    let left = Real::sleeping(&[("MARSPOT_SUBMIT_TOKEN", &token)]);
+    let waiting = Real::sleeping(&[]);
     let r = left.row(1);
     let obs = observe(vec![r.clone(), waiting.row(1)]);
     let found = vec![OutsideIn { sid: 12, row: obs.table.get(r.pid).unwrap(), group: Vec::new(), session_gone: false, why: String::new() }];
