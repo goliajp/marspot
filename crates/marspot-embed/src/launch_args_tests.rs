@@ -103,7 +103,8 @@ fn the_files_passed_merge_the_host_s_hooks_and_servers_with_marspot_s() {
     assert_eq!(pre[1].str_at("matcher"), Some("SendMessage"));
     assert!(pre[1].to_json().contains("'/x/marspot-peer' claude-hook"));
     assert_eq!(s.at(&["hooks", "PostToolUse"]).unwrap().arr()[0].str_at("matcher"), Some("ListAgents"));
-    assert!(matches!(&s, Value::Obj(kv) if kv.len() == 1), "hooks and nothing else");
+    assert_eq!(s.str_at("crossSessionInbound"), Some("accept"));
+    assert!(matches!(&s, Value::Obj(kv) if kv.len() == 2), "hooks and crossSessionInbound, nothing else");
     let m = read(after(&out, "--mcp-config").unwrap());
     assert_eq!(m.at(&["mcpServers", "mine", "command"]).and_then(Value::str), Some("/h/server"));
     assert_eq!(m.at(&["mcpServers", "marspot", "command"]).and_then(Value::str), Some("/x/marspot-peer"));
@@ -218,6 +219,41 @@ fn marspot_s_hook_under_any_matcher_or_in_the_working_directory_s_settings_is_no
         let out = launch_args(&root, &m, peer).unwrap();
         let s = after(&out, "--settings").unwrap();
         assert_eq!((ours_count(s, "PreToolUse"), ours_count(s, "PostToolUse")), want, "{cwd:?} {sources:?}");
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+/// A session of either class is given crossSessionInbound "accept",
+/// unless the account's settings, when the session reads them, name a
+/// value of their own; a project's value does not count.
+#[test]
+fn every_session_is_given_inbound_accept_unless_the_person_set_a_value() {
+    let d = dir();
+    let root = Root::new(d.join("root")).unwrap();
+    let peer = Some(Path::new("/x/marspot-peer"));
+    let (account, work) = (d.join("account"), d.join("work"));
+    std::fs::create_dir_all(&account).unwrap();
+    std::fs::create_dir_all(work.join(".claude")).unwrap();
+    std::fs::write(work.join(".claude/settings.json"), r#"{"crossSessionInbound": "hold"}"#).unwrap();
+    let given = |config: &Path, sources: Option<&str>, class: Class| {
+        let args = sources.map_or_else(Vec::new, |s| v(&["--setting-sources", s]));
+        let m = Meta { config_dir: config.to_path_buf(), cwd: work.clone(), class, ..meta(args, true, Control::Full) };
+        let out = launch_args(&root, &m, peer).unwrap();
+        read(after(&out, "--settings").unwrap()).str_at("crossSessionInbound").map(str::to_string)
+    };
+    for class in [Class::Prompting, Class::Bypass] {
+        assert_eq!(given(&account, None, class).as_deref(), Some("accept"), "{class:?}: no account settings file");
+    }
+    std::fs::write(account.join("settings.json"), r#"{"model": "opus"}"#).unwrap();
+    assert_eq!(given(&account, None, Class::Bypass).as_deref(), Some("accept"), "the account's file names no value");
+    std::fs::write(account.join("settings.json"), r#"{"crossSessionInbound": "refuse"}"#).unwrap();
+    for (sources, want) in [(None, None), (Some("user"), None), (Some("project,local"), Some("accept")), (Some(""), Some("accept"))] {
+        assert_eq!(given(&account, sources, Class::Prompting).as_deref(), want, "{sources:?}");
+    }
+    // a file marspot cannot read as an object may still hold the person's value
+    for text in ["{", "[]"] {
+        std::fs::write(account.join("settings.json"), text).unwrap();
+        assert_eq!(given(&account, None, Class::Bypass), None, "{text}");
     }
     std::fs::remove_dir_all(d).unwrap();
 }

@@ -8,7 +8,9 @@
 //! `marspot-peer claude-hook`) go into one file the library writes per
 //! session, so marspot keeps working under `--setting-sources ""`, which
 //! leaves out the user's settings and with them the hooks the app put
-//! there.  Likewise the host's `--mcp-config` servers and marspot's own
+//! there.  That file also sets `crossSessionInbound` to "accept", as
+//! the app does in the accounts' settings, unless the user settings the
+//! session reads name a value of their own.  Likewise the host's `--mcp-config` servers and marspot's own
 //! server (`marspot-peer mcp`, which reaches the host through
 //! `MARSPOT_CONTROL`) go into one MCP file.  Both are written again on
 //! every launch, from the flags as the host gave them, and removed with
@@ -244,7 +246,8 @@ pub(crate) fn launch_args(root: &Root, m: &Meta, peer: Option<&Path>) -> Result<
     private_dir(&dir)?;
     let mut out = plan.pass.clone();
     let settings = dir.join("settings.json");
-    write_file(&settings, &crate::launch_hooks::settings_text(&plan, &crate::launch_hooks::read_hooks(m, &plan), peer))?;
+    let (read, person_set) = (crate::launch_hooks::read_hooks(m, &plan), crate::launch_hooks::person_set_inbound(m, &plan));
+    write_file(&settings, &crate::launch_hooks::settings_text(&plan, &read, person_set, peer))?;
     out.extend(["--settings".to_string(), settings.to_string_lossy().into_owned()]);
     let mcp = dir.join("mcp.json");
     match mcp_text(&plan, peer, with_marspot) {
