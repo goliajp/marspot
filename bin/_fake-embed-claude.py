@@ -54,6 +54,10 @@ Environment:
                      record claude 2.1.340 writes, `attachment` the
                      `queued_command` attachment record with the origin
                      inside it that earlier versions write
+  FAKE_EMBED_DEAF    when set, a message that arrives between turns is
+                     read and dropped, never written to the transcript,
+                     as by an agent that never takes it; its frame's
+                     msg_id is logged (`deaf<TAB>pid<TAB>msg_id`)
   FAKE_EMBED_SLOW_START  when this file exists at start, the stand-in
                      waits half a second before anything else, as an
                      agent does on a loaded machine
@@ -107,6 +111,7 @@ turn_s = float(os.environ.get("FAKE_EMBED_TURN_S", "1"))
 hold = os.environ.get("FAKE_EMBED_HOLD")
 take_s = float(os.environ.get("FAKE_EMBED_TAKE_S", "0"))
 queued = os.environ.get("FAKE_EMBED_QUEUED")
+deaf = bool(os.environ.get("FAKE_EMBED_DEAF"))
 pid = os.getpid()
 slow = os.environ.get("FAKE_EMBED_SLOW_START")
 if slow and os.path.exists(slow):
@@ -344,4 +349,7 @@ if "--" in args:
 while True:
     time.sleep(take_s)
     for frame in receive(None):
+        if deaf:
+            note("deaf", frame.get("msg_id", ""))
+            continue
         turn(frame["message"]["content"], frame)

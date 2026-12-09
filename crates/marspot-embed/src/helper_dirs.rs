@@ -8,11 +8,17 @@
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::inner::Inner;
 use crate::root::Root;
 
 const KEEP: Duration = Duration::from_secs(7 * 24 * 3600);
 const KEEP_RUNS: usize = 256;
 const STAMP: &str = "ended";
+
+/// The most of `result.md` an event carries.
+const RESULT_MAX: usize = 256 * 1024;
+/// The rows of the last screen an ended helper reports.
+const SCREEN_ROWS: usize = 20;
 
 fn secs(t: SystemTime) -> u64 {
     t.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
@@ -47,6 +53,30 @@ pub(crate) fn sweep(root: &Root, now: SystemTime) {
             let _ = std::fs::remove_dir_all(dir);
         }
     }
+}
+
+pub(crate) fn read_result(inner: &Inner, id: u64) -> Option<String> {
+    let bytes = std::fs::read(inner.root.helper_dir(id).join("result.md")).ok().filter(|b| !b.is_empty())?;
+    if bytes.len() <= RESULT_MAX {
+        return Some(String::from_utf8_lossy(&bytes).into_owned());
+    }
+    let mut s = String::from_utf8_lossy(&bytes[..RESULT_MAX]).into_owned();
+    s.push_str(&format!("\n[cut at {RESULT_MAX} bytes of {}]", bytes.len()));
+    Some(s)
+}
+
+/// The last rows of the helper's screen with something on them.
+pub(crate) fn last_screen(inner: &Inner, id: u64) -> String {
+    let regions = crate::l3::regions(&inner.root, id);
+    let Ok(Some(f)) = marspot_term::grid_shm::peek_frame(&regions) else { return String::new() };
+    let cols = usize::from(f.cols.max(1));
+    let rows: Vec<String> = f
+        .cells
+        .chunks(cols)
+        .map(|r| r.iter().map(|c| if c.ch == '\0' { ' ' } else { c.ch }).collect::<String>().trim_end().to_string())
+        .collect();
+    let end = rows.iter().rposition(|r| !r.is_empty()).map_or(0, |i| i + 1);
+    rows[end.saturating_sub(SCREEN_ROWS)..end].join("\n")
 }
 
 #[cfg(test)]

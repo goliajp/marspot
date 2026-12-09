@@ -72,7 +72,15 @@ fn next_timeout(inner: &Inner) -> Option<Duration> {
         .filter_map(|l| crate::helpers::deadline(&l.meta))
         .map(|d| d.duration_since(now).unwrap_or_default())
         .min();
-    [busy.then_some(SAFETY_SCAN), swap, budget].into_iter().flatten().min()
+    let limit = crate::said::unread_limit(inner);
+    let unread = t
+        .sessions
+        .values()
+        .filter(|l| l.pid != 0 && !l.ending)
+        .filter_map(|l| crate::said::unread_due(l, limit))
+        .map(|d| d.saturating_duration_since(Instant::now()))
+        .min();
+    [busy.then_some(SAFETY_SCAN), swap, budget, unread].into_iter().flatten().min()
 }
 
 /// Whether a session's agent is at work, so a missed write would leave

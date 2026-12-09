@@ -24,11 +24,11 @@
 //!   close
 //! Answers: `ok <command> …` or `err <command> <message>`; events:
 //! `event <debug form>`.  `EMBED_HOST_LIMITS=<sessions>,<helpers
-//! running>,<helpers queued>` and `EMBED_HOST_INBOX=<messages>,<bytes>`
-//! set limits other than the defaults; `EMBED_HOST_MODEL` names the
-//! helpers' model (default `m1`).  `EMBED_HOST_CURL` and
-//! `EMBED_HOST_KEYCHAIN` name stand-ins for curl and the keychain the
-//! usage readings are read through.
+//! running>,<helpers queued>`, `EMBED_HOST_INBOX=<messages>,<bytes>`
+//! and `EMBED_HOST_UNREAD_S=<seconds>` set limits other than the
+//! defaults; `EMBED_HOST_MODEL` names the helpers' model (default
+//! `m1`).  `EMBED_HOST_CURL` and `EMBED_HOST_KEYCHAIN` name stand-ins
+//! for curl and the keychain the usage readings are read through.
 
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
@@ -214,6 +214,9 @@ fn limits() -> Limits {
     }
     if let Some(n) = numbers("EMBED_HOST_INBOX") {
         (l.inbox_messages, l.inbox_bytes) = (n[0], n[1]);
+    }
+    if let Some(n) = numbers("EMBED_HOST_UNREAD_S") {
+        l.unread_s = n[0];
     }
     l
 }

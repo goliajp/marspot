@@ -123,8 +123,8 @@ fn helper_gone(inner: &Inner, meta: Meta) {
         crate::helper_queue::push(inner, &mut inner.table(), q);
         return;
     }
-    let why = if crate::helpers::read_result(inner, id).is_some() { EndWhy::Done } else { EndWhy::Lost };
-    let screen = crate::helpers::last_screen(inner, id);
+    let why = if crate::helper_dirs::read_result(inner, id).is_some() { EndWhy::Done } else { EndWhy::Lost };
+    let screen = crate::helper_dirs::last_screen(inner, id);
     crate::helpers::ended(inner, &meta, why, screen);
 }
 

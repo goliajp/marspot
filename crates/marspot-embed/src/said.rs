@@ -13,10 +13,12 @@
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use marspot_json::Value;
 
-use crate::inner::Inner;
+use crate::helper_types::EndWhy;
+use crate::inner::{Inner, Live};
 
 /// The most of a transcript held in memory at once.
 const MAX_READ: u64 = 16 << 20;
@@ -28,6 +30,9 @@ pub(crate) struct Said {
     pub pending: Vec<String>,
     /// the transcript read up to here
     pub cursor: u64,
+    /// since when only these ids keep a helper whose agent waits for
+    /// input with its result written from its end
+    pub held: Option<Instant>,
 }
 
 impl Said {
@@ -39,6 +44,8 @@ impl Said {
             self.cursor = len;
         }
         self.pending.push(id);
+        // a new message is given its own time to be taken
+        self.held = None;
     }
 
     /// Forget `id`: its message was not handed over.  True when that
@@ -49,6 +56,12 @@ impl Said {
         before != self.pending.len() && self.pending.is_empty()
     }
 
+    /// Whether the ids pending have kept a finished helper from its end
+    /// for `limit`.
+    pub(crate) fn held_out(&self, limit: Duration) -> bool {
+        !self.pending.is_empty() && self.held.is_some_and(|t| t.elapsed() >= limit)
+    }
+
     /// Take the ids `s`, a scan from `from`, found.  A cursor a `say`
     /// moved since the scan began is kept.
     pub(crate) fn apply(&mut self, from: u64, s: &Scan) {
@@ -56,6 +69,29 @@ impl Said {
         if self.cursor == from {
             self.cursor = s.end;
         }
+    }
+}
+
+/// How long a finished helper is kept for messages not taken.
+pub(crate) fn unread_limit(inner: &Inner) -> Duration {
+    Duration::from_secs(u64::from(inner.limits.unread_s))
+}
+
+/// When a finished helper held only by messages not taken is ended.
+pub(crate) fn unread_due(live: &Live, limit: Duration) -> Option<Instant> {
+    let held = live.said.held?;
+    (live.meta.helper.is_some() && !live.said.pending.is_empty()).then_some(held + limit)
+}
+
+/// Whether an end queued for `why` no longer holds when the slow thread
+/// comes to it: as done, a `say` handed over after it was queued is not
+/// taken yet; for messages not taken, they were taken meanwhile or a
+/// new one was handed over, which gets its own time.
+pub(crate) fn declined(l: &Live, why: &EndWhy, unread: Duration) -> bool {
+    match why {
+        EndWhy::Done => !l.said.pending.is_empty(),
+        EndWhy::Unread { .. } => !l.said.held_out(unread),
+        _ => false,
     }
 }
 

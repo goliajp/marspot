@@ -187,6 +187,31 @@ fn taken_into_the_turn(shape: &str) {
     assert_eq!(sb.logged("turn").len(), 1, "no turn of its own: {:?}", sb.logged("turn"));
 }
 
+/// A helper whose agent never takes a say handed to it, waiting for
+/// input with its result written, is ended once the host's `unread_s`
+/// passed, the message's id named in its end; not before.
+#[test]
+fn embed_a_helper_whose_agent_never_takes_a_say_ends_naming_it() {
+    let mut sb = Sandbox::new();
+    sb.extra_env.push(("FAKE_EMBED_DEAF".into(), "1".into()));
+    sb.extra_env.push(("EMBED_HOST_UNREAD_S".into(), "3".into()));
+    let mut h = sb.host();
+    let id = held_helper(&sb, &mut h);
+    let said = h.cmd(&format!("sayh {id} next - never-taken"));
+    assert!(said.starts_with("ok sayh"), "{said}");
+    std::fs::remove_file(sb.hold()).unwrap();
+    assert!(log_has(&sb, "deaf\t", 20), "{:?}", sb.logged("deaf"));
+    let dropped = Instant::now();
+    let msg_id = sb.logged("deaf")[0].rsplit('\t').next().unwrap().to_string();
+    assert_eq!(msg_id.len(), 36, "a uuid: {msg_id}");
+    let ended = h.wait_line(30, |l| l.contains(&format!("HelperEnded {{ h: HelperId({id})")));
+    assert!(dropped.elapsed() >= Duration::from_secs(2), "ended {:?} after the message was dropped", dropped.elapsed());
+    assert!(ended.contains(&format!("why: Unread {{ ids: [\"{msg_id}\"] }}")), "{ended}");
+    assert!(ended.contains("result: Some(\"result of: a long task\")"), "{ended}");
+    let runs = h.cmd("runs tb");
+    assert!(runs.contains(&format!("Some(Unread {{ ids: [\"{msg_id}\"] }})")), "{runs}");
+}
+
 /// A helper started on "a long task" whose first turn is under way and
 /// held there.
 fn held_helper(sb: &Sandbox, h: &mut Host) -> u64 {
