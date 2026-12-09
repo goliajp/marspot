@@ -117,7 +117,20 @@ pub(in crate::plugins) fn standing_in(body: &str, now: i64) -> Vec<Refused> {
 }
 
 fn over(w: &Window, now: i64) -> bool {
-    w.reset.map_or(w.seen + DAY_S <= now, |r| r <= now)
+    ended(w.seen, w.reset, now)
+}
+
+/// A refusal read at `seen` no longer stands at `now`: its reset has
+/// passed, or a day after it when gemini gave none.
+fn ended(seen: i64, reset: Option<i64>, now: i64) -> bool {
+    reset.map_or(seen + DAY_S <= now, |r| r <= now)
+}
+
+impl Refused {
+    /// It still stands at `now`, as the feed keeps it.
+    pub(in crate::plugins) fn stands(&self, now: i64) -> bool {
+        !ended(self.at, self.resets, now)
+    }
 }
 
 /// One account per numbered profile; the default home only when there
