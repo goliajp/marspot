@@ -45,15 +45,23 @@ impl Sandbox {
         rx
     }
 
+    fn command(&self, args: &[&str]) -> Command {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_marspot-peer"));
+        c.arg("run").args(args).env("MARSPOT_STATE_DIR", &self.dir).env("CLAUDE_CONFIG_DIR", "/inherited").stdin(Stdio::null());
+        c
+    }
+
     fn run(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_marspot-peer"))
-            .arg("run")
-            .args(args)
-            .env("MARSPOT_STATE_DIR", &self.dir)
-            .env("CLAUDE_CONFIG_DIR", "/inherited")
-            .stdin(Stdio::null())
-            .output()
-            .unwrap()
+        self.command(args).output().unwrap()
+    }
+
+    /// Wait until `name` exists in the sandbox.
+    fn wait_for(&self, name: &str) {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !self.dir.join(name).exists() {
+            assert!(std::time::Instant::now() < until, "{name} never appeared");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
     }
 }
 
@@ -180,4 +188,23 @@ fn run_without_an_account_prints_every_accounts_reason() {
     let out = sb.run(&["--agent", "claude", "--model", "opus", "--", "true"]);
     assert_eq!(out.status.code(), Some(75));
     assert_eq!(String::from_utf8_lossy(&out.stderr), format!("marspot-peer run: no_account: {message}\n"));
+}
+
+/// A termination sent to the run reaches the command, which ends as it
+/// chooses; the run ends with its status and the app is told.
+#[test]
+fn run_passes_a_termination_on_to_the_command() {
+    let sb = Sandbox::new();
+    let asked = sb.answers(vec![PICKED_RUN.into(), CLEARED.into()]);
+    let d = sb.dir.display();
+    let cmd = format!("trap 'echo TERM >> {d}/got; exit 3' TERM; touch {d}/ready; while :; do sleep 0.05; done");
+    let mut run = sb.command(&["--agent", "claude", "--model", "opus", "--quiet", "--", "sh", "-c", &cmd]).spawn().unwrap();
+    sb.wait_for("ready");
+    // SAFETY: a signal to the run this test started
+    unsafe { marspot_sys::kill(run.id() as i32, marspot_sys::SIGTERM) };
+    let status = run.wait().unwrap();
+    assert_eq!(status.code(), Some(3), "{status:?}");
+    assert_eq!(std::fs::read_to_string(sb.dir.join("got")).unwrap(), "TERM\n");
+    asked.recv().unwrap();
+    assert!(asked.recv_timeout(std::time::Duration::from_secs(5)).unwrap().contains(r#""run":4242"#));
 }
