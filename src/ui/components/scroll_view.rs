@@ -6,11 +6,12 @@
 
 use marspot_term::layout::Rect;
 
-/// Pixels a panel's content moves for a wheel delta `dy`: a trackpad's
-/// is pixels already; a mouse wheel's is lines, and a line moves it
-/// the three rows of `cell_h` a pane moves for one.
-pub fn wheel_px(dy: f64, precise: bool, cell_h: f64) -> f64 {
-    if precise { dy } else { dy * 3.0 * cell_h }
+/// Pixels a panel's content is pushed up for a wheel delta `dy`: the
+/// rows a pane would move for it ([`crate::ui::wheel_rows`]), in the
+/// pane's cell height.  A pane moving toward its history shows what is
+/// above, so the panel's content goes down by the same amount.
+pub fn wheel_px(dy: f64, precise: bool, cell_h: f64, cfg: (bool, f64)) -> f64 {
+    -crate::ui::wheel_rows(dy, precise, cell_h, cfg) * cell_h
 }
 
 #[derive(Debug, Clone)]
@@ -36,7 +37,8 @@ impl ScrollView {
         if self.scroll_y > max { self.scroll_y = max; }
     }
 
-    /// Apply a wheel delta in physical pixels (positive = scroll down).
+    /// Apply a wheel delta in physical pixels, as [`wheel_px`] gives it
+    /// (positive = the content moves up, showing what is below).
     pub fn wheel(&mut self, dy_phys: f64) {
         self.scroll_y += dy_phys;
         self.clamp();

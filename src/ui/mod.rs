@@ -220,18 +220,26 @@ pub fn scroll_config() -> (bool, f64) {
     (invert, factor)
 }
 
-/// Wheel/trackpad delta → signed line count for `apply_scroll_lines`.
-/// Matches iTerm2 / native macOS direction with the OS natural-scroll
-/// preference on; `scroll_config` env knobs adjust.  Returns 0 when
-/// the gesture is below half a line (caller skips the redraw).
-pub fn scroll_lines(dy_phys: f64, precise: bool, cell_h: f64) -> i32 {
-    let (invert, factor) = scroll_config();
+/// A wheel or trackpad delta as rows of content under the given
+/// `(invert, factor)` from [`scroll_config`].  Positive is toward the
+/// older end: a pane's history, the top of a panel.  AppKit's delta
+/// already follows the user's natural-scroll preference, so with it on
+/// or off the content moves as it does in native macOS apps.
+///
+/// Panes and panels both convert through this one function, so the
+/// user's direction and speed come out the same over either.  A
+/// trackpad's delta is pixels; a wheel's is lines of three rows.
+pub fn wheel_rows(dy_phys: f64, precise: bool, cell_h: f64, (invert, factor): (bool, f64)) -> f64 {
     let sign: f64 = if invert { -1.0 } else { 1.0 };
-    let lines_f = if precise {
-        sign * factor * dy_phys / cell_h
-    } else {
-        sign * factor * dy_phys * 3.0
-    };
+    let rows = if precise { dy_phys / cell_h } else { dy_phys * 3.0 };
+    sign * factor * rows
+}
+
+/// Wheel/trackpad delta → signed line count for `apply_scroll_lines`.
+/// Returns 0 when the gesture is below half a line (caller skips the
+/// redraw).
+pub fn scroll_lines(dy_phys: f64, precise: bool, cell_h: f64) -> i32 {
+    let lines_f = wheel_rows(dy_phys, precise, cell_h, scroll_config());
     if lines_f.abs() < 0.5 {
         0
     } else {
@@ -326,6 +334,34 @@ pub fn selection_text(pane: &Pane, sel: &Selection) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Inversion and speed act on a panel exactly as on a pane, for a
+    /// trackpad's pixels and a wheel's lines: the panel's content goes
+    /// the way a pane's does and as many rows.
+    #[test]
+    fn a_panel_scrolls_as_a_pane_under_every_inversion_and_speed() {
+        use crate::ui::components::scroll_view::wheel_px;
+        let cell_h = 16.0;
+        for invert in [false, true] {
+            for factor in [0.5, 1.0, 2.5] {
+                for (dy, precise) in [(48.0, true), (-48.0, true), (2.0, false), (-1.0, false)] {
+                    let cfg = (invert, factor);
+                    let rows = wheel_rows(dy, precise, cell_h, cfg);
+                    let base = wheel_rows(dy, precise, cell_h, (false, 1.0));
+                    assert_eq!(rows, if invert { -factor } else { factor } * base);
+                    // a pane toward its history (rows > 0) shows what is
+                    // above; a panel then pulls its content down
+                    let px = wheel_px(dy, precise, cell_h, cfg);
+                    assert!(rows != 0.0 && px.signum() == -rows.signum(), "{cfg:?} {dy} {precise}");
+                    assert!((px.abs() - rows.abs() * cell_h).abs() < 1e-9, "{cfg:?} {dy} {precise}");
+                }
+            }
+        }
+        // a notch of a mouse wheel is three rows, a trackpad's pixels are pixels
+        assert_eq!(wheel_px(-1.0, false, cell_h, (false, 1.0)), 3.0 * cell_h);
+        assert_eq!(wheel_px(-5.0, true, cell_h, (false, 1.0)), 5.0);
+        assert_eq!(wheel_px(-5.0, true, cell_h, (true, 2.0)), -10.0);
+    }
 
     /// Panes that share a long name differ only in their codes, and
     /// each code is whole in the sidebar.
