@@ -17,6 +17,9 @@ const MAX_HOPS: usize = 8;
 /// Why a frame was not let in, worded for the sender's model.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Refusal {
+    /// Not wrapped as a message from another session: given to the
+    /// agent bare it would read as its user's own words.
+    NoEnvelope,
     RateLimited,
     TooManyHops,
 }
@@ -25,6 +28,7 @@ impl Refusal {
     /// The receipt the sender gets.
     pub fn receipt(&self) -> Receipt {
         match self {
+            Refusal::NoEnvelope => Receipt::Refused,
             Refusal::RateLimited => Receipt::Dropped(DropReason::RateLimited),
             Refusal::TooManyHops => Receipt::Dropped(DropReason::HopRunaway),
         }
@@ -32,6 +36,7 @@ impl Refusal {
 
     pub fn reason(&self) -> String {
         match self {
+            Refusal::NoEnvelope => "not a cross-session message".into(),
             Refusal::RateLimited => format!("recipient accepts at most {RATE_PER_MIN} messages a minute"),
             Refusal::TooManyHops => format!("relayed through more than {MAX_HOPS} sessions"),
         }
@@ -78,8 +83,10 @@ pub(super) fn reply_address(f: &UserFrame) -> Option<String> {
 /// none, is let in all the same.  The envelope goes on as it came, with
 /// the class the sender stated and no other.
 pub(super) fn admit(f: &UserFrame, rate: &mut Rate, now: Instant) -> Result<Admitted, Refusal> {
-    let env = envelope::parse(&f.content);
-    if env.as_ref().and_then(|e| e.hop_chain.as_ref()).is_some_and(|h| h.len() > MAX_HOPS) {
+    let Some(env) = envelope::parse(&f.content) else {
+        return Err(Refusal::NoEnvelope);
+    };
+    if env.hop_chain.as_ref().is_some_and(|h| h.len() > MAX_HOPS) {
         return Err(Refusal::TooManyHops);
     }
     if !rate.admit(now) {
@@ -154,7 +161,7 @@ mod tests {
             assert_eq!(envelope::parse(&a.text).and_then(|e| e.from_mode), m, "the class the sender stated, and no other");
         }
         let plain = UserFrame { content: "no envelope".into(), from: None, priority: Priority::Next, msg_id: None };
-        assert_eq!(admit(&plain, &mut rate, Instant::now()).unwrap().text, "no envelope");
+        assert_eq!(admit(&plain, &mut rate, Instant::now()), Err(Refusal::NoEnvelope), "bare text would read as the user's own");
         // marspot's own notice states no class
         let notice = json::parse(&crate::plugins::claudecode::heads_up::frame_line("/tmp/cc-socks/9.sock", "x")).unwrap();
         let f = UserFrame { content: notice.at(&["message", "content"]).and_then(json::Value::str).unwrap().into(), from: None, priority: Priority::Next, msg_id: None };
@@ -167,6 +174,7 @@ mod tests {
     /// Only statuses and drop reasons a Claude Code sender understands.
     #[test]
     fn refusals_map_to_claude_receipts() {
+        assert_eq!(Refusal::NoEnvelope.receipt(), Receipt::Refused);
         assert_eq!(Refusal::RateLimited.receipt(), Receipt::Dropped(DropReason::RateLimited));
         assert_eq!(Refusal::TooManyHops.receipt(), Receipt::Dropped(DropReason::HopRunaway));
     }

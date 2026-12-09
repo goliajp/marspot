@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1508"  # codex and gemini sessions take messages from senders of every permission class
+shell   = "0.7.1509"  # a frame with no cross-session envelope is refused, not given to the agent bare
 core    = "0.12.981"  # version_hint gains clear() for tests that start from no handover
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock
