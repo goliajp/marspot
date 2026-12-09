@@ -49,7 +49,7 @@ const QUEUE_PAGES: usize = 64;
 pub(super) fn answer_pane(f: &UserFrame) -> Option<String> {
     let env = envelope::parse(&f.content)?;
     let from = env.from.as_deref()?.strip_prefix("uds:")?;
-    if env.from_plugin.as_deref() == Some(letter::RELAY_PLUGIN) {
+    if env.from_plugin.as_deref() == Some(letter::RELAY_PLUGIN) || !letter::marks(&env.body).1 {
         return None;
     }
     if !marspot_peer::panes::is_address(from) {

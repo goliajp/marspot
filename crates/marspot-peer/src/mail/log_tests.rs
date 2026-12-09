@@ -34,6 +34,7 @@ fn all_kinds() -> Vec<Event> {
     [
         accepted(false),
         accepted(true),
+        Ev::Held { until: T0 + 1 },
         Ev::Attempt,
         Ev::Handed { session: "s".into() },
         Ev::AttemptFailed { reason: "r".into() },

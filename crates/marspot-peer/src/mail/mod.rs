@@ -32,12 +32,14 @@ pub mod daemon;
 pub mod drop_off;
 pub mod event;
 pub mod forward;
+pub mod hold;
 pub mod letter;
 pub mod log;
 pub mod machine;
 mod pack;
 mod outbox;
 pub mod pane_box;
+mod phase;
 pub mod post;
 pub mod relays;
 mod reply;
@@ -63,6 +65,8 @@ mod pack_tests;
 mod log_reply_tests;
 #[cfg(test)]
 mod machine_tests;
+#[cfg(test)]
+mod hold_tests;
 #[cfg(test)]
 mod own_sender_tests;
 #[cfg(test)]

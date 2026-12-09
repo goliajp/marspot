@@ -59,8 +59,10 @@ pub(super) fn config_files() -> Vec<PathBuf> {
     files
 }
 
-/// The hook entries: event, the tool it matches (none for `Stop`).
-pub(super) const HOOKS: &[(&str, &str)] = &[("PreToolUse", "SendMessage"), ("PostToolUse", "ListAgents|SendMessage"), ("Stop", "")];
+/// The hook entries: event, the tool it matches (none for `Stop` and
+/// `UserPromptSubmit`, whose report of a turn's start lets go what was
+/// held for the pane).
+pub(super) const HOOKS: &[(&str, &str)] = &[("PreToolUse", "SendMessage"), ("PostToolUse", "ListAgents|SendMessage"), ("Stop", ""), ("UserPromptSubmit", "")];
 
 /// Install or repoint the hooks in every settings file, or take them
 /// out while marspot-peer is not installed.  Returns lines worth logging.
@@ -282,6 +284,9 @@ mod tests {
         assert_eq!(pre[0].str_at("matcher"), Some("Bash"));
         assert_eq!(pre[1].str_at("matcher"), Some("SendMessage"));
         assert_eq!(v.at(&["hooks", "PostToolUse"]).unwrap().arr()[0].str_at("matcher"), Some("ListAgents|SendMessage"));
+        // a turn's start lets the messages held for this pane go with it
+        let prompt = v.at(&["hooks", "UserPromptSubmit"]).unwrap().arr();
+        assert!(prompt.len() == 1 && prompt[0].to_json().contains("/a/marspot-peer' claude-hook"), "{prompt:?}");
         assert!(text.starts_with("{\n  \"model\": \"opus\",\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"matcher\": \"Bash\""));
         assert!(text.ends_with("}\n"));
         // nothing to do the second time

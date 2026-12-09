@@ -126,7 +126,7 @@ impl Daemon {
                     } else {
                         Letter::Frame(letter::stamped(&body, id, note.as_deref()).unwrap_or(body))
                     };
-                    Job::Deliver { id: id.clone(), to: pane.clone(), letter }
+                    Job::Deliver { id: id.clone(), to: pane.clone(), letter, held: m.held_until.is_some() }
                 }
                 Effect::Lookup { id, pane, session } => {
                     // a session that just changed has a transcript nobody reported yet
@@ -264,7 +264,10 @@ impl Daemon {
         let Some(inputs) = self.turns.as_mut().map(|t| t.report(r, now_ms())) else { return Ok(control::err("no turns are kept here")) };
         let mut ids = Vec::new();
         for input in inputs {
-            let started = if let Input::TurnStarted { ids, .. } = &input { ids.clone() } else { Vec::new() };
+            let started = match &input {
+                Input::TurnStarted { ids, .. } | Input::ThreadRead { ids, .. } => ids.clone(),
+                _ => Vec::new(),
+            };
             self.take(input)?;
             ids.extend(started);
         }

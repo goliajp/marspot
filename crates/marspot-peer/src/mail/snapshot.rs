@@ -103,6 +103,9 @@ fn to_json(m: &Msg) -> Value {
         v.set("tell", true.into());
     }
     v.set("attempt_at", opt_ms(m.attempt_at));
+    if let Some(t) = m.held_until {
+        v.set("held_until", t.into());
+    }
     v
 }
 
@@ -138,5 +141,6 @@ fn from_json(v: &Value) -> Option<Msg> {
         tell: v.get("tell").and_then(Value::bool) == Some(true),
         attempt_at: t("attempt_at"),
         note: s("note"),
+        held_until: t("held_until"),
     })
 }

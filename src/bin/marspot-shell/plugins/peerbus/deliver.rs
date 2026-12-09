@@ -198,4 +198,21 @@ mod tests {
         let f = UserFrame { content, from: None, priority: Priority::Next, msg_id: None };
         assert_eq!(admit(&f, &mut Rate::default(), Instant::now()), Err(Refusal::TooManyHops));
     }
+
+    /// A message whose sender asked for no answer is not given the line
+    /// that tells the agent to answer it.
+    #[test]
+    fn a_message_that_asks_no_reply_is_not_told_to_answer() {
+        let from = "uds:/tmp/cc-socks/mp-efb2a5-9918.sock";
+        let frame = |body: &str| {
+            let h = Header { from: from.into(), from_name: Some("torajs#9918".into()), from_mode: Some(Mode::Bypass) };
+            UserFrame { content: envelope::encode(&h, body), from: Some(from.into()), priority: Priority::Next, msg_id: Some("m".into()) }
+        };
+        let asks = frame("is it done?");
+        assert_eq!(super::super::codex_mail::answer_pane(&asks).as_deref(), Some("torajs#9918"));
+        let fyi = frame(&format!("{}\nit is done", marspot_peer::mail::letter::NO_REPLY));
+        assert_eq!(super::super::codex_mail::answer_pane(&fyi), None);
+        let text = question_text(fyi.content.clone(), super::super::codex_mail::answer_pane(&fyi).as_deref());
+        assert!(!text.contains("Answer this"), "{text}");
+    }
 }

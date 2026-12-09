@@ -258,6 +258,9 @@ fn a_codex_recipient_is_handed_and_told_by_the_shells_reports() {
     f.ask(&format!(r#"{{"op":"report","input":"turn_ended","pane":"{pane}","turn":"t1","text":"from codex","name":"answerer#22","mode":"bypass","tell":true}}"#));
     let r = next(&a.rx);
     assert_eq!(body(&r).from_name.as_deref(), Some("answerer#22"));
+    // the word that it arrived starts no turn: it goes with the next one
+    assert_eq!(phase_of_notice(&f).as_deref(), Some("held"));
+    f.ask(&format!(r#"{{"op":"report","input":"turn_started","pane":"{pane}","turn":"t2","ids":[]}}"#));
     let told = next(&b.rx);
     let t = body(&told);
     assert_eq!(t.from_name.as_deref(), Some("marspot"));
@@ -281,4 +284,10 @@ fn what_a_stopped_process_was_reading_from_its_outbox_is_read_again() {
     assert!(phase(&f, "left-1").is_some(), "the half-read outbox");
     assert!(phase(&f, "left-2").is_some(), "the outbox after it");
     assert!(!f.dir.join("mail/outbox.taking").exists() && !f.dir.join("mail/outbox.jsonl").exists());
+}
+
+/// The phase of the one open notice from marspot.
+fn phase_of_notice(f: &Fixture) -> Option<String> {
+    let open = f.ask(r#"{"op":"open"}"#);
+    open.get("open")?.arr().iter().find(|m| m.str_at("from") == Some("marspot")).and_then(|m| m.str_at("phase").map(str::to_string))
 }
