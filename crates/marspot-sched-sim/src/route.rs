@@ -100,7 +100,9 @@ fn ladder(logs: &[LogLine], (from, to): (i64, i64)) -> String {
 
 /// The report over the event log's text and the shell logs' text.
 pub fn report(events: &str, logs: &[String], span: (i64, i64)) -> String {
-    let lines: Vec<LogLine> = logs.iter().flat_map(|t| t.lines().filter_map(log_line)).collect();
+    // logs may be given in any order, a rotated one after the current one
+    let mut lines: Vec<LogLine> = logs.iter().flat_map(|t| t.lines().filter_map(log_line)).collect();
+    lines.sort_by_key(|l| l.ms);
     let word = |v: i64, edge: i64| if v == edge { "-".to_string() } else { v.to_string() };
     let mut s = format!("range: from={} to={}\n", word(span.0, i64::MIN), word(span.1, i64::MAX));
     s += &ladder(&lines, span);

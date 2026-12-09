@@ -22,8 +22,8 @@ fn fixture() -> (String, Vec<String>) {
         log(1_000_230_000, "sched.route.shadow", "kind=badge sid=483 class=plain today=P4 table=P5 room=2>1 priced=P5"),
         log(1_000_400_000, "sched.gate.capped", "max=b by=setting held=0 step=a since=1000050"),
     ];
-    // two logs, as a rotated one and the current one
-    (events, vec![a[..3].concat(), a[3..].concat()])
+    // two logs, the current one given before the rotated one
+    (events, vec![a[3..].concat(), a[..3].concat()])
 }
 
 #[test]
@@ -36,7 +36,8 @@ fn sched_sim_route_sets_each_live_placement_against_its_shadow_line() {
     assert!(r.ends_with("placements=3 agree=1 differ=1 no_shadow=1\n"), "codex lines and other kinds are not placements: {r}");
     assert!(r.contains("ladder before range: no line"), "{r}");
     assert!(r.contains("ladder steps seen in range: a,shadow"), "{r}");
-    assert!(r.contains("sched.gate.advance step=a"), "{r}");
+    let (shadow, a) = (r.find(" sched.gate step=shadow").expect("the first step"), r.find(" sched.gate.advance step=a").expect("the advance"));
+    assert!(shadow < a, "in time order across the logs: {r}");
 }
 
 #[test]
