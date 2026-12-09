@@ -31,7 +31,12 @@
 //! The spend facts telescope: however many readings a pass skips, their
 //! sum over a span is the balance's drop over it.  A restart takes the
 //! last balance from the newest `spend` or `wallet_drop` fact, so the
-//! tail read again yields no fact twice.  Nothing here decides anything.
+//! tail read again yields no fact twice.  When a day from that fact's
+//! on dropped some of these facts past its budget, the balance read
+//! back is older than the facts that were dropped, and the first
+//! reading after the restart would count all of them as one spend: the
+//! account then starts with no balance, and that reading makes no fact.
+//! Nothing here decides anything.
 //!
 //! The balance an account is first seen with is written once to
 //! `credit_lots.tsv`, and the account's lot is dated from it or from an
@@ -47,6 +52,7 @@ use super::alloc_rollout::CxTokens;
 use super::credit_lots::LotLog;
 use marspot_agent::types::wallet::{Cap, View};
 use crate::plugins::usage::wallets;
+use crate::plugins::claudecode::allocation_budget::{self, FACTS};
 use crate::plugins::claudecode::allocation_events::{DAY, Event};
 
 /// A balance this much lower is a drop; the balance has ten decimals.
@@ -100,6 +106,8 @@ struct Acct {
 }
 
 pub(super) struct Wallets {
+    /// The codex events directory.
+    events: PathBuf,
     pending: Vec<Seen>,
     /// Per pane, the model its last turn started on.
     models: IdMap<u64, String>,
@@ -114,7 +122,7 @@ impl Wallets {
     pub(super) fn new(events: &Path) -> Wallets {
         let dir = events.parent().unwrap_or(events);
         let lots = LotLog::new(dir.join("credit_lots.tsv"), homes(dir));
-        Wallets { pending: Vec::new(), models: IdMap::default(), accounts: IdMap::default(), periods: PeriodStore::new(dir), lots }
+        Wallets { events: events.to_path_buf(), pending: Vec::new(), models: IdMap::default(), accounts: IdMap::default(), periods: PeriodStore::new(dir), lots }
     }
 
     pub(super) fn seen(&mut self, s: Seen) {
@@ -141,6 +149,18 @@ impl Wallets {
             }
         } else if e.at > now - DROPS_FOR_S {
             push_capped(&mut a.drops, (e.at, amount), DROPS_KEPT);
+        }
+    }
+
+    /// After the facts from `from` on are read back: an account whose
+    /// newest fact is no later than the end of a day that dropped some
+    /// facts has no balance to go on from.
+    pub(super) fn restored(&mut self, from: i64, now: i64) {
+        let short = allocation_budget::short_days(&self.events, &FACTS, from, now);
+        for a in self.accounts.values_mut() {
+            if short.iter().any(|day| a.at < day + DAY) {
+                a.balance = None;
+            }
         }
     }
 

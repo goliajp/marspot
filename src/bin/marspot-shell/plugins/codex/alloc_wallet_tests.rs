@@ -286,3 +286,37 @@ fn a_small_top_up_read_by_a_new_pane_is_swallowed_until_the_window_passes() {
     let (_, view) = wallets::all("codex").into_iter().find(|(p, _)| *p == 2).expect("published");
     assert_eq!(view.balance, 96.0);
 }
+
+/// A restart reads the balance back from the newest fact; when a day
+/// from then on dropped spend facts, the balance is older than they
+/// are, so the first reading after the restart makes no fact.  A day
+/// that dropped them before the newest fact leaves the balance as read.
+#[test]
+fn a_restart_after_a_day_that_dropped_spends_reads_the_balance_afresh() {
+    use crate::plugins::claudecode::allocation_events::{DAY, ymd};
+    let w = world("codex-wallet-short-day");
+    let now = 1_795_900_000;
+    let marker = |at: i64| {
+        let line = format!("{at}\tcodex\t0\tdropped\t-\t-\tkind=spend lines=0000000003 bytes=000000000300\n");
+        let mut f = std::fs::OpenOptions::new().create(true).append(true).open(w.dir.join(format!("{}.tsv", ymd(at)))).unwrap();
+        std::io::Write::write_all(&mut f, line.as_bytes()).unwrap();
+    };
+    let mut a = CodexAlloc::new(w.dir.clone());
+    a.observe(&snap(&w.rollout, now - 600, now - H));
+    append(&w.rollout, &[reading(now - 500, 100.0, r#""100.0""#), reading(now - 490, 100.0, r#""98.0""#)]);
+    a.observe(&snap(&w.rollout, now - 480, now - H));
+    marker(now - DAY);
+    let mut again = CodexAlloc::new(w.dir.clone());
+    again.observe(&snap(&w.rollout, now - 450, now - H));
+    append(&w.rollout, &[reading(now - 440, 100.0, r#""97.0""#)]);
+    again.observe(&snap(&w.rollout, now - 435, now - H));
+    assert_eq!(amounts(&w.dir, "spend"), ["amount=2.000000", "amount=1.000000"], "the day before dropped spends older than the newest fact");
+
+    // spends dropped today: the real balance fell to 90 unwritten
+    marker(now - 430);
+    let mut third = CodexAlloc::new(w.dir.clone());
+    third.observe(&snap(&w.rollout, now - 300, now - H));
+    append(&w.rollout, &[reading(now - 200, 100.0, r#""90.0""#), reading(now - 100, 100.0, r#""89.0""#)]);
+    third.observe(&snap(&w.rollout, now, now - H));
+    assert_eq!(amounts(&w.dir, "spend"), ["amount=2.000000", "amount=1.000000", "amount=1.000000"], "90 is only a balance, 89 a spend");
+}

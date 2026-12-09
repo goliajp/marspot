@@ -34,7 +34,7 @@ use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use super::allocation_events::prune_days;
+use super::allocation_events::{DAY, prune_days, ymd};
 
 /// Bytes of a day past which nothing is written.
 pub(super) const HARD: u64 = 4 << 20;
@@ -81,7 +81,7 @@ pub(super) const OTHER: u64 = 16 * KIB;
 /// spend lines, 2.8 MiB; the codex directory's other kinds wrote 0.2
 /// MiB that day, so the day fits `HARD` with 1 MiB to spare.  A share
 /// twice that would not fit beside the others.
-pub(super) const FACTS: [&str; 2] = ["spend", "wallet_drop"];
+pub(in crate::plugins) const FACTS: [&str; 2] = ["spend", "wallet_drop"];
 /// Kinds not named the shares leave room for under `HARD`.
 pub(super) const OTHER_KINDS: u64 = 16;
 
@@ -263,6 +263,22 @@ fn counter(line: &[u8]) -> Option<(Kind, usize)> {
     }
     let k = Kind { name: name.to_string(), written: 0, dropped_lines: lines_word.parse().ok()?, dropped_bytes: bytes_word.parse().ok()?, count_at: None };
     Some((k, at))
+}
+
+/// The first second of each day from `from` to `now` whose file in
+/// `dir` has a `dropped` line for a kind of `kinds`: a day some of them
+/// are missing from.
+pub(in crate::plugins) fn short_days(dir: &Path, kinds: &[&str], from: i64, now: i64) -> Vec<i64> {
+    let mut out = Vec::new();
+    let mut day = from - from.rem_euclid(DAY);
+    while day <= now {
+        let path = dir.join(format!("{}.tsv", ymd(day)));
+        if scan(&path).is_ok_and(|ks| ks.iter().any(|k| k.count_at.is_some() && kinds.contains(&k.name.as_str()))) {
+            out.push(day);
+        }
+        day += DAY;
+    }
+    out
 }
 
 /// What the counter lines of a day's file say, per kind: (kind, lines,
