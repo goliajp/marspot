@@ -156,6 +156,34 @@ fn a_model_window_of_unknown_length_stays_unknown_through_a_restart() {
     assert!(again.contains(r#""window_minutes":null"#), "{again}");
 }
 
+/// A window of unknown length read back from the feed is the window a
+/// later read of its label carries, whatever length that says: the
+/// read replaces it, and a known length is not forgotten for an unknown
+/// one.  Two known lengths under one label are two windows.
+#[test]
+fn a_model_window_of_unknown_length_is_replaced_by_a_read_of_its_label() {
+    let later = NOW + 600;
+    let read = |minutes| Reading { models: vec![ModelWindow { label: "Fable".into(), minutes, window: Window::new(0.5, None, later) }], ..Reading::default() };
+    let held = |minutes| {
+        let mut a = sample();
+        a.models[0].minutes = minutes;
+        load(&render(std::slice::from_ref(&a), NOW)).remove(0)
+    };
+    let cases = [
+        ("unknown, then known", None, Some(WEEK_MINUTES), vec![Some(WEEK_MINUTES)]),
+        ("known, then unknown", Some(WEEK_MINUTES), None, vec![Some(WEEK_MINUTES)]),
+        ("unknown, then unknown", None, None, vec![None]),
+        ("two known lengths", Some(WEEK_MINUTES), Some(300), vec![Some(WEEK_MINUTES), Some(300)]),
+    ];
+    for (why, before, now, lengths) in cases {
+        let mut a = held(before);
+        a.absorb(read(now), later);
+        assert_eq!(a.models.iter().map(|m| m.minutes).collect::<Vec<_>>(), lengths, "{why}");
+        let fresh = a.models.iter().find(|m| m.minutes == now.or(before)).unwrap();
+        assert_eq!((fresh.window.util, fresh.window.seen), (0.5, later), "{why}");
+    }
+}
+
 /// An account that was asked and never read has a row: every number
 /// null and the collection state that says why.  marspot's own readers
 /// take such a row as no row, so no chooser reads its blanks as an

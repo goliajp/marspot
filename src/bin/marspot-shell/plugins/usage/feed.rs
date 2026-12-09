@@ -59,8 +59,15 @@ impl Account {
         }
         self.absorb_month(r.month);
         for m in r.models {
-            match self.models.iter_mut().find(|h| h.label == m.label && h.minutes == m.minutes) {
-                Some(held) => *held = m,
+            // a window of unknown length is the same window as one of any
+            // length under its label, and a known length is kept
+            let same = |h: &ModelWindow| h.label == m.label && (h.minutes == m.minutes || h.minutes.is_none() || m.minutes.is_none());
+            let at = self.models.iter().position(|h| h.label == m.label && h.minutes == m.minutes).or_else(|| self.models.iter().position(same));
+            match at {
+                Some(i) => {
+                    let minutes = m.minutes.or(self.models[i].minutes);
+                    self.models[i] = ModelWindow { minutes, ..m };
+                }
                 None => self.models.push(m),
             }
         }
