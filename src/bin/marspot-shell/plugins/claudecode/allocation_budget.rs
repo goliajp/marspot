@@ -39,8 +39,11 @@ const KIB: u64 = 1 << 10;
 /// (34 of it dropped past the old 1 MiB a day), plan 76, placed 57,
 /// busy and rest 54, bound 24, moved 15; leave_plan at most
 /// `LEAVE_PLAN_DAY` by its own rate; session, a helper's session named
-/// once it is known, twice `OTHER` so a busy helper day keeps them.
-pub(super) const SHARES: [(&str, u64); 13] = [
+/// once it is known, twice `OTHER` so a busy helper day keeps them;
+/// routed, one line of about 80 bytes per live placement of the
+/// routing table, about twice the busiest day's helpers and moved
+/// panes (122 and 41, 13 KiB) had the table placed every one.
+pub(super) const SHARES: [(&str, u64); 14] = [
     ("would_move", 1024 * KIB),
     ("used", 768 * KIB),
     ("boundary", 448 * KIB),
@@ -54,6 +57,7 @@ pub(super) const SHARES: [(&str, u64); 13] = [
     ("moved", 64 * KIB),
     (marspot_agent::sched::drive::leave_record::KIND, LEAVE_PLAN_DAY),
     ("session", 32 * KIB),
+    (super::allocation_route::ROUTED, 28 * KIB),
 ];
 /// The `leave_plan` lines' share: ten accounts' lines at their most
 /// a busy day, about twice over.

@@ -34,6 +34,9 @@
 //! placement on an account at its last percent for its class while
 //! another had room says `last=1`; the order never makes one, and a live
 //! one the caller acts on rolls the ladder back (`take_placed_last`).
+//! Each live pick the caller acts on is written to `alloc_events` as a
+//! `routed` fact, so a live placement can be set against its
+//! `sched.route.shadow` line later.
 
 use marspot_agent::sched::forecast::Forecast;
 use marspot_agent::sched::level1::Scenarios;
@@ -234,7 +237,7 @@ mod others;
 #[path = "allocation_route_probe.rs"]
 mod probe;
 pub(super) use probe::probe;
-pub(in crate::plugins) use live::Pick;
+pub(in crate::plugins) use live::{Caller, Pick, ROUTED};
 pub(super) use live::{live_placed, set_live, take_placed_last};
 use live::live_pick;
 pub(super) use others::others_now;

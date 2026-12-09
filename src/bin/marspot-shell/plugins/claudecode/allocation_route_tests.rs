@@ -47,12 +47,15 @@ fn sched_route_shadow_places_a_batch_across_passes_and_logs_the_table() {
     let (_, live) = shadow_pane("refused", 8, Class::Plain, 0.004, Some(2), Some(2), later + 1);
     assert_eq!(live, Pick::To { to: 4, last: false, short: false });
     assert!(live_placed(later + 1).is_empty(), "a pick the caller may still drop is not counted");
-    assert_eq!(live.used_if(|t| t != 4, later + 1), None, "a pick the caller filters out is not used");
+    let dir = std::env::temp_dir().join(format!("marspot-route-{}", std::process::id()));
+    let by = Caller { dir: &dir, kind: "refused", sid: 8, class: Class::Plain, today: Some(2), did: "move" };
+    assert_eq!(live.used_if(|t| t != 4, later + 1, &by), None, "a pick the caller filters out is not used");
     assert!(live_placed(later + 1).is_empty());
-    assert_eq!(live.used_if(|_| true, later + 1), Some(4));
+    assert_eq!(live.used_if(|_| true, later + 1, &by), Some(4));
     assert_eq!(live_placed(later + 1), vec![(later + 1, 4, false)]);
     assert!(take_placed_last().is_empty(), "not at the last percent");
     assert!(live_placed(later + 3700).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
     set_live(false);
     take_decided();
     // a clicked pane is in the plan's input already: the next table does

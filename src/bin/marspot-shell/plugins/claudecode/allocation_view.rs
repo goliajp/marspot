@@ -16,6 +16,7 @@ use marspot_term::id_hash::IdMap;
 use super::allocation_inputs::{AccountIn, Snapshot};
 use super::fable_need::FABLE;
 use super::quota::helper_pick::{Placed, unread_pick};
+use super::allocation_route::Caller;
 use super::quota::{Move, Room};
 use crate::plugins::allocation::choose::{MUST_LAST_H, Mover, loads_split};
 use crate::plugins::allocation::helper::{Placement, Scene, place_by};
@@ -259,10 +260,12 @@ impl View {
     /// unless the table is live and its account has not refused the pane
     /// for `model`, the model it is judged as (its own cap counts for any
     /// model, not only Fable).
-    pub(super) fn routed(&self, rooms: &[(u8, Room)], kind: &str, sid: u64, from: u8, class: Class, model: Option<&str>, today: Option<u8>) -> Option<Move> {
+    pub(super) fn routed(&self, rooms: &[(u8, Room)], kind: &'static str, sid: u64, from: u8, class: Class, model: Option<&str>, today: Option<u8>) -> Option<Move> {
         let (line, live) = super::allocation_route::shadow_pane(kind, sid, class, self.rate_of(sid, class), Some(from), today, super::rooms::unix_now());
         marspot::lx_info!("sched.route.shadow", &line);
-        let to = live.used_if(|t| rooms.iter().any(|(n, r)| *n == t && !r.refused_for(model)), super::rooms::unix_now())?;
+        let dir = super::quota::helper_pick::events_dir();
+        let by = Caller { dir: &dir, kind, sid, class, today, did: "move" };
+        let to = live.used_if(|t| rooms.iter().any(|(n, r)| *n == t && !r.refused_for(model)), super::rooms::unix_now(), &by)?;
         Some(Move::To(to))
     }
 
