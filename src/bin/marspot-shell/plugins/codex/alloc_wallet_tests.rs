@@ -192,3 +192,44 @@ fn an_accounts_lot_is_dated_from_its_first_balance_in_the_shared_rollouts() {
     let (_, view) = wallets::all("codex").into_iter().find(|(p, _)| *p == 2).unwrap();
     assert_eq!(view.lot, Some(want));
 }
+
+/// Two panes on one account: a reply that carries the balance from
+/// before the other pane's charge is no reading, so each charge is
+/// counted once and the spends add up to the balance's drop; credits
+/// added, a rise past the last hour's charges, are taken; a restart
+/// goes on from the lowest balance with the day's spends.
+#[test]
+fn a_stale_balance_from_a_concurrent_reply_counts_no_charge_twice() {
+    let w = world("codex-wallet-stale");
+    let now = 1_795_900_000;
+    let other = w.rollout.with_file_name("rollout-2026-11-24T10-00-00-00000000-0000-7000-8000-000000000002.jsonl");
+    std::fs::write(&other, "{\"type\":\"session_meta\",\"payload\":{\"cwd\":\"/w/b\"}}\n").unwrap();
+    let start = now - H;
+    let two = |now: i64| Snapshot { now, feed_at: Some(now), accounts: accounts(now), panes: vec![pane(&w.rollout, start), PaneIn { sid: 488, ..pane(&other, start) }] };
+    let mut a = CodexAlloc::new(w.dir.clone());
+    a.observe(&two(now - 600));
+    append(&w.rollout, &[reading(now - 500, 100.0, r#""100.0""#)]);
+    append(&other, &[reading(now - 490, 100.0, r#""98.0""#)]);
+    a.observe(&two(now - 480));
+    // the first pane's next reply left before the other's charge; its next one after
+    append(&w.rollout, &[reading(now - 470, 100.0, r#""99.0""#), reading(now - 450, 100.0, r#""97.0""#)]);
+    a.observe(&two(now - 440));
+    assert_eq!(amounts(&w.dir, "spend"), ["amount=2.000000", "amount=1.000000"], "the stale 99 is no reading");
+
+    // credits added: far more than the last hour's charges
+    append(&other, &[reading(now - 400, 100.0, r#""597.0""#), reading(now - 390, 100.0, r#""596.0""#)]);
+    a.observe(&two(now - 380));
+    assert_eq!(amounts(&w.dir, "spend"), ["amount=2.000000", "amount=1.000000", "amount=1.000000"]);
+    assert!(rows(&w.dir, "wallet_drop").is_empty());
+
+    // a restart takes the lowest balance and the day's spends back
+    let mut again = CodexAlloc::new(w.dir.clone());
+    again.observe(&two(now - 300));
+    append(&w.rollout, &[reading(now - 200, 100.0, r#""596.5""#), reading(now - 100, 100.0, r#""595.0""#)]);
+    again.observe(&two(now));
+    assert_eq!(amounts(&w.dir, "spend").last().map(String::as_str), Some("amount=1.000000"), "counted from 596, the stale 596.5 is no reading");
+    assert_eq!(rows(&w.dir, "spend").len(), 4);
+    let (_, view) = wallets::all("codex").into_iter().find(|(p, _)| *p == 2).expect("published");
+    assert_eq!(view.balance, 595.0);
+    assert!((view.spent_24h - 5.0).abs() < 1e-9, "{view:?}");
+}

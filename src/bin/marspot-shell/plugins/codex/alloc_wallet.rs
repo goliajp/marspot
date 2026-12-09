@@ -10,6 +10,13 @@
 //! explains (credits ending, or another product spending them).  A
 //! balance that does not read is no reading: no fact, the last one held.
 //!
+//! Panes on one account reply concurrently, and a reply can carry the
+//! balance from before another pane's charge, so the readings in time
+//! order rise and fall.  A rise no larger than what the account spent
+//! and dropped in the last `STALE_S` is such a stale reading: no fact,
+//! the lower balance held.  Taking it would count the same charge again
+//! at the next reading.  A larger rise is credits added and is taken.
+//!
 //! The spend facts telescope: however many readings a pass skips, their
 //! sum over a span is the balance's drop over it.  A restart takes the
 //! last balance from the newest `spend` or `wallet_drop` fact, so the
@@ -41,6 +48,11 @@ const DROPS_FOR_S: i64 = 7 * DAY;
 /// Spends of the last day kept per account; a reply every few seconds
 /// for a day is far fewer.
 const SPENDS_KEPT: usize = 32_768;
+
+/// How far back the charges a stale reading may predate reach; the
+/// rollouts of 2026-12-06 to 12-08 read at most 156 credits above the
+/// lowest balance, far less than an hour of spending.
+const STALE_S: i64 = 3600;
 
 /// A week used at least this much is used up.
 const FULL: f64 = 1.0 - 1e-9;
@@ -154,6 +166,14 @@ fn homes(state: &Path) -> PathBuf {
     state.join("home")
 }
 
+impl Acct {
+    /// What the account spent and dropped after `from`.
+    fn charged_since(&self, from: i64) -> f64 {
+        let after = |q: &VecDeque<(i64, f64)>| q.iter().rev().take_while(|(at, _)| *at > from).map(|(_, x)| x).sum::<f64>();
+        after(&self.spends) + after(&self.drops)
+    }
+}
+
 fn push_capped(q: &mut VecDeque<(i64, f64)>, item: (i64, f64), cap: usize) {
     if q.len() >= cap {
         q.pop_front();
@@ -209,6 +229,9 @@ impl CodexAlloc {
             a.spending_told = false;
         }
         let Some(balance) = s.balance else { return Some(0.0) };
+        if a.balance.is_some_and(|was| balance > was && balance - was <= a.charged_since(s.at - STALE_S)) {
+            return Some(0.0);
+        }
         let drop = a.balance.map_or(0.0, |was| was - balance);
         a.balance = Some(balance);
         self.wallets.lots.sighted(s.profile, s.at, balance, now, log);
