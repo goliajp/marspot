@@ -52,6 +52,8 @@ pub struct Planned {
     pub dead_at: i64,
     pub gain: f64,
     pub gain_eff: f64,
+    /// A first switch the search placed on its target's renewal.
+    pub on_renewal: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -151,19 +153,24 @@ impl Standing {
             let j = input.accounts.iter().position(|a| a.q.id == s.to)?;
             let open_h = ((s.open_at - now) as f64 / 3600.0).max(0.0);
             let at = if s.order == 0 {
+                if input.panes[p].on != s.from {
+                    return None;
+                }
                 let at = g.cuts.iter().position(|c| *c >= open_h - SECOND_H).unwrap_or(0).max(g.first[p]);
-                // a return to an account renewing inside the horizon is
-                // admitted from its renewal, as the search proposed it.  Its
-                // window may open well before that, a lead before the source's
-                // deadline, and then it falls on the renewal's cut: mapped
-                // to the cut its window opens at, it would not hold a second
-                // after the search and every pass would search again
+                let (now_in, after) = (g.admits(input, p, j), g.admits_after_renewal(input, p, j));
+                // a return the search placed on its target's renewal is
+                // admitted from there.  Its window may open well before that,
+                // a lead before the source's deadline, and then it falls on
+                // the renewal's cut: mapped to the cut its window opens at, it
+                // would not hold a second after the search and every pass
+                // would search again.  A switch placed earlier whose target
+                // stopped taking the pane since is not put off to the renewal:
+                // it no longer holds, and a search may find a target now
                 let at = match g.renews[j] {
-                    Some(r) if r > at && !g.admits(input, p, j) && g.admits_after_renewal(input, p, j) => r,
+                    Some(r) if s.on_renewal && r > at && !now_in && after => r,
                     _ => at,
                 };
-                let renewed = g.renews[j].is_some_and(|r| at >= r) && g.admits_after_renewal(input, p, j);
-                if input.panes[p].on != s.from || !(g.admits(input, p, j) || renewed) {
+                if !(now_in || (after && g.renews[j].is_some_and(|r| at >= r))) {
                     return None;
                 }
                 at
@@ -284,7 +291,7 @@ impl Standing {
             .switches
             .iter()
             .take(SWITCHES_CAP)
-            .map(|s| Planned { sid: s.sid, from: s.from, to: s.to, order: s.order, open_at: at(s.t_open), dead_at: at(s.t_dead), gain: s.gain, gain_eff: s.gain_eff })
+            .map(|s| Planned { sid: s.sid, from: s.from, to: s.to, order: s.order, open_at: at(s.t_open), dead_at: at(s.t_dead), gain: s.gain, gain_eff: s.gain_eff, on_renewal: s.on_renewal })
             .collect();
     }
 }

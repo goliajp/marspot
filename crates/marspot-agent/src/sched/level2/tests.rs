@@ -195,7 +195,7 @@ fn sched_level2_a_second_switch_keeps_the_whole_dwell_after_the_first() {
     let i = input(&a, &p);
     let g = Grid::new(&i);
     let now = 1_800_000_000;
-    let planned = |order: u8, from: u8, to: u8, open_at: i64| standing::Planned { sid: 10, from, to, order, open_at, dead_at: open_at + 3600, gain: 0.01, gain_eff: 0.0 };
+    let planned = |order: u8, from: u8, to: u8, open_at: i64| standing::Planned { sid: 10, from, to, order, open_at, dead_at: open_at + 3600, gain: 0.01, gain_eff: 0.0, on_renewal: false };
     let mut st = Standing::default();
     st.switches = vec![planned(0, 1, 2, now), planned(1, 2, 3, now + (DWELL_H * 3600.0) as i64)];
     let s = st.schedules(&i, &g, now).expect("the structure holds");
