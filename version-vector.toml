@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1525"  # a codex balance read stale by a concurrent reply makes no spend fact
+shell   = "0.7.1526"  # codex spend and wallet_drop facts are dropped only past the day's 4 MiB, not at a share
 core    = "0.12.981"  # version_hint gains clear() for tests that start from no handover
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock
