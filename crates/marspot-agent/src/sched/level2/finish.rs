@@ -66,7 +66,12 @@ pub(super) fn plan(e: &mut Eval, best: &[Sched], mode: Mode, active: usize, char
             // of a target that does not take the pane now never opens before
             // the renewal: whatever executes the window moves the pane once
             // it opens.  One whose target takes it now may open earlier and
-            // use up what lapses there
+            // use up what lapses there.  Such a return is past the source's
+            // deadline only when it is the pane's first allowed moment; its
+            // window then closes as it opens.  While the executor acts it
+            // holds a window that opens later until its notice runs out
+            // (`drive::notices::holds`); at shadow nothing holds it, and the
+            // first pass at the renewal calls it missed
             let waits = on_renewal && !g.admits(input, p, hop.to as usize);
             let floor = if late && !waits { t_open.min(pane.earliest_h.max(0.0)) } else { t_open };
             let w = if late { (t_dead - floor).min(lead(pane)) } else { t_dead - t_open };

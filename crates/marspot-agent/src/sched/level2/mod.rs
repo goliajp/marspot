@@ -290,5 +290,6 @@ impl Sched {
 #[cfg(test)] mod rows_tests;
 #[cfg(test)] mod scene_tests;
 #[cfg(test)] mod soft_day_tests;
+#[cfg(test)] mod renewal_tests;
 #[cfg(test)] mod unheld_tests;
 #[cfg(test)] pub(crate) mod tests;
