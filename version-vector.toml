@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1548"  # the shared settings watch only says a changed model and never writes it back
+shell   = "0.7.1549"  # a relaunched claude whose effort was never seen starts at medium
 core    = "0.12.989"  # the model setting row says it only confirms /model
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock

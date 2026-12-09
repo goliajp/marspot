@@ -25,6 +25,16 @@ use super::statusline::model_push_dir;
 /// observed. claude's own alias for its current Opus.
 pub(in crate::plugins) const DEFAULT_MODEL: &str = "opus";
 
+/// The effort a claude starts at when the one its session ran at was
+/// never observed, so a launch never falls to the shared settings
+/// file's.
+pub(in crate::plugins) const DEFAULT_EFFORT: &str = "medium";
+
+/// The effort to name on a launch: the observed one, else the default.
+pub(in crate::plugins) fn effort_or_default(effort: Option<&str>) -> &str {
+    effort.unwrap_or(DEFAULT_EFFORT)
+}
+
 /// Where a launch's model came from, as the log says it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::plugins) enum Source {

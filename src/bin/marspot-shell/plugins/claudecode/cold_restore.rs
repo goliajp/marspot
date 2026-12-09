@@ -263,9 +263,7 @@ pub(super) fn cold_restore_op(sid: u64, uuid: &str, config_dir: Option<&str>, sh
     cmd = crate::plugins::peerbus::claude_mcp::with_config(cmd);
     cmd = cmd.arg("--resume").arg(uuid).in_dir(project_dir);
     cmd = cmd.arg("--model").quoted_arg(choice.model.clone()?);
-    if let Some(effort) = &choice.effort {
-        cmd = cmd.arg("--effort").arg(effort.clone());
-    }
+    cmd = cmd.arg("--effort").arg(super::launch_model::effort_or_default(choice.effort.as_deref()).to_string());
     let flags = crate::plugins::handoff::launch_flags::for_start(Some(sid), crate::plugins::handoff::Agent::Claude, project_dir);
     let line = flags.append(cmd).to_bytes()?;
     let pid = shell.pid;
