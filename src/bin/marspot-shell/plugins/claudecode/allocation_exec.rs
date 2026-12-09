@@ -85,7 +85,7 @@ pub(in crate::plugins::claudecode) use person::Person;
 pub(in crate::plugins::claudecode) use handed::{Told, tell};
 #[cfg(test)]
 pub(in crate::plugins::claudecode) use follow::take_counting;
-pub(in crate::plugins::claudecode) use timed::{open_word, publish_open};
+pub(in crate::plugins::claudecode) use timed::{open_at, open_word, publish_open};
 use act::moment;
 use timed::Noticed;
 

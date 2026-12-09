@@ -88,6 +88,7 @@ mod allocation_usage;
 mod allocation_view;
 pub(in crate::plugins) mod allocation_route;
 mod alloc_gate;
+mod alloc_interrupted;
 mod alloc_moves;
 mod alloc_order;
 mod worker_loop;
@@ -347,6 +348,7 @@ mod tests {
     mod fable_refused;
     mod manual_picks;
     mod hand_starts;
+    mod interrupted_moves;
     mod login_holds;
     mod login_recorded;
     mod relaunch_holds;

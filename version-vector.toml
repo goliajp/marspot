@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1519"  # refusals after a short placement or of the five-hour window do not roll the table back
+shell   = "0.7.1520"  # a move of a pane with background tasks running records an interrupted fact
 core    = "0.12.981"  # version_hint gains clear() for tests that start from no handover
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock
