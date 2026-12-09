@@ -1,9 +1,9 @@
 //! A return to an account once it renews, off an account that empties
-//! later: the switch is planned on the renewal's cut, while its window
-//! opens at the pane's first moment, a lead before the source's deadline
-//! being longer than the wait.  With only the clock moving the plan still
-//! holds: the switch is found again on the renewal's cut, not on the cut
-//! its window opens at, where the account does not take the pane yet.
+//! later: the switch is planned on the renewal's cut, and its window opens
+//! there too, though a lead before the source's deadline reaches back past
+//! now: whatever executes the window would move the pane onto an account
+//! that does not take it yet.  With only the clock moving the plan still
+//! holds: the switch is found again on the renewal's cut.
 //! Two reasons the account takes the pane only from its renewal: the pane
 //! left it a moment ago, or it reads its last percent with none of it
 //! for plain panes while Fable is protected (2026-12-08).
@@ -16,8 +16,10 @@ use super::gone::moved;
 use super::grid::Grid;
 use super::standing::Standing;
 use super::tests::{acct, input, pane};
+use super::exec::{self, At, Deadlines, Would};
+use super::standing::Ended;
 use super::{Account, FableGuard, Input, Pane, pass};
-use crate::sched::drive::Obs;
+use crate::sched::drive::{Obs, Watch, watches};
 use crate::sched::drive::frames::{Frame, every};
 
 const T0: i64 = 1_000_000;
@@ -65,7 +67,7 @@ fn holds_while_only_the_clock_moves(why: Why) {
     let sw = r.plan.switches.iter().find(|s| s.sid == 482).unwrap_or_else(|| panic!("no return planned: {:?}", r.plan.switches));
     assert_eq!(sw.to, 10);
     assert!(sw.on_renewal, "planned on P10's renewal: {sw:?}");
-    assert!(sw.t_open < RENEWS_H - 0.5, "the window opens well before the renewal: {sw:?}");
+    assert!(sw.t_open >= RENEWS_H - 1e-9 && sw.t_dead >= sw.t_open, "the window opens at the renewal, not before: {sw:?}");
     for dt in [1, 2, 60, 1800] {
         let (aa, pp) = moved(&a, &p, dt as f64 / 3600.0);
         let i = on(why, &aa, &pp);
@@ -160,4 +162,42 @@ fn sched_level2_a_switch_whose_target_fell_to_its_last_percent_is_not_put_off_to
         Err(e) => e,
     };
     assert!(ended.cancelled.contains(&(482, "target fails a filter")), "{ended:?}");
+}
+
+/// The executor's watches of a full pass at `T0`.
+fn watched(i: &Input, st: &mut Standing) -> Vec<Watch> {
+    let r = pass::full(st, i, 1, T0);
+    watches(&r.plan, i, &Ended::default(), T0, 8, &mut Deadlines::default(), &mut Vec::new())
+}
+
+/// The 2026-12-08 return: the executor's window and the standing plan's
+/// open no earlier than P10's renewal, and a minute on the executor waits.
+#[test]
+fn sched_level2_a_return_on_a_renewal_is_not_executed_before_it() {
+    for why in [Why::Left, Why::AtLast] {
+        let (a, p) = scene(why);
+        let i = on(why, &a, &p);
+        let mut st = Standing::default();
+        let w = watched(&i, &mut st).into_iter().find(|w| w.sid == 482).expect("the return is watched");
+        let renews = T0 + (RENEWS_H * 3600.0) as i64;
+        assert!(w.w.open_at >= renews - 1 && w.w.dead_at >= w.w.open_at, "{:?}", w.w);
+        assert_eq!(exec::decide(&w.w, &At { at: T0 + 60, typed_at: None }), Would::Wait);
+        assert_eq!(exec::decide(&w.w, &At { at: renews - 2, typed_at: None }), Would::Wait);
+        let planned = st.switches.iter().find(|s| s.sid == 482 && s.order == 0).expect("the return stands");
+        assert!(planned.on_renewal && planned.open_at >= renews - 1, "{planned:?}");
+    }
+}
+
+/// A move onto an account with room now, not placed on its renewal: its
+/// window opens at once, as before.
+#[test]
+fn sched_level2_a_move_not_on_a_renewal_opens_as_planned() {
+    let a = vec![acct(2, 0.08, 0.0, 100.0), acct(10, 0.5, 0.0, RENEWS_H)];
+    let mut leaver = pane(482, 2, false, 0.0, 0.01);
+    leaver.clean_per_h = 0.1;
+    let p = vec![leaver, pane(483, 2, false, 0.0, 0.002)];
+    let i = on(Why::AtLast, &a, &p);
+    let w = watched(&i, &mut Standing::default()).into_iter().find(|w| w.sid == 482).expect("the move is watched");
+    assert_eq!(w.w.open_at, T0, "{:?}", w.w);
+    assert_eq!(exec::decide(&w.w, &At { at: T0 + 60, typed_at: None }), Would::Notify);
 }

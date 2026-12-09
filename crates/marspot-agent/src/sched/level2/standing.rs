@@ -159,13 +159,16 @@ impl Standing {
                 let at = g.cuts.iter().position(|c| *c >= open_h - SECOND_H).unwrap_or(0).max(g.first[p]);
                 let (now_in, after) = (g.admits(input, p, j), g.admits_after_renewal(input, p, j));
                 // a return the search placed on its target's renewal is
-                // admitted from there.  Its window may open well before that,
-                // a lead before the source's deadline, and then it falls on
-                // the renewal's cut: mapped to the cut its window opens at, it
-                // would not hold a second after the search and every pass
-                // would search again.  A switch placed earlier whose target
-                // stopped taking the pane since is not put off to the renewal:
-                // it no longer holds, and a search may find a target now
+                // admitted from there.  Its window opens at the renewal when
+                // the target did not take the pane at planning; one planned
+                // while the target still took it opens a lead before the
+                // source's deadline, and if the target has stopped taking the
+                // pane since, it falls on the renewal's cut: mapped to the cut
+                // its window opens at, it would not hold a second after the
+                // search and every pass would search again.  A switch placed
+                // earlier whose target stopped taking the pane since is not
+                // put off to the renewal: it no longer holds, and a search
+                // may find a target now
                 let at = match g.renews[j] {
                     Some(r) if s.on_renewal && r > at && !now_in && after => r,
                     _ => at,
