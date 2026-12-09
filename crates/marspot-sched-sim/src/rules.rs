@@ -70,7 +70,8 @@ pub fn cmd(args: &[String]) -> Result<String, String> {
     };
     let span = (at("--from")?.unwrap_or(i64::MIN), at("--to")?.unwrap_or(i64::MAX));
     let text = crate::genload::read_trace(Path::new(path)).map_err(|e| format!("{path}: {e}"))?;
-    Ok(report(&text, span))
+    let days = crate::days::line(&[Path::new(path)], &text, crate::days::Form::Events, Some("claude"), span);
+    Ok(format!("{days}\n{}", report(&text, span)))
 }
 
 #[cfg(test)]

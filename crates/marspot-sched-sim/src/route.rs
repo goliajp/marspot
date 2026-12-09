@@ -210,7 +210,8 @@ pub fn cmd(args: &[String]) -> Result<String, String> {
         return Err(USAGE.into());
     }
     let events = crate::genload::read_trace(Path::new(dir)).map_err(|e| format!("{dir}: {e}"))?;
-    Ok(report(&events, &logs, (from, to)))
+    let days = crate::days::line(&[Path::new(dir)], &events, crate::days::Form::Events, Some("claude"), (from, to));
+    Ok(format!("{days}\n{}", report(&events, &logs, (from, to))))
 }
 
 #[cfg(test)]

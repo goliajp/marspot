@@ -135,6 +135,11 @@ pub fn run(a: &Args) -> Result<String, String> {
     let o = sim::run(&cfg);
     let secs = t0.elapsed().as_secs_f64();
     let mut s = format!("policy={} world={name} seed={} weeks={} counted_days={:.2} profile={} past_day={} measured={}\n", a.policy.name(), a.seed, script.end as f64 / 604_800.0, o.days, a.profile.word(), a.past_day, a.measured);
+    if def.is_none() {
+        let paths: Vec<&std::path::Path> = a.traces.iter().map(PathBuf::as_path).collect();
+        s.push_str(&crate::days::line(&paths, &trace_text, crate::days::Form::Trace, None, (i64::MIN, i64::MAX)));
+        s.push('\n');
+    }
     s.push_str("week\tlapse_w\tlapse_f\tlapse_w_chg\tlapse_f_chg\tunmet\tunmet_att\trefusals\trefusal_pts\tswitches\tswitch_pts\tcredits_pts\ttotal_pts\tused_pts\tpanes\n");
     for (k, w) in o.weeks.iter().enumerate() {
         s.push_str(&row(&(k + warmup).to_string(), w));

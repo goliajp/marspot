@@ -172,8 +172,12 @@ pub fn beside(text: &str, events: &str, t1: i64) -> Result<Beside, String> {
 /// The report of `beside`, every difference listed; `lines`: with both
 /// inputs lines of each.
 pub fn report(text: &str, events: &str, t1: i64, lines: bool) -> Result<String, String> {
+    Ok(report_of(&beside(text, events, t1)?, lines))
+}
+
+/// The report of `b`.
+pub fn report_of(b: &Beside, lines: bool) -> String {
     use std::fmt::Write;
-    let b = beside(text, events, t1)?;
     let mut s = format!("beside the record {}..{}: {} logged decisions looked at, {} decided alike\n", b.span.0, b.span.1, b.looked, b.same);
     for (k, (count, t, sid)) in &b.fields {
         let _ = writeln!(s, "  input {k}: differs at {count} of {} (first at={t} sid={sid})", b.looked);
@@ -196,5 +200,5 @@ pub fn report(text: &str, events: &str, t1: i64, lines: bool) -> Result<String, 
     for (t, sid, to, why) in &b.carries {
         let _ = writeln!(s, "  carried at={t} sid={sid} to={to} why={why}");
     }
-    Ok(s)
+    s
 }

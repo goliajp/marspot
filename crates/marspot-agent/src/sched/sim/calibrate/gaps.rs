@@ -4,6 +4,12 @@
 //! kind's first drop of the day and the count covers the rest of that
 //! day, so a span is short of those rows where it overlaps the time
 //! from the stamp to the day's end.
+//!
+//! A day of the span with no file at all (deleted, or the app was not
+//! running) is short of everything: `Absent` names those days, as day
+//! files missing when the reader listed the files, or as days without a
+//! row of the event log when it had only rows, where a missing file and
+//! an empty one look alike.
 
 use crate::sched::sim::trace::get;
 
@@ -30,14 +36,44 @@ pub fn gaps(rows: &[(i64, &str, &str)], agent: &str, (t0, t1): (i64, i64)) -> Ve
     out
 }
 
+/// The days of a span with no record of the event log.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Absent {
+    /// Day files were listed: the days of the span with none.
+    NoFile(Vec<i64>),
+    /// Only rows were read: the days of the span without a row of the
+    /// event log, whose file was missing or empty.
+    NoRows(Vec<i64>),
+}
+
+/// The start of each day [t0, t1] reaches.
+pub fn days((t0, t1): (i64, i64)) -> impl Iterator<Item = i64> {
+    (t0.div_euclid(DAY_S)..=t1.div_euclid(DAY_S)).map(|d| d * DAY_S)
+}
+
+/// The days of [t0, t1] whose start is not among `present`.
+pub fn absent(present: &[i64], span: (i64, i64)) -> Vec<i64> {
+    days(span).filter(|d| !present.contains(d)).collect()
+}
+
 /// One line saying whether the span's days are whole, and where not,
-/// which kinds each day is short of and by how many rows.
-pub fn note(gaps: &[Gap]) -> String {
-    if gaps.is_empty() {
-        return "days complete: no rows dropped".into();
+/// which kinds each day is short of and by how many rows, and which
+/// days have no file (`no_file`) or, read from rows alone, no row of
+/// the event log (`no_rows`).
+pub fn note(gaps: &[Gap], absent: &Absent) -> String {
+    let (none, word, caveat) = match absent {
+        Absent::NoFile(d) => (d, "no_file", ""),
+        Absent::NoRows(d) => (d, "no_rows", " (read from rows alone: a day without rows had its file missing or empty, which rows cannot tell apart)"),
+    };
+    if gaps.is_empty() && none.is_empty() {
+        let whole = if word == "no_file" { "no day file missing" } else { "every day has rows of the event log" };
+        return format!("days complete: no rows dropped, {whole}{caveat}");
     }
-    let words: Vec<String> = gaps.iter().map(|g| format!("day={} {}:{}", g.day, g.kind, g.lines)).collect();
-    format!("days INCOMPLETE: {}", words.join(" "))
+    let mut words: Vec<(i64, String)> = gaps.iter().map(|g| (g.day, format!("day={} {}:{}", g.day, g.kind, g.lines))).collect();
+    words.extend(none.iter().map(|d| (*d, format!("day={d} {word}"))));
+    words.sort_by_key(|w| w.0);
+    let words: Vec<String> = words.into_iter().map(|w| w.1).collect();
+    format!("days INCOMPLETE: {}{caveat}", words.join(" "))
 }
 
 #[cfg(test)]
@@ -58,10 +94,28 @@ mod tests {
         ];
         let g = gaps(&rows, "windowed", (D, D + DAY_S));
         assert_eq!(g, [Gap { day: D, kind: "gate".into(), lines: 24 }, Gap { day: D, kind: "plan".into(), lines: 2 }]);
-        assert_eq!(note(&g), format!("days INCOMPLETE: day={D} gate:24 day={D} plan:2"));
+        assert_eq!(note(&g, &Absent::NoFile(vec![])), format!("days INCOMPLETE: day={D} gate:24 day={D} plan:2"));
         assert_eq!(gaps(&rows, "windowed", (D + 85_000, D + 2 * DAY_S)).len(), 2, "the rest of the day after the stamp");
         assert!(gaps(&rows, "windowed", (D, D + 70_000)).is_empty(), "before the first drop");
         assert!(gaps(&rows, "windowed", (D + DAY_S, D + 2 * DAY_S)).is_empty(), "the next day");
-        assert_eq!(note(&[]), "days complete: no rows dropped");
+        assert_eq!(note(&[], &Absent::NoFile(vec![])), "days complete: no rows dropped, no day file missing");
+    }
+
+    /// A day of the span with no file is named apart from a day with
+    /// dropped rows, in day order; read from rows alone, the line says
+    /// what rows cannot tell.
+    #[test]
+    fn sched_gaps_name_a_day_without_a_file_apart_from_dropped_rows() {
+        let span = (D + 3_600, D + 2 * DAY_S + 60);
+        assert_eq!(days(span).collect::<Vec<_>>(), [D, D + DAY_S, D + 2 * DAY_S]);
+        let missing = absent(&[D, D + 2 * DAY_S], span);
+        assert_eq!(missing, [D + DAY_S]);
+        let g = [Gap { day: D + 2 * DAY_S, kind: "gate".into(), lines: 3 }];
+        assert_eq!(note(&g, &Absent::NoFile(missing.clone())), format!("days INCOMPLETE: day={} no_file day={} gate:3", D + DAY_S, D + 2 * DAY_S));
+        assert_eq!(note(&[], &Absent::NoFile(missing.clone())), format!("days INCOMPLETE: day={} no_file", D + DAY_S));
+        let rows = note(&[], &Absent::NoRows(missing));
+        assert!(rows.starts_with(&format!("days INCOMPLETE: day={} no_rows (read from rows alone", D + DAY_S)), "{rows}");
+        assert!(note(&[], &Absent::NoRows(vec![])).starts_with("days complete: no rows dropped, every day has rows of the event log (read from rows alone"));
+        assert_eq!(absent(&[], (D + 10, D + 20)), [D], "a span inside one day reaches that day");
     }
 }

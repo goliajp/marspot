@@ -118,5 +118,6 @@ pub fn cmd(args: &[String]) -> Result<(bool, String), String> {
         made.push(measures(&sim::trace::read(&lines)?, from, end));
     }
     let (pass, t) = table(&real, &made);
-    Ok((pass, format!("world={name} seeds={seeds} span_days={:.2} {sample}\n{t}", (end - from) as f64 / DAY_S as f64)))
+    let days = crate::days::line(&[Path::new(path)], &text, crate::days::Form::Trace, None, (from, end));
+    Ok((pass, format!("world={name} seeds={seeds} span_days={:.2} {sample}\n{days}\n{t}", (end - from) as f64 / DAY_S as f64)))
 }

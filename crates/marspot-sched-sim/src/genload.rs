@@ -101,15 +101,14 @@ pub fn gen_cmd(args: &[String]) {
 }
 
 /// `gen-check <trace> [--seeds N] [--world W]`: the quantile table and
-/// PASS or FAIL; exits 1 on FAIL.
-pub fn check_cmd(args: &[String]) -> bool {
+/// PASS or FAIL, true on PASS.
+pub fn check_cmd(args: &[String]) -> (bool, String) {
     let Some(path) = args.first() else { fail("usage: sched-sim gen-check <trace> [--seeds N] [--world W]") };
     let (text, fit) = load(path);
     let seeds = flag(args, "--seeds").map_or(20, num);
     let rows = r#gen::check(&text, &fit, pick(flag(args, "--world").unwrap_or("base")), seeds);
-    print!("{}", describe(&fit));
-    print!("{}", r#gen::table(&rows));
-    rows.iter().all(|r| r.pass)
+    let days = crate::days::line(&[Path::new(path)], &text, crate::days::Form::Trace, None, (fit.start, fit.end));
+    (rows.iter().all(|r| r.pass), format!("{}{days}\n{}", describe(&fit), r#gen::table(&rows)))
 }
 
 fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
