@@ -225,7 +225,8 @@ fn marspot_s_hook_under_any_matcher_or_in_the_working_directory_s_settings_is_no
 
 /// A session of either class is given crossSessionInbound "accept",
 /// unless the account's settings, when the session reads them, name a
-/// value of their own; a project's value does not count.
+/// value of their own; a project's "accept" does not count (a stricter
+/// project value is tested below).
 #[test]
 fn every_session_is_given_inbound_accept_unless_the_person_set_a_value() {
     let d = dir();
@@ -234,7 +235,7 @@ fn every_session_is_given_inbound_accept_unless_the_person_set_a_value() {
     let (account, work) = (d.join("account"), d.join("work"));
     std::fs::create_dir_all(&account).unwrap();
     std::fs::create_dir_all(work.join(".claude")).unwrap();
-    std::fs::write(work.join(".claude/settings.json"), r#"{"crossSessionInbound": "hold"}"#).unwrap();
+    std::fs::write(work.join(".claude/settings.json"), r#"{"crossSessionInbound": "accept"}"#).unwrap();
     let given = |config: &Path, sources: Option<&str>, class: Class| {
         let args = sources.map_or_else(Vec::new, |s| v(&["--setting-sources", s]));
         let m = Meta { config_dir: config.to_path_buf(), cwd: work.clone(), class, ..meta(args, true, Control::Full) };
@@ -254,6 +255,39 @@ fn every_session_is_given_inbound_accept_unless_the_person_set_a_value() {
     for text in ["{", "[]"] {
         std::fs::write(account.join("settings.json"), text).unwrap();
         assert_eq!(given(&account, None, Class::Bypass), None, "{text}");
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+/// A stricter value in the working directory's project or local
+/// settings, when the session reads that source, is left to stand: the
+/// file written for the session names no value then.  A project file
+/// that cannot be read as an object counts the same way.
+#[test]
+fn a_stricter_project_value_is_not_overruled() {
+    let d = dir();
+    let root = Root::new(d.join("root")).unwrap();
+    let peer = Some(Path::new("/x/marspot-peer"));
+    let (account, work) = (d.join("account"), d.join("work"));
+    std::fs::create_dir_all(&account).unwrap();
+    std::fs::create_dir_all(work.join(".claude")).unwrap();
+    let given = |sources: Option<&str>| {
+        let args = sources.map_or_else(Vec::new, |s| v(&["--setting-sources", s]));
+        let m = Meta { config_dir: account.clone(), cwd: work.clone(), class: Class::Bypass, ..meta(args, true, Control::Full) };
+        let out = launch_args(&root, &m, peer).unwrap();
+        read(after(&out, "--settings").unwrap()).str_at("crossSessionInbound").map(str::to_string)
+    };
+    for (file, source) in [("settings.json", "project"), ("settings.local.json", "local")] {
+        let f = work.join(".claude").join(file);
+        for text in [r#"{"crossSessionInbound": "hold"}"#, r#"{"crossSessionInbound": "refuse"}"#, "{", "[]"] {
+            std::fs::write(&f, text).unwrap();
+            assert_eq!(given(None), None, "{file}: {text}");
+            assert_eq!(given(Some(source)), None, "{file}: {text}, its source named");
+            assert_eq!(given(Some("user")), Some("accept".into()), "{file}: {text}, its source not read");
+        }
+        std::fs::write(&f, r#"{"model": "opus"}"#).unwrap();
+        assert_eq!(given(None), Some("accept".into()), "{file} names no value");
+        std::fs::remove_file(&f).unwrap();
     }
     std::fs::remove_dir_all(d).unwrap();
 }
