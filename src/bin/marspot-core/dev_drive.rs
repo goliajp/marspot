@@ -3,6 +3,9 @@
 use super::pane_control::Route;
 use super::*;
 
+#[path = "dev_wheel.rs"]
+mod dev_wheel;
+
 impl CoreApp {
     /// Dev seam (`MARSPOT_DEV_DRAG`) — see the call site.
     ///

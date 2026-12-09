@@ -11,7 +11,8 @@
 //! `MARSPOT_DEV_SANDBOX` is set.  Steps are separated by `;`: a command
 //! as `Command` prints (`Settings`, `FocusPane(1)`), `wait:<ms>`, or
 //! keys typed as a person would (`type:<text>`, `key:return`; see
-//! `typing`).  Before the first step the installed menu is held to the
+//! `typing`), or a turn of the wheel (`wheel:<lines>`; see `wheel`).
+//! Before the first step the installed menu is held to the
 //! command table and the result logged as `DEV_MENU_AUDIT`.  A script
 //! handed over later ([`queue`]) is played after what is left of the
 //! one playing.
@@ -213,6 +214,12 @@ pub(crate) fn play(target: &AnyObject, nsapp: &NSApplication) {
     if let Some(ms) = step.strip_prefix("wait:") {
         return schedule(target, ms.parse::<f64>().map_or(STEP_GAP, |ms| ms / 1000.0));
     }
+    if let Some(lines) = step.strip_prefix("wheel:") {
+        if !lines.parse().is_ok_and(|n| wheel::turn(n, nsapp)) {
+            lx_event!("DEV_MENU_STEP_FAILED", "no wheel turn here, or no window", step = step.as_str());
+        }
+        return schedule(target, STEP_GAP);
+    }
     let typed = step.strip_prefix("type:").or_else(|| step.strip_prefix("key:").map(|k| typing::named(k).unwrap_or("\u{0}")));
     match typed {
         Some(text) if typing::type_text(text, nsapp) => {
@@ -225,3 +232,4 @@ pub(crate) fn play(target: &AnyObject, nsapp: &NSApplication) {
 }
 
 mod typing;
+mod wheel;
