@@ -11,13 +11,14 @@ use marspot::cc_usage::CcWindow;
 use marspot::ui::components::cc_usage_reset_lines::RESET_LINE;
 
 /// The account the panel draws at card `i`: the Claude feed's accounts
-/// first, then the Codex and Kimi feed's, as the cards are laid out.
+/// first, then the Codex, Kimi and Gemini feeds', as the cards are laid
+/// out.
 fn account_at(modal: &CcUsageModalState, i: usize) -> Option<&AccountResets> {
     let claude: Vec<&str> = modal.data.iter().flat_map(|d| d.accounts.iter()).map(|a| a.name.as_str()).collect();
     let rest: Vec<&str> = modal.codex.iter().flat_map(|d| d.accounts.iter()).map(|a| a.name.as_str()).collect();
     let (name, agents): (&str, &[&str]) = match i.checked_sub(claude.len()) {
         None => (claude[i], &["claude"]),
-        Some(j) => (rest.get(j)?, &["codex", "kimi"]),
+        Some(j) => (rest.get(j)?, marspot::ui::components::cc_usage_rows::CODEX_AGENTS),
     };
     modal.resets.iter().find(|a| a.name == name && agents.contains(&a.agent.as_str()))
 }

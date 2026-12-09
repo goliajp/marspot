@@ -105,6 +105,7 @@ pub mod cc;
 pub mod agent_resets;
 pub mod cc_usage;
 pub mod kimi_usage;
+pub mod gemini_usage;
 pub mod commands;
 pub mod control_deny;
 #[cfg(test)]
