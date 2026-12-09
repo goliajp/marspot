@@ -213,7 +213,12 @@ pub(crate) fn look(inner: &Inner, t: &mut Table) {
             let state = helper_state(live);
             inner.emit(Event::HelperState { h: HelperId(id), state, tag: h.tag.clone() });
         }
-        if len > 0 && live.state == State::AwaitingInput {
+        if let Some(at) = live.said_at {
+            live.said_at = crate::claude::prompt_after(&live.meta, at);
+        }
+        // a turn that ends with the result written is the end only when
+        // no message handed to the helper is still waiting for its turn
+        if len > 0 && live.state == State::AwaitingInput && live.said_at.is_none() {
             live.ending = true;
             inner.queue(Job::EndHelper(id, EndWhy::Done));
         } else if deadline(&live.meta).is_some_and(|d| d <= now) {
@@ -230,11 +235,18 @@ pub(crate) fn deadline(m: &Meta) -> Option<SystemTime> {
 
 /// End helper `id` for `why`, running or queued: its result and last
 /// screen are taken first, then its process is hung up and its records
-/// removed.  False when no such helper is known.
+/// removed.  False when no such helper is known, or when it is ended
+/// as done while a message handed to it still waits for its turn.
 pub(crate) fn finish(inner: &Inner, id: u64, why: EndWhy) -> bool {
     let taken = {
         let mut t = inner.table();
-        match t.sessions.get(&id) {
+        match t.sessions.get_mut(&id) {
+            // a `say` handed over after this end was queued waits for
+            // its turn: the helper is not done
+            Some(l) if l.meta.helper.is_some() && why == EndWhy::Done && l.said_at.is_some() => {
+                l.ending = false;
+                None
+            }
             Some(l) if l.meta.helper.is_some() => t.sessions.remove(&id).map(Ok),
             Some(_) => None,
             None => crate::helper_queue::take(&mut t, id).map(Err),

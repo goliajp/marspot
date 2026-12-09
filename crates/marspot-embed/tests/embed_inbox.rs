@@ -123,7 +123,21 @@ fn embed_an_ended_helper_is_found_by_its_tag_after_a_restart() {
 /// turn; addressed as a session it is not found.
 #[test]
 fn embed_a_say_to_a_helper_lands_between_turns() {
-    let sb = Sandbox::new();
+    say_between_turns(Sandbox::new());
+}
+
+/// The same, with an agent that takes its next message a second after
+/// its turn ends: the result is written and the agent waits for input
+/// in that second, and the helper must not be ended with the message
+/// still in its inbox.
+#[test]
+fn embed_a_helper_is_not_ended_before_it_takes_a_say() {
+    let mut sb = Sandbox::new();
+    sb.extra_env.push(("FAKE_EMBED_TAKE_S".into(), "1".into()));
+    say_between_turns(sb);
+}
+
+fn say_between_turns(sb: Sandbox) {
     let mut h = sb.host();
     std::fs::write(sb.hold(), "").unwrap();
     let a = h.cmd(&format!("helper host {} tb a long task", sb.work().display()));

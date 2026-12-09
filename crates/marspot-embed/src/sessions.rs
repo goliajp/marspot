@@ -113,9 +113,13 @@ impl Embed {
             // set before the write: the state change the message causes
             // may be read before the write returns
             let before = std::mem::replace(&mut live.tag, tag.clone());
-            (live.meta.clone(), before)
+            // read before the write: the prompt that takes the message
+            // is written after the agent reads it, so past this length
+            let said = helper.then(|| crate::claude::transcript_len(&live.meta));
+            let said_before = if helper { std::mem::replace(&mut live.said_at, said) } else { live.said_at };
+            (live.meta.clone(), before, said, said_before)
         };
-        let (meta, before) = meta;
+        let (meta, before, said, said_before) = meta;
         let e = match deliver(inner, &meta, text, when) {
             Ok(n) => return Ok(Ticket(n)),
             Err(e) => e,
@@ -125,6 +129,9 @@ impl Embed {
             // a say that came after this one and succeeded keeps its tag
             if live.tag == tag {
                 live.tag = before;
+            }
+            if helper && live.said_at == said {
+                live.said_at = said_before;
             }
         }
         Err(e.unwrap_or_else(not_found))

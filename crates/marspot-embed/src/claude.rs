@@ -5,7 +5,7 @@
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
-use marspot_adapters::claude::activity::activity_of;
+use marspot_adapters::claude::activity::{activity_of, record_type};
 use marspot_agent::state::Activity;
 
 use crate::meta::Meta;
@@ -109,6 +109,48 @@ fn tail(path: &Path) -> Option<String> {
     Some(String::from_utf8_lossy(&buf).into_owned())
 }
 
+/// The transcript's length now; 0 before it is written.
+pub(crate) fn transcript_len(m: &Meta) -> u64 {
+    std::fs::metadata(transcript(m)).map_or(0, |md| md.len())
+}
+
+/// Look for a prompt of the main conversation that begins at or after
+/// byte `from` of the transcript: `None` once one is there, else where
+/// to look from next time (the start of the first line not yet whole).
+/// A tool's result is a `user` record too, and is not a prompt.
+pub(crate) fn prompt_after(m: &Meta, from: u64) -> Option<u64> {
+    let Ok(mut f) = std::fs::File::open(transcript(m)) else { return Some(from) };
+    // one byte early: whether `from` is the start of a line
+    let start = from.saturating_sub(1);
+    if f.seek(SeekFrom::Start(start)).is_err() {
+        return Some(from);
+    }
+    let mut buf = Vec::new();
+    if f.read_to_end(&mut buf).is_err() {
+        return Some(from);
+    }
+    let mut at = 0;
+    if from > 0 {
+        // a line that began before `from` was written before the say
+        match buf.iter().position(|&b| b == b'\n') {
+            Some(nl) => at = nl + 1,
+            None => return Some(from),
+        }
+    }
+    while let Some(nl) = buf[at..].iter().position(|&b| b == b'\n') {
+        let line = String::from_utf8_lossy(&buf[at..at + nl]);
+        if is_prompt(&line) {
+            return None;
+        }
+        at += nl + 1;
+    }
+    Some(start + at as u64)
+}
+
+fn is_prompt(line: &str) -> bool {
+    record_type(line) == Some("user") && !line.contains(r#""isSidechain":true"#) && !line.contains(r#""type":"tool_result""#)
+}
+
 /// Whether the agent has a process younger than the transcript's last
 /// write: a tool running, rather than an approval waited on.
 fn young_child(agent_pid: i32, transcript: &Path) -> bool {
@@ -189,5 +231,43 @@ mod tests {
     fn a_project_directory_is_named_as_claude_names_it() {
         let d = project_dir(Path::new("/c"), Path::new("/no/such/dir.x_y"));
         assert_eq!(d, Path::new("/c/projects/-no-such-dir-x-y"));
+    }
+
+    /// A message handed over while a turn runs is taken by the first
+    /// prompt written past the length read at the handover: not by a
+    /// tool's result, a subagent's prompt, or a line already begun.
+    #[test]
+    fn a_say_is_taken_by_the_first_prompt_written_after_it() {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join(format!("embed-said-{}-{}", std::process::id(), marspot_peer::rand::hex(4)));
+        let mut m = meta(Class::Prompting);
+        m.config_dir = dir.join("config");
+        m.cwd = dir.clone();
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = transcript(&m);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        assert_eq!((transcript_len(&m), prompt_after(&m, 0)), (0, Some(0)), "no transcript yet");
+
+        let append = |s: &str| {
+            std::fs::OpenOptions::new().append(true).create(true).open(&path).unwrap().write_all(s.as_bytes()).unwrap()
+        };
+        append("{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"the task\"}}\n{\"type\":\"user\",\"mess");
+        // read in the middle of a line: that line was begun before
+        let said = transcript_len(&m);
+        assert_eq!(prompt_after(&m, said), Some(said));
+        append("age\":{\"role\":\"user\",\"content\":\"begun before\"}}\n");
+        let cursor = prompt_after(&m, said).unwrap();
+        assert_eq!(cursor, transcript_len(&m), "the begun line is passed over");
+        append("{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"content\":\"ok\"}]}}\n");
+        append("{\"type\":\"user\",\"isSidechain\":true,\"message\":{\"content\":\"sub\"}}\n");
+        append("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"done\"}]}}\n");
+        append("{\"type\":\"system\",\"subtype\":\"turn_duration\"}\n");
+        let cursor = prompt_after(&m, cursor).unwrap();
+        assert_eq!(cursor, transcript_len(&m), "no prompt yet");
+        append("{\"type\": \"user\", \"message\": {\"content\": \"the message\"}}");
+        assert_eq!(prompt_after(&m, cursor), Some(cursor), "a line not yet whole");
+        append("\n");
+        assert_eq!(prompt_after(&m, cursor), None);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

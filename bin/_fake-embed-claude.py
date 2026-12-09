@@ -37,6 +37,9 @@ Environment:
                      each turn (`turn<TAB>pid<TAB>text`) is appended to
   FAKE_EMBED_TURN_S  seconds a turn takes, default 1
   FAKE_EMBED_HOLD    while this file exists a turn does not end
+  FAKE_EMBED_TAKE_S  seconds the stand-in waits after a turn ends before
+                     it takes the next message, as an agent does on a
+                     loaded machine; default 0
   FAKE_EMBED_SLOW_START  when this file exists at start, the stand-in
                      waits half a second before anything else, as an
                      agent does on a loaded machine
@@ -88,6 +91,7 @@ config = sandboxed(os.environ["CLAUDE_CONFIG_DIR"])
 log = sandboxed(os.environ.get("FAKE_EMBED_LOG", "/tmp/fake-embed-claude.log"))
 turn_s = float(os.environ.get("FAKE_EMBED_TURN_S", "1"))
 hold = os.environ.get("FAKE_EMBED_HOLD")
+take_s = float(os.environ.get("FAKE_EMBED_TAKE_S", "0"))
 pid = os.getpid()
 slow = os.environ.get("FAKE_EMBED_SLOW_START")
 if slow and os.path.exists(slow):
@@ -264,6 +268,7 @@ if late and "--" in args and os.path.exists(late):
 if "--" in args:
     turn(" ".join(args[args.index("--") + 1:]))
 while True:
+    time.sleep(take_s)
     try:
         select.select([listener], [], [])
     except InterruptedError:

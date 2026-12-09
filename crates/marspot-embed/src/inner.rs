@@ -60,6 +60,11 @@ pub(crate) struct Live {
     /// a helper whose end is queued for the slow thread: its budget
     /// deadline no longer sets the watch thread's timeout
     pub ending: bool,
+    /// a helper's transcript read up to here for the prompt that takes
+    /// the last `say()` handed to it; `None` once that prompt is
+    /// written.  Until then the message waits in its agent's inbox, and
+    /// a turn that ends with the result written does not end the helper
+    pub said_at: Option<u64>,
 }
 
 impl Live {
@@ -83,6 +88,7 @@ impl Live {
             exits: Vec::new(),
             result_len: 0,
             ending: false,
+            said_at: None,
         }
     }
 }
