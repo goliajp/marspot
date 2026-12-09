@@ -66,12 +66,14 @@ pub fn from_marspot(from: &str) -> bool {
     from.starts_with("uds:") && from.rsplit('/').next().is_some_and(|f| f == NOTICE_SENDER || f == SHELL_SENDER)
 }
 
-/// A notice from marspot to the session at `socket`.  marspot acts for
-/// the person without asking, which `bypass` names.
+/// A notice from marspot to the session at `socket`.  marspot is no
+/// session and has no permission mode, so the notice states none;
+/// Claude Code delivers such a message where `crossSessionInbound` is
+/// "accept", which marspot keeps in the accounts' settings.
 pub fn notice(socket: &str, id: &str, text: &str) -> String {
     let dir = std::path::Path::new(socket).parent().map(|d| d.display().to_string()).unwrap_or_default();
     let from = format!("uds:{dir}/{NOTICE_SENDER}");
-    let h = Header { from: from.clone(), from_name: Some("marspot".into()), from_mode: Some(Mode::Bypass) };
+    let h = Header { from: from.clone(), from_name: Some("marspot".into()), from_mode: None };
     frame::user_line(&envelope::encode(&h, text), &from, Priority::Next, id)
 }
 
@@ -140,6 +142,15 @@ mod tests {
         assert!(silent.body.contains("without a text answer"), "{}", silent.body);
         let two = content(&relay("uds:/x.sock", None, &["q-11111111x".into(), "q-22222222y".into()], "a-3", How::Relay, "for my owner", false));
         assert!(two.body.starts_with("(marspot: turn text, not an answer:") && two.body.contains("q-111111, q-222222") && two.body.contains("marspot-in-reply-to: q-11111111x"), "{}", two.body);
+    }
+
+    /// marspot has no permission mode, so its own notice claims none.
+    #[test]
+    fn a_notice_from_marspot_states_no_permission_mode() {
+        let p = content(&notice("/tmp/cc-socks/1.sock", "n-1", "the session ended"));
+        assert_eq!((p.from.as_deref(), p.from_name.as_deref(), p.from_mode), (Some("uds:/tmp/cc-socks/marspot-mail.sock"), Some("marspot"), None));
+        assert!(!envelope::encode(&Header { from: "uds:/x.sock".into(), from_name: None, from_mode: None }, "b").contains("from-mode"));
+        assert!(from_marspot(p.from.as_deref().unwrap()));
     }
 
     #[test]

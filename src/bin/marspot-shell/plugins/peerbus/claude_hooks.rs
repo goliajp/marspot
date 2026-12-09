@@ -24,6 +24,7 @@ impl super::worker::Worker {
     /// alone says so again each pass.
     pub(super) fn reconcile_hooks(&mut self) {
         let mut notes = reconcile();
+        notes.extend(super::claude_inbound::reconcile());
         notes.extend(super::codex_config::reconcile());
         notes.extend(super::codex_locks::reconcile());
         notes.extend(super::gemini_config::reconcile());

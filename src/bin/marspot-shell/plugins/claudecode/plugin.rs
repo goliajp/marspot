@@ -156,6 +156,10 @@ impl Plugin for ClaudecodePlugin {
             for (sh_sid, cc_sid) in &result.new_mapping {
                 let prev = self.last_mapping.get(sh_sid);
                 if prev.map(|p| p != cc_sid).unwrap_or(true) {
+                    // its project's settings may hold messages from other sessions
+                    if let Some(dir) = result.new_meta.get(sh_sid).and_then(|m| m.project_dir.as_deref()) {
+                        crate::plugins::peerbus::claude_inbound::note_project(dir);
+                    }
                     host.log(
                         LogLevel::Info,
                         "session.bound",

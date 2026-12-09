@@ -18,6 +18,7 @@ mod bind;
 mod bind_settled;
 pub(crate) mod claude_mcp;
 mod claude_hooks;
+pub(crate) mod claude_inbound;
 mod clock;
 pub(crate) mod codex_approval;
 mod codex_config;

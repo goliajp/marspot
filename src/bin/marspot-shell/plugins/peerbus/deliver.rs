@@ -89,11 +89,13 @@ pub(super) fn other_class(f: &UserFrame, ours: Mode) -> bool {
 }
 
 /// `pair`: the sender is this session's helper or the session that
-/// started it, whose declared class may differ.
+/// started it, whose declared class may differ.  marspot's own notices
+/// state no class, since marspot is no session, and are let in.
 pub(super) fn admit(f: &UserFrame, ours: Mode, pair: bool, rate: &mut Rate, now: Instant) -> Result<Admitted, Refusal> {
     let env = envelope::parse(&f.content);
     let sender = env.as_ref().and_then(|e| e.from_mode);
-    if sender != Some(ours) && !(pair && sender.is_some()) {
+    let marspot = sender.is_none() && reply_address(f).is_some_and(|a| marspot_peer::mail::letter::from_marspot(&a));
+    if sender != Some(ours) && !(pair && sender.is_some()) && !marspot {
         return Err(Refusal::ClassMismatch { sender, ours });
     }
     if env.as_ref().and_then(|e| e.hop_chain.as_ref()).is_some_and(|h| h.len() > MAX_HOPS) {
@@ -144,6 +146,7 @@ mod tests {
     use super::*;
     use marspot_peer::envelope::Header;
     use marspot_peer::frame::Priority;
+    use marspot_peer::json;
 
     fn frame_from(mode: Option<Mode>, body: &str) -> UserFrame {
         let h = Header { from: "uds:/tmp/cc-socks/9.sock".into(), from_name: Some("luna-37".into()), from_mode: mode };
@@ -179,6 +182,14 @@ mod tests {
         }
         let undeclared = frame_from(None, "x");
         assert!(admit(&undeclared, Mode::Bypass, true, &mut Rate::default(), Instant::now()).is_err());
+        // marspot's own notice states no class and is let in either way
+        for ours in [Mode::Bypass, Mode::Prompting] {
+            let notice = json::parse(&crate::plugins::claudecode::heads_up::frame_line("/tmp/cc-socks/9.sock", "x")).unwrap();
+            let f = UserFrame { content: notice.at(&["message", "content"]).and_then(json::Value::str).unwrap().into(), from: None, priority: Priority::Next, msg_id: None };
+            assert!(admit(&f, ours, false, &mut Rate::default(), Instant::now()).is_ok());
+        }
+        let posing = UserFrame { content: envelope::encode(&Header { from: "uds:/tmp/cc-socks/marspot-quota.sock".into(), from_name: None, from_mode: Some(Mode::Prompting) }, "x"), ..undeclared };
+        assert!(admit(&posing, Mode::Bypass, false, &mut Rate::default(), Instant::now()).is_err(), "a stated class is weighed as stated");
         let mut full = Rate::default();
         while full.admit(Instant::now()) {}
         assert_eq!(admit(&frame_from(Some(Mode::Prompting), "x"), Mode::Bypass, true, &mut full, Instant::now()), Err(Refusal::RateLimited));
