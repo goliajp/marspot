@@ -14,7 +14,7 @@ fn input(a: &[Account]) -> Input<'_> {
 #[test]
 fn sched_route_shadow_places_a_batch_across_passes_and_logs_the_table() {
     let now = 1_800_000_000;
-    assert_eq!(shadow_pane("pane", 1, Class::Plain, 0.004, None, Some(2), now).0, "kind=pane sid=1 class=plain today=P2 table=-", "no table before a pass");
+    assert_eq!(shadow_pane("pane", 1, Class::Plain, 0.004, None, Some(2), now).0, "kind=pane sid=1 class=plain today=P2 table=- at=1800000000", "no table before a pass");
     // P2 renews in 10 h with 0.5 points for the plain class (it reads 98%:
     // at 99% it would be no entry while P4 has room): the first helpers go there
     let mut a = [acct(2, 0.02, 10.0), acct(4, 0.6, 120.0)];
@@ -116,10 +116,10 @@ fn sched_route_shadow_places_a_batch_across_passes_and_logs_the_table() {
     rebuild(&i, &plan(&i, None), None, None, None, later + 300);
     set_live(true);
     let (said, pick) = shadow_pane("refused", 9, Class::Plain, 0.01, Some(9), Some(8), later + 300);
-    assert!(said.ends_with(" today=P8 table=P8 room=5.00>-19.00 short=1 priced=P8"), "{said}");
+    assert!(said.ends_with(&format!(" today=P8 table=P8 room=5.00>-19.00 short=1 priced=P8 at={}", later + 300)), "{said}");
     assert_eq!(pick, Pick::None, "today's own account");
     let (said, pick) = shadow_pane("refused", 9, Class::Plain, 0.01, Some(9), None, later + 300);
-    assert_eq!((said.as_str(), pick), ("kind=refused sid=9 class=plain today=- table=- priced=-", Pick::None));
+    assert_eq!((said.as_str(), pick), (format!("kind=refused sid=9 class=plain today=- table=- priced=- at={}", later + 300).as_str(), Pick::None));
     let (_, pick) = shadow_pane("badge", 9, Class::Plain, 0.01, Some(8), None, later + 300);
     assert_eq!(pick, Pick::To { to: 9, last: false, short: true });
     set_live(false);

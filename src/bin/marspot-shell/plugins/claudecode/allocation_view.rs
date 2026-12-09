@@ -261,11 +261,12 @@ impl View {
     /// for `model`, the model it is judged as (its own cap counts for any
     /// model, not only Fable).
     pub(super) fn routed(&self, rooms: &[(u8, Room)], kind: &'static str, sid: u64, from: u8, class: Class, model: Option<&str>, today: Option<u8>) -> Option<Move> {
-        let (line, live) = super::allocation_route::shadow_pane(kind, sid, class, self.rate_of(sid, class), Some(from), today, super::rooms::unix_now());
+        let now = super::rooms::unix_now();
+        let (line, live) = super::allocation_route::shadow_pane(kind, sid, class, self.rate_of(sid, class), Some(from), today, now);
         marspot::lx_info!("sched.route.shadow", &line);
         let dir = super::quota::helper_pick::events_dir();
         let by = Caller { dir: &dir, kind, sid, class, today, did: "move" };
-        let to = live.used_if(|t| rooms.iter().any(|(n, r)| *n == t && !r.refused_for(model)), super::rooms::unix_now(), &by)?;
+        let to = live.used_if(|t| rooms.iter().any(|(n, r)| *n == t && !r.refused_for(model)), now, &by)?;
         Some(Move::To(to))
     }
 

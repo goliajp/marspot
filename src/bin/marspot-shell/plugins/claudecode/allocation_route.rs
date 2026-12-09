@@ -35,8 +35,8 @@
 //! another had room says `last=1`; the order never makes one, and a live
 //! one the caller acts on rolls the ladder back (`take_placed_last`).
 //! Each live pick the caller acts on is written to `alloc_events` as a
-//! `routed` fact, so a live placement can be set against its
-//! `sched.route.shadow` line later.
+//! `routed` fact whose time is the placement line's `at=`, so a live
+//! placement can be paired with its `sched.route.shadow` line later.
 
 use marspot_agent::sched::forecast::Forecast;
 use marspot_agent::sched::level1::Scenarios;
@@ -198,7 +198,8 @@ fn acct_word(to: Option<u8>) -> String {
 }
 
 /// A Claude helper today's rule would start on `to`, with the other
-/// agents' line; the table's account when the table is live.  Reads the
+/// agents' line; the table's account when the table is live.  `now` is
+/// the line's `at=`, the time its `routed` fact must get.  Reads the
 /// other agents' feeds: off the shell's main loop.
 pub(in crate::plugins) fn shadow_helper(class: Class, rate: f64, to: Option<u8>, now: i64) -> Pick {
     let others = others_now(now);
@@ -214,19 +215,20 @@ pub(in crate::plugins) fn shadow_helper(class: Class, rate: f64, to: Option<u8>,
     });
     let (placed, picked) = place(Source::Helper, None, class, rate, None, None, to, now);
     let others: Vec<String> = others.iter().map(|(a, l)| format!("{a}={:.1}", 100.0 * l)).collect();
-    let line = format!("kind=helper class={} today={} {placed} agent={agent} others={}", class_word(class), acct_word(to), if others.is_empty() { "-".into() } else { others.join(",") });
+    let line = format!("kind=helper class={} today={} {placed} agent={agent} others={} at={now}", class_word(class), acct_word(to), if others.is_empty() { "-".into() } else { others.join(",") });
     marspot::lx_info!("sched.route.shadow", &line);
     live_pick(picked)
 }
 
 /// A pane that appeared on `on`, or a pane a badge click or a refusal
 /// (`kind` "refused") moves off `from` to `to`: the line, and the table's
-/// pick when the table is live and the pane moves.
+/// pick when the table is live and the pane moves.  `now` is the line's
+/// `at=`, the time its `routed` fact must get.
 pub(super) fn shadow_pane(kind: &str, sid: u64, class: Class, rate: f64, from: Option<u8>, to: Option<u8>, now: i64) -> (String, Pick) {
     let rate = if rate > 0.0 { rate } else { RHO0 };
     let source = Source::of(kind).unwrap_or(Source::Pane);
     let (placed, picked) = place(source, Some(sid), class, rate, Some(H2), from, to, now);
-    let line = format!("kind={kind} sid={sid} class={} today={} {placed}", class_word(class), acct_word(to));
+    let line = format!("kind={kind} sid={sid} class={} today={} {placed} at={now}", class_word(class), acct_word(to));
     (line, if from.is_some() { live_pick(picked) } else { Pick::None })
 }
 
