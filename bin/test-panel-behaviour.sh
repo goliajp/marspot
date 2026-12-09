@@ -39,6 +39,7 @@
 #      the `+N` after its title opens the helper panel, and the panel's
 #      buttons deny the directory, move one pane to the window, close
 #      one, and close the rest.
+#   9. A real wheel event moves a panel the way it moves a pane.
 #
 # Sandbox-only: MARSPOT_STATE_DIR is redirected and the installed app
 # is never touched.  Exits 0 on pass, non-zero on the first failure.
@@ -363,9 +364,8 @@ errors="$(grep -c $'\tERROR\t' "$APPLOG")"
 (( errors == 0 )) || fail "$errors error line(s) in the log of the helper panel's run"
 echo "==> the helper panel: $acted"
 
-echo
-echo "PASS — every panel opens by its button and closes by each of its"
-echo "       rules, one at a time; a drag moves it and a reopen forgets"
-echo "       the move; nothing reaches the panes while one is open; the"
-echo "       settings panel closes and changes its values by keys alone; the"
-echo "       helper panel opens by the +N and does what its buttons say."
+# --- 9. a real wheel event moves a panel as it moves a pane -----------
+source "$ROOT/bin/_panel-wheel.sh"
+
+echo "PASS — the panels open, close, move and take keys by their rules, nothing"
+echo "       gets past an open one, and the wheel moves one as it moves a pane."

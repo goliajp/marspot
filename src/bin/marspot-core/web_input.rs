@@ -58,7 +58,11 @@ impl CoreApp {
             page.scroll(sign * dx * per, sign * dy * per);
             return;
         }
+        let before = self.dev_wheel_before(wi);
         self.scroll(wi, dy, precise);
+        if let Some(before) = before {
+            self.dev_wheel_after(wi, dy, precise, before);
+        }
     }
 
     /// A press on a page: the pane takes the focus and the page the press.
