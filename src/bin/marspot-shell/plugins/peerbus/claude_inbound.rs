@@ -10,8 +10,8 @@
 //! names for delivering those without review.
 //!
 //! A file that already names a value is the person's choice and stays
-//! as it is.  A project's `.claude/settings.json` or
-//! `.claude/settings.local.json` may only tighten the user's value in
+//! as it is.  A project's `settings.json` or `settings.local.json` in
+//! its `.claude` directory may only tighten the user's value in
 //! Claude Code, so one that sets anything but "accept" holds every
 //! message in sessions started there; those files are reported, never
 //! edited.
@@ -180,13 +180,13 @@ mod tests {
         for p in [&strict, &lenient, &plain] {
             std::fs::create_dir_all(p.join(".claude")).unwrap();
         }
-        std::fs::write(strict.join(".claude/settings.local.json"), "{\"crossSessionInbound\": \"refuse\"}").unwrap();
-        std::fs::write(lenient.join(".claude/settings.json"), "{\"crossSessionInbound\": \"accept\"}").unwrap();
-        std::fs::write(plain.join(".claude/settings.json"), "{\"model\": \"opus\"}").unwrap();
+        std::fs::write(strict.join(".claude").join("settings.local.json"), "{\"crossSessionInbound\": \"refuse\"}").unwrap();
+        std::fs::write(lenient.join(".claude").join("settings.json"), "{\"crossSessionInbound\": \"accept\"}").unwrap();
+        std::fs::write(plain.join(".claude").join("settings.json"), "{\"model\": \"opus\"}").unwrap();
         let notes = project_notes(&[strict.clone(), lenient, plain]);
         assert_eq!(notes.len(), 1, "{notes:?}");
-        assert!(notes[0].starts_with(&strict.join(".claude/settings.local.json").display().to_string()) && notes[0].contains("\"refuse\""), "{notes:?}");
-        assert_eq!(std::fs::read_to_string(strict.join(".claude/settings.local.json")).unwrap(), "{\"crossSessionInbound\": \"refuse\"}");
+        assert!(notes[0].starts_with(&strict.join(".claude").join("settings.local.json").display().to_string()) && notes[0].contains("\"refuse\""), "{notes:?}");
+        assert_eq!(std::fs::read_to_string(strict.join(".claude").join("settings.local.json")).unwrap(), "{\"crossSessionInbound\": \"refuse\"}");
         std::fs::remove_dir_all(&d).unwrap();
     }
 }
