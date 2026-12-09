@@ -8,14 +8,19 @@
 //! point.  Targets pass the hard filters at
 //! the moment they are proposed: open, fresh, taking the pane's class,
 //! not barred, not just left, not this pane's account, and lasting the
-//! pane six hours at the high band with the panes already there.
+//! pane six hours at the high band with the panes already there.  An
+//! account read at its last percent for the pane's class
+//! (`waste::at_last`: the feed rounds down, so 99% may leave nothing)
+//! is no target while another account passing the other filters is
+//! not, as in today's rule and the routing table.  A return at a
+//! renewal is not held back by it: the account is full again then.
 
 use std::cell::OnceCell;
 
 use super::ctx::Ctx;
 use super::window::dead_by_exhaustion;
 use super::{Account, H2, Input, Pane};
-use crate::quota::EPS;
+use crate::quota::{Class, EPS, waste};
 
 const BUCKET_H: f64 = 6.0;
 /// A move onto an account before its renewal is timed as if the pane
@@ -196,6 +201,15 @@ impl Grid {
 
     /// Every filter but how long the target lasts.
     pub fn admits(&self, input: &Input, p: usize, j: usize) -> bool {
+        if !self.admits_read(input, p, j) {
+            return false;
+        }
+        let last = |k: usize| waste::at_last(&input.accounts[k].q, class_of(&input.panes[p]), Some(input.window_full));
+        !last(j) || !(0..input.accounts.len()).any(|k| k != j && !last(k) && self.admits_read(input, p, k))
+    }
+
+    /// Every filter but how long the target lasts and the last percent.
+    fn admits_read(&self, input: &Input, p: usize, j: usize) -> bool {
         let pane = &input.panes[p];
         let a = &input.accounts[j];
         let q = &a.q;
@@ -228,6 +242,10 @@ impl Grid {
     pub fn movable(&self, input: &Input, p: usize) -> bool {
         !input.stale_feed && input.panes[p].switches_left > 0 && self.first[p] < self.segs()
     }
+}
+
+fn class_of(p: &Pane) -> Class {
+    if p.restricted { Class::Restricted } else { Class::Plain }
 }
 
 #[path = "order.rs"]
