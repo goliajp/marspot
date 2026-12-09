@@ -50,6 +50,16 @@ impl Read<'_> {
         self.fresh()
     }
 
+    /// Each account's week renewal has passed since the reading the
+    /// policies read: only while the feed is out.  A fresh reading taken
+    /// at a renewal is the renewed account's.
+    pub(super) fn renewed(&self) -> Vec<bool> {
+        if self.feed.out(self.now) {
+            return self.feed.renewed(self.now);
+        }
+        vec![false; self.acc.len()]
+    }
+
     fn fresh(&self) -> Vec<Quant> {
         fresh(self.acc, self.err)
     }
@@ -122,6 +132,12 @@ impl Feed {
         if self.rng.next() < OUT_PER_H * step_s as f64 / 3600.0 {
             self.until = now + (OUT_S[0] + (OUT_S[1] - OUT_S[0]) * self.rng.next()) as i64;
         }
+    }
+
+    /// The accounts whose week renewal came after the last reading.
+    fn renewed(&self, now: i64) -> Vec<bool> {
+        let age_h = (now - self.since) as f64 / 3600.0;
+        self.last.iter().map(|x| x.t > 0.0 && x.t - age_h <= 0.0).collect()
     }
 
     /// The accounts as the shell reads them while the feed is out: the
@@ -212,7 +228,8 @@ fn with_input(read: &Read, panes: &[P], now: i64, bias: [f64; 2], factor: f64, (
     let b = buckets();
     let a_hi = b.iter().copied().fold(0.0, f64::max);
     let l1 = level1::plan(&World { accounts: &q, window_full: KAPPA, demand, prudent: a_hi.max(demand[0]), buckets: &b, offers: &[], closures: &[], last_pi: None });
-    let accounts: Vec<Account> = q.iter().enumerate().map(|(j, x)| Account { q: x.clone(), spare: l1.spare[j], price: l1.price[j].unwrap_or([0.0; 2]) }).collect();
+    let renewed = read.renewed();
+    let accounts: Vec<Account> = q.iter().enumerate().map(|(j, x)| Account { q: x.clone(), spare: l1.spare[j], price: l1.price[j].unwrap_or([0.0; 2]), renewed: renewed[j] }).collect();
     let ps: Vec<Pane> = panes
         .iter()
         .enumerate()

@@ -13,7 +13,7 @@ fn newcomer(class: Class, share: f64) -> Newcomer {
 /// each kind, P4 12.1 of its 23, and overrun P5 and P7.
 fn snapshot(limits: Limits) -> Routing {
     let q = accounts();
-    let a: Vec<Account> = q.iter().map(|x| Account { q: x.clone(), spare: x.n(), price: [1.0, 1.0] }).collect();
+    let a: Vec<Account> = q.iter().map(|x| Account { q: x.clone(), spare: x.n(), price: [1.0, 1.0], renewed: false }).collect();
     let p = [pane(428, 7, true, 0.06, 0.04), pane(614, 5, true, 0.02, 0.0), pane(441, 4, false, 0.0, (0.23 - 0.121) / H2)];
     let i = Input { limits, ..input(&a, &p) };
     let s = scenarios_now();

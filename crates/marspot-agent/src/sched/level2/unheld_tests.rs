@@ -112,8 +112,8 @@ fn searched_once(why: Why) {
 }
 
 /// Past P10's renewal with no fresh reading (the hours to it held at
-/// none, so the grid knows no renewal there), the plan is searched once
-/// more, at the renewal, and not again every pass.
+/// zero, the reading from before it), the plan is searched once more, at
+/// the renewal, and not again every pass.
 #[test]
 fn sched_level2_a_renewal_passed_without_a_fresh_reading_is_searched_once() {
     for why in [Why::Left, Why::AtLast] {
@@ -200,4 +200,73 @@ fn sched_level2_a_move_not_on_a_renewal_opens_as_planned() {
     let w = watched(&i, &mut Standing::default()).into_iter().find(|w| w.sid == 482).expect("the move is watched");
     assert_eq!(w.w.open_at, T0, "{:?}", w.w);
     assert_eq!(exec::decide(&w.w, &At { at: T0 + 60, typed_at: None }), Would::Notify);
+}
+
+/// P10's renewal has passed and no reading has come since: the hours to
+/// it read zero (the clock held at the renewal) or below (as the shell
+/// reads a renewal time gone by), and P10 still shows its reading from
+/// before.  P10 is known to have renewed since that reading, so the
+/// return committed on its renewal still holds: it is not cancelled by
+/// the search the renewal sets off, nor for a gain worked out on the old
+/// reading, and the pane is not pinned to P2 for an hour.
+#[test]
+fn sched_level2_a_return_is_not_cancelled_between_its_renewal_and_the_next_reading() {
+    for why in [Why::Left, Why::AtLast] {
+        let (a, p) = scene(why);
+        let mut st = Standing::default();
+        pass::full(&mut st, &on(why, &a, &p), 1, T0);
+        for past_s in [0, 1, 60, 600] {
+            let dt = (RENEWS_H * 3600.0) as i64 + past_s;
+            let (mut aa, pp) = moved(&a, &p, dt as f64 / 3600.0);
+            assert!(aa[1].renewed && !aa[0].renewed, "{past_s} s past, P10 renewed since its reading");
+            for shell in [false, true] {
+                if shell {
+                    (aa[1].q.t, aa[1].q.tf) = (-(past_s as f64) / 3600.0, -(past_s as f64) / 3600.0);
+                }
+                let i = on(why, &aa, &pp);
+                let g = Grid::new(&i);
+                let mut st = st.clone();
+                assert!(st.schedules(&i, &g, T0 + dt).is_some(), "{past_s} s past the renewal, the standing plan no longer holds");
+                let r = pass::full(&mut st, &i, 2, T0 + dt);
+                assert!(r.ended.cancelled.is_empty() && r.ended.missed.is_empty(), "{past_s} s past: {:?}", r.ended);
+                assert_eq!(st.pinned_h(482, T0 + dt), None, "{past_s} s past, the pane is pinned");
+                assert!(st.switches.iter().any(|s| s.sid == 482 && s.to == 10 && s.order == 0), "{past_s} s past: {:?}", st.switches);
+            }
+        }
+    }
+}
+
+/// Passed every two seconds for two hours across P10's renewal with no
+/// fresh reading, the return stands committed at the end, the pane not
+/// pinned.
+#[test]
+fn sched_level2_a_return_committed_at_its_renewal_still_stands_with_no_reading_since() {
+    for why in [Why::Left, Why::AtLast] {
+        let d = passed_every_two_seconds(why, 2 * 3600);
+        let end = T0 + 2 * 3600;
+        assert_eq!(d.planner.standing.pinned_h(482, end), None);
+        assert!(d.planner.standing.committed(end).any(|s| s.sid == 482 && s.to == 10), "{:?}", d.planner.standing.switches);
+    }
+}
+
+/// Only the clock moving past a renewal after the reading makes it one
+/// passed.  P10 at its last percent with its renewal not known to have
+/// passed (the hours to it at zero as a reading taken at the renewal
+/// gives them, or a week ahead as the feed gives a renewal it does not
+/// know): the return on its renewal no longer holds.
+#[test]
+fn sched_level2_a_renewal_not_known_to_have_passed_is_not_taken_as_passed() {
+    let (a, p) = scene(Why::AtLast);
+    let (aa, _) = moved(&a, &p, RENEWS_H - 1.0 / 3600.0);
+    assert!(!aa[1].renewed);
+    let mut st = Standing::default();
+    pass::full(&mut st, &on(Why::AtLast, &a, &p), 1, T0);
+    let dt = (RENEWS_H * 3600.0) as i64;
+    let (mut aa, pp) = moved(&a, &p, RENEWS_H);
+    assert!(aa[1].renewed && aa[1].q.t == 0.0);
+    for t in [0.0, 7.0 * 24.0] {
+        (aa[1].q.t, aa[1].q.tf, aa[1].renewed) = (t, t, false);
+        let i = on(Why::AtLast, &aa, &pp);
+        assert!(st.schedules(&i, &Grid::new(&i), T0 + dt).is_none(), "{t} h to the renewal");
+    }
 }

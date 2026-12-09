@@ -234,7 +234,7 @@ impl W {
         let sp: Vec<(u64, f64, f64)> = self.panes.iter().map(|(s, p)| (*s, self.rates(now, p).0, self.rates(now, p).1)).collect();
         let demand = [sp.iter().map(|x| x.1).sum(), sp.iter().map(|x| x.2).sum()];
         let l1 = level1::plan(&World { accounts: &q, window_full: KAPPA_FABLE, demand, prudent: demand[0] * 2.5, buckets: &[], offers: &[], closures: &[], last_pi: None });
-        let accounts: Vec<Account> = q.iter().enumerate().map(|(j, x)| Account { q: x.clone(), spare: l1.spare[j], price: l1.price[j].unwrap_or([0.0; 2]) }).collect();
+        let accounts: Vec<Account> = q.iter().enumerate().map(|(j, x)| Account { q: x.clone(), spare: l1.spare[j], price: l1.price[j].unwrap_or([0.0; 2]), renewed: false }).collect();
         let panes: Vec<Pane> = self
             .panes
             .iter()

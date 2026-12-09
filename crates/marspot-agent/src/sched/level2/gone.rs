@@ -14,7 +14,7 @@
 
 use super::grid::Grid;
 use super::search::{NOISE, evaluate_on};
-use super::standing::{Standing, still_gains};
+use super::standing::Standing;
 use super::{Account, Input, MIN_GAIN_EFF, Pane};
 
 /// Two gains this close lie on the same line, weeks or stall hours.
@@ -26,10 +26,21 @@ pub(super) fn gone(g: f64, eff: f64, averts: bool) -> bool {
     !still_gains(g, eff) && !(averts && g >= -NOISE && eff > 0.0)
 }
 
+/// A switch saving `g` weeks and `eff` stall hours is worth keeping.
+pub(super) fn still_gains(g: f64, eff: f64) -> bool {
+    g > 0.0 || (g >= -NOISE && eff >= MIN_GAIN_EFF)
+}
+
+/// Account `id` has renewed since the reading `input` gives of it.
+pub(super) fn renewed(input: &Input, id: u8) -> bool {
+    input.accounts.iter().any(|a| a.q.id == id && a.renewed)
+}
+
 /// The inputs as at `dh` hours after they were read, only the clock moved.
 pub fn moved(accounts: &[Account], panes: &[Pane], dh: f64) -> (Vec<Account>, Vec<Pane>) {
     let mut accounts = accounts.to_vec();
     for a in &mut accounts {
+        a.renewed |= a.q.t > 0.0 && a.q.t - dh <= 0.0;
         a.q.t = (a.q.t - dh).max(0.0);
         a.q.tf = (a.q.tf - dh).max(0.0);
     }
@@ -58,7 +69,14 @@ fn gains_at(standing: &Standing, input: &Input, now: i64, ds: i64, sids: &[u64])
 /// first switch's gain or stall hours may cross a bar of
 /// `Standing::end`; `None` when none can before `until`.
 pub fn crossing(standing: &Standing, input: &Input, now: i64, until: i64) -> Option<i64> {
-    let sids: Vec<u64> = standing.switches.iter().filter(|s| s.order == 0 && s.open_at <= now && s.dead_at > now).map(|s| s.sid).collect();
+    // a switch onto a renewed account is not ended for its gain until a
+    // reading comes (`Standing::end`), so no bar of its gain is a crossing
+    let sids: Vec<u64> = standing
+        .switches
+        .iter()
+        .filter(|s| s.order == 0 && s.open_at <= now && s.dead_at > now && !renewed(input, s.to))
+        .map(|s| s.sid)
+        .collect();
     let span = until - now;
     if sids.is_empty() || span < 2 {
         return None;
@@ -68,11 +86,12 @@ pub fn crossing(standing: &Standing, input: &Input, now: i64, until: i64) -> Opt
     // ended what it had to: the next pass ends it if it has to.  That
     // pass, unless a search is due, works out the same plan as here
     // (`pass::timed`, same kept switches) and `Standing::end` cancels
-    // with the same `gone`, so each pass asked for a second later ends a
-    // switch.  A search in between (no kept switches) may keep one; the
-    // pass after it is a re-time again, as searches come no oftener than
-    // `trigger::EVERY_S` but on a refusal or a closed account, so passes
-    // a second apart end within the committed switches' count
+    // with the same `gone` the switches left here, so each pass asked
+    // for a second later ends a switch.  A search in between (no kept
+    // switches) may keep one; the pass after it is a re-time again, as
+    // searches come no oftener than `trigger::EVERY_S` but on a refusal
+    // or a closed account, so passes a second apart end within the
+    // committed switches' count
     let Some(a) = gains_at(standing, input, now, 0, &sids).filter(|a| !a.iter().any(|x| gone(x.0, x.1, x.2))) else {
         return Some(now + 1);
     };

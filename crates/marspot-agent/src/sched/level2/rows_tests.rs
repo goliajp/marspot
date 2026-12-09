@@ -81,7 +81,7 @@ pub(super) fn accounts(r: &Row) -> (Vec<Account>, f64) {
     let q: Vec<Quant> = r.inputs.accounts.clone();
     let w = World { accounts: &q, window_full: KAPPA, demand: [r.inputs.b_f, r.inputs.b_n], prudent: A_HI, buckets: &BUCKETS, offers: &[], closures: &[], last_pi: None };
     let l1 = level1::plan(&w);
-    let acc = q.iter().enumerate().map(|(j, x)| Account { q: x.clone(), spare: l1.spare[j], price: l1.price[j].unwrap_or([0.0, 0.0]) }).collect();
+    let acc = q.iter().enumerate().map(|(j, x)| Account { q: x.clone(), spare: l1.spare[j], price: l1.price[j].unwrap_or([0.0, 0.0]), renewed: false }).collect();
     (acc, l1.pi)
 }
 

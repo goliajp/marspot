@@ -53,7 +53,12 @@ pub(super) fn plan(e: &mut Eval, best: &[Sched], mode: Mode, active: usize, char
             // pane's own earliest moment, wherever it goes
             let at_late = from.and_then(|j| g.late[j]) == Some(hop.at as usize);
             let late = averts && (drains.is_none() || at_late);
-            let on_renewal = h == 0 && g.renews[hop.to as usize] == Some(hop.at as usize);
+            // a first switch onto an account that does not take the pane now
+            // but has renewed since its reading is the return kept on that
+            // renewal: no search places one there otherwise
+            let to = hop.to as usize;
+            let renewed = input.accounts[to].renewed && !g.admits(input, p, to);
+            let on_renewal = h == 0 && (g.renews[to] == Some(hop.at as usize) || renewed);
             // the window's length is taken as worked out: `t_dead` less the
             // opening moved up to it differs from the lead by rounding, and
             // a clean rest's chance taken on that falls under the stopping
@@ -61,7 +66,12 @@ pub(super) fn plan(e: &mut Eval, best: &[Sched], mode: Mode, active: usize, char
             // of a target that does not take the pane now never opens before
             // the renewal: whatever executes the window moves the pane once
             // it opens.  One whose target takes it now may open earlier and
-            // use up what lapses there
+            // use up what lapses there.  Such a return is past the source's
+            // deadline only when it is the pane's first allowed moment; its
+            // window then closes as it opens.  While the executor acts it
+            // holds a window that opens later until its notice runs out
+            // (`drive::notices::holds`); at shadow nothing holds it, and the
+            // first pass at the renewal calls it missed
             let waits = on_renewal && !g.admits(input, p, hop.to as usize);
             let floor = if late && !waits { t_open.min(pane.earliest_h.max(0.0)) } else { t_open };
             let w = if late { (t_dead - floor).min(lead(pane)) } else { t_dead - t_open };

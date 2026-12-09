@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1537"  # gemini refusals are written to the gemini usage feed, allocation on or off
+shell   = "0.7.1539"  # tests and a note on switches placed on a target's renewal
 core    = "0.12.987"  # the accounts panel shows a gemini account the shell read as refused
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock
