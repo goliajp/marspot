@@ -1,0 +1,159 @@
+//! `sched-sim route <alloc_events> --log <shell log>... [--from <unix>]
+//! [--to <unix>]`: the routing table's live placements, each set against
+//! the `sched.route.shadow` line the shell logged for it.
+//!
+//! A live placement is a `routed` fact of the event log: a helper, a
+//! refused pane or a badge click the caller placed where the table said.
+//! Its shadow line is the nearest one before it of the same kind (and,
+//! for a pane, the same sid), at most `WINDOW_S` earlier: the shell logs
+//! it in the same call, just before it acts.  The ladder's steps logged
+//! in range (`sched.gate*`, `sched.exec.rollback`) say whether the table
+//! was live at all.  Rotated logs are read when given unpacked: a `.gz`
+//! is refused, pass `<(gunzip -c <file>)` for it.
+
+use std::fmt::Write;
+use std::path::Path;
+
+use crate::words::get;
+
+/// How much earlier than its placement a shadow line may be, seconds.
+pub const WINDOW_S: i64 = 60;
+/// The event's time is whole seconds and taken after the log line's.
+const AFTER_MS: i64 = 1000;
+
+/// Log tags whose message carries the ladder's `step=`.
+const LADDER_TAGS: [&str; 5] = ["sched.gate", "sched.gate.capped", "sched.gate.advance", "sched.exec.rollback", "sched.gate.reset"];
+
+/// One `routed` fact.
+#[derive(Debug, PartialEq)]
+pub struct Placed<'a> {
+    pub at: i64,
+    pub sid: &'a str,
+    pub to: &'a str,
+    pub kind: &'a str,
+    pub detail: &'a str,
+}
+
+/// One shell log line: its time in ms, tag, message.
+struct LogLine<'a> {
+    ms: i64,
+    stamp: &'a str,
+    tag: &'a str,
+    msg: &'a str,
+}
+
+fn log_line(l: &str) -> Option<LogLine<'_>> {
+    let f: Vec<&str> = l.splitn(8, '\t').collect();
+    if f.len() != 8 {
+        return None;
+    }
+    Some(LogLine { ms: f[1].parse().ok()?, stamp: f[0], tag: f[6], msg: f[7] })
+}
+
+/// The `routed` facts in `span`, oldest first.
+pub fn placements(events: &str, (from, to): (i64, i64)) -> Vec<Placed<'_>> {
+    let mut out: Vec<Placed> = events
+        .lines()
+        .filter_map(|l| {
+            let f: Vec<&str> = l.splitn(7, '\t').collect();
+            let at: i64 = f.first()?.parse().ok()?;
+            (f.len() == 7 && f[1] == "claude" && f[3] == "routed" && (from..=to).contains(&at)).then(|| Placed { at, sid: f[2], to: f[4], kind: get(f[6], "for").unwrap_or("-"), detail: f[6] })
+        })
+        .collect();
+    out.sort_by_key(|p| p.at);
+    out
+}
+
+/// The shadow line for `p`: same kind, same sid for a pane, nearest
+/// before it within the window.
+fn shadow_of<'a>(p: &Placed, logs: &[LogLine<'a>]) -> Option<(&'a str, &'a str)> {
+    let at_ms = p.at * 1000;
+    logs.iter()
+        .filter(|l| l.tag == "sched.route.shadow" && l.ms <= at_ms + AFTER_MS && l.ms >= at_ms - WINDOW_S * 1000)
+        .filter(|l| get(l.msg, "kind") == Some(p.kind) && (p.kind == "helper" || get(l.msg, "sid") == Some(p.sid)))
+        .max_by_key(|l| l.ms)
+        .map(|l| (l.stamp, l.msg))
+}
+
+/// The ladder's lines in `span`: the step of the last one before it,
+/// and each change of step within it with its tag.
+fn ladder(logs: &[LogLine], (from, to): (i64, i64)) -> String {
+    let steps: Vec<(&LogLine, &str)> = logs.iter().filter(|l| LADDER_TAGS.contains(&l.tag)).filter_map(|l| Some((l, get(l.msg, "step")?))).collect();
+    let before = steps.iter().rev().find(|(l, _)| l.ms / 1000 < from).map(|(_, s)| *s);
+    let within: Vec<&(&LogLine, &str)> = steps.iter().filter(|(l, _)| (from..=to).contains(&(l.ms / 1000))).collect();
+    let mut s = String::new();
+    let _ = writeln!(s, "ladder before range: {}", before.map_or("no line".to_string(), |b| format!("step={b}")));
+    let _ = writeln!(s, "ladder lines in range: {}", within.len());
+    let mut was = before;
+    for (l, step) in &within {
+        if Some(*step) != was || l.tag != "sched.gate" && l.tag != "sched.gate.capped" {
+            let _ = writeln!(s, "  {} {} step={step}", l.stamp, l.tag);
+        }
+        was = Some(*step);
+    }
+    let mut seen: Vec<&str> = within.iter().map(|(_, s)| *s).collect();
+    seen.sort_unstable();
+    seen.dedup();
+    let _ = writeln!(s, "ladder steps seen in range: {}", if seen.is_empty() { "-".to_string() } else { seen.join(",") });
+    s
+}
+
+/// The report over the event log's text and the shell logs' text.
+pub fn report(events: &str, logs: &[String], span: (i64, i64)) -> String {
+    let lines: Vec<LogLine> = logs.iter().flat_map(|t| t.lines().filter_map(log_line)).collect();
+    let word = |v: i64, edge: i64| if v == edge { "-".to_string() } else { v.to_string() };
+    let mut s = format!("range: from={} to={}\n", word(span.0, i64::MIN), word(span.1, i64::MAX));
+    s += &ladder(&lines, span);
+    let placed = placements(events, span);
+    if placed.is_empty() {
+        s += "no live placement (routed fact) in range: the table placed nothing live\n";
+        s += "placements=0 agree=0 differ=0 no_shadow=0\n";
+        return s;
+    }
+    let (mut agree, mut differ, mut none) = (0, 0, 0);
+    for p in &placed {
+        let what = if p.kind == "helper" { "helper".to_string() } else { format!("{} sid={}", p.kind, p.sid) };
+        let _ = write!(s, "at={} {what} to=P{} {}", p.at, p.to, p.detail.split(' ').filter(|w| !w.starts_with("for=")).collect::<Vec<_>>().join(" "));
+        match shadow_of(p, &lines) {
+            Some((stamp, msg)) => {
+                let table = get(msg, "table").unwrap_or("-");
+                let same = table.strip_prefix('P') == Some(p.to);
+                if same { agree += 1 } else { differ += 1 }
+                let _ = writeln!(s, " shadow={stamp} table={table} {}", if same { "agree" } else { "differ" });
+            }
+            None => {
+                none += 1;
+                let _ = writeln!(s, " shadow=none");
+            }
+        }
+    }
+    let _ = writeln!(s, "placements={} agree={agree} differ={differ} no_shadow={none}", placed.len());
+    s
+}
+
+pub fn cmd(args: &[String]) -> Result<String, String> {
+    const USAGE: &str = "usage: sched-sim route <alloc_events> --log <shell log>... [--from <unix>] [--to <unix>]";
+    let dir = args.first().filter(|a| !a.starts_with("--")).ok_or(USAGE)?;
+    let (mut logs, mut from, mut to) = (Vec::new(), i64::MIN, i64::MAX);
+    let mut it = args[1..].iter();
+    while let Some(flag) = it.next() {
+        let v = it.next().ok_or(USAGE)?;
+        let unix = || v.parse::<i64>().map_err(|_| format!("{flag} needs a unix second"));
+        match flag.as_str() {
+            "--log" if v.ends_with(".gz") => return Err(format!("{v}: a .gz log is not read; pass <(gunzip -c {v})")),
+            "--log" => logs.push(std::fs::read_to_string(v).map_err(|e| format!("{v}: {e}"))?),
+            "--from" => from = unix()?,
+            "--to" => to = unix()?,
+            _ => return Err(USAGE.into()),
+        }
+    }
+    if logs.is_empty() {
+        return Err(USAGE.into());
+    }
+    let events = crate::genload::read_trace(Path::new(dir)).map_err(|e| format!("{dir}: {e}"))?;
+    Ok(report(&events, &logs, (from, to)))
+}
+
+#[cfg(test)]
+#[path = "route_tests.rs"]
+mod tests;

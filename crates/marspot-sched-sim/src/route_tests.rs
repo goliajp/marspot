@@ -1,0 +1,60 @@
+use super::*;
+
+fn log(ms: i64, tag: &str, msg: &str) -> String {
+    format!("2026-12-09T00:00:00.000Z\t{ms}\tINFO\tshell\t742\t1719bf000\t{tag}\t{msg}\n")
+}
+
+fn fixture() -> (String, Vec<String>) {
+    let events = "\
+1000100\tclaude\t0\trouted\t8\tplain\tfor=helper today=P8 last=0 short=0 did=start
+1000200\tclaude\t479\trouted\t10\tfable\tfor=refused today=P8 last=0 short=1 did=move
+1000300\tclaude\t483\trouted\t5\tplain\tfor=badge today=P4 last=0 short=0 did=move
+1000250\tcodex\t9\trouted\t2\tplain\tfor=helper today=P2 last=0 short=0 did=start
+1000150\tclaude\t7\tmoved\t3\tplain\tfrom=P2 why=out
+"
+    .to_string();
+    let a = [
+        log(999_000_000, "sched.gate", "step=shadow since=1 rolled=- route=19/20"),
+        log(1_000_050_000, "sched.gate.advance", "step=a from=shadow since=1000050 rolled=- route=20/20"),
+        log(1_000_100_400, "sched.route.shadow", "kind=helper class=plain today=P8 table=P8 room=34.18>33.31 priced=P10 agent=claude others=-"),
+        log(1_000_199_500, "sched.route.shadow", "kind=refused sid=480 class=fable today=P8 table=P10 room=1>0 priced=P10"),
+        log(1_000_199_510, "sched.route.shadow", "kind=refused sid=479 class=fable today=P8 table=P8 room=50.00>-37.77 short=1 priced=P10"),
+        log(1_000_230_000, "sched.route.shadow", "kind=badge sid=483 class=plain today=P4 table=P5 room=2>1 priced=P5"),
+        log(1_000_400_000, "sched.gate.capped", "max=b by=setting held=0 step=a since=1000050"),
+    ];
+    // two logs, as a rotated one and the current one
+    (events, vec![a[..3].concat(), a[3..].concat()])
+}
+
+#[test]
+fn sched_sim_route_sets_each_live_placement_against_its_shadow_line() {
+    let (events, logs) = fixture();
+    let r = report(&events, &logs, (i64::MIN, i64::MAX));
+    assert!(r.contains("at=1000100 helper to=P8 today=P8 last=0 short=0 did=start shadow=2026-12-09T00:00:00.000Z table=P8 agree"), "{r}");
+    assert!(r.contains("at=1000200 refused sid=479 to=P10 today=P8 last=0 short=1 did=move shadow=2026-12-09T00:00:00.000Z table=P8 differ"), "the pane's own line, not sid 480's: {r}");
+    assert!(r.contains("at=1000300 badge sid=483 to=P5 today=P4 last=0 short=0 did=move shadow=none"), "a line 70 s earlier is out of the window: {r}");
+    assert!(r.ends_with("placements=3 agree=1 differ=1 no_shadow=1\n"), "codex lines and other kinds are not placements: {r}");
+    assert!(r.contains("ladder before range: no line"), "{r}");
+    assert!(r.contains("ladder steps seen in range: a,shadow"), "{r}");
+    assert!(r.contains("sched.gate.advance step=a"), "{r}");
+}
+
+#[test]
+fn sched_sim_route_says_plainly_when_nothing_was_placed_live() {
+    let (events, logs) = fixture();
+    let r = report(&events, &logs, (1_000_350, 1_000_500));
+    assert!(r.starts_with("range: from=1000350 to=1000500\n"), "{r}");
+    assert!(r.contains("ladder before range: step=a"), "{r}");
+    assert!(r.contains("ladder lines in range: 1"), "{r}");
+    assert!(r.contains("ladder steps seen in range: a\n"), "{r}");
+    assert!(r.contains("no live placement (routed fact) in range"), "{r}");
+    assert!(r.ends_with("placements=0 agree=0 differ=0 no_shadow=0\n"), "{r}");
+}
+
+#[test]
+fn sched_sim_route_refuses_a_packed_log_and_no_log() {
+    let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let e = cmd(&args(&["/nonexistent", "--log", "marspot.1.log.gz"])).unwrap_err();
+    assert!(e.contains("gunzip -c marspot.1.log.gz"), "{e}");
+    assert!(cmd(&args(&["/nonexistent"])).unwrap_err().starts_with("usage:"));
+}
