@@ -2,11 +2,13 @@
 //!
 //! A message handed over during a turn waits in the agent's inbox until
 //! the agent takes it.  Each frame carries a message id, and Claude
-//! writes that id as `origin.msg_id` on the record that takes it: a user
-//! record of the main conversation when the message starts a turn, a
-//! `queued_command` attachment when it is taken into the turn under
-//! way.  An id is pending from the handover until such a record names
-//! it; a helper with an id pending is not done.
+//! writes that id as `origin.msg_id` on the record that takes it.
+//! Claude Code 2.1.340 writes a meta user record of the main
+//! conversation with a top-level `origin` both for a message that
+//! starts a turn and for one taken into the turn under way; earlier
+//! versions write the latter as a `queued_command` attachment.  An id
+//! is pending from the handover until such a record names it; a helper
+//! with an id pending is not done.
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};

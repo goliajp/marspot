@@ -158,13 +158,24 @@ fn embed_two_says_in_one_turn_are_both_taken_before_the_helper_is_done() {
     assert!(turns.len() == 3 && turns[1].ends_with("\tfirst-say") && turns[2].ends_with("\tsecond-say"), "{turns:?}");
 }
 
-/// A say the agent takes into the turn under way, as claude takes a
-/// message sent mid-turn (a `queued_command` attachment, no prompt of
-/// its own), is taken: the helper is done when that turn ends.
+/// A say the agent takes into the turn under way, as claude 2.1.340
+/// takes a message sent mid-turn (a meta user record, no turn of its
+/// own), is taken: the helper is done when that turn ends.
 #[test]
 fn embed_a_say_taken_into_the_turn_under_way_lets_the_helper_end() {
+    taken_into_the_turn("meta");
+}
+
+/// The same, written as earlier versions write it: a `queued_command`
+/// attachment with the origin inside it.
+#[test]
+fn embed_a_say_queued_as_an_attachment_lets_the_helper_end() {
+    taken_into_the_turn("attachment");
+}
+
+fn taken_into_the_turn(shape: &str) {
     let mut sb = Sandbox::new();
-    sb.extra_env.push(("FAKE_EMBED_QUEUED".into(), "1".into()));
+    sb.extra_env.push(("FAKE_EMBED_QUEUED".into(), shape.into()));
     let mut h = sb.host();
     let id = held_helper(&sb, &mut h);
     let said = h.cmd(&format!("sayh {id} now - mid-turn"));

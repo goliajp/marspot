@@ -11,7 +11,12 @@ its inbox socket) and keeps its transcript where claude does
 user record, a while at work, then the assistant's answer and the
 record claude writes when a turn ends.  Messages wait their turn.  The
 user record of a message carries its frame's `msg_id` as
-`origin.msg_id`, as claude writes it.
+`origin.msg_id`, in the shape Claude Code 2.1.340 was seen to write
+on 2026-12-09 for a frame from an embed host: a `type: user` record
+with `isMeta: true`, `promptSource: system`, `turnOrigin: peer` and a
+top-level `origin` {kind: peer, from: <the frame's from>, msg_id: <the
+frame's msg_id>}, for a message that starts a turn and for one sent
+mid-turn alike.
 
 Started with `-- <prompt>`, the prompt is its first turn.  A turn whose
 text says "Read the task in <file> and write your result to <file>."
@@ -44,9 +49,11 @@ Environment:
                      loaded machine; default 0
   FAKE_EMBED_QUEUED  when set, a message that arrives while a turn runs
                      is taken into that turn, as claude takes a message
-                     sent mid-turn: a `queued_command` attachment record
-                     with its `origin.msg_id`, logged
-                     (`queued<TAB>pid<TAB>text`), and no turn of its own
+                     sent mid-turn, logged (`queued<TAB>pid<TAB>text`),
+                     with no turn of its own: `meta` writes the meta user
+                     record claude 2.1.340 writes, `attachment` the
+                     `queued_command` attachment record with the origin
+                     inside it that earlier versions write
   FAKE_EMBED_SLOW_START  when this file exists at start, the stand-in
                      waits half a second before anything else, as an
                      agent does on a loaded machine
@@ -99,7 +106,7 @@ log = sandboxed(os.environ.get("FAKE_EMBED_LOG", "/tmp/fake-embed-claude.log"))
 turn_s = float(os.environ.get("FAKE_EMBED_TURN_S", "1"))
 hold = os.environ.get("FAKE_EMBED_HOLD")
 take_s = float(os.environ.get("FAKE_EMBED_TAKE_S", "0"))
-queued = bool(os.environ.get("FAKE_EMBED_QUEUED"))
+queued = os.environ.get("FAKE_EMBED_QUEUED")
 pid = os.getpid()
 slow = os.environ.get("FAKE_EMBED_SLOW_START")
 if slow and os.path.exists(slow):
@@ -264,18 +271,26 @@ def receive(timeout):
     return frames
 
 
+def peer_record(text, frame):
+    return {"type": "user", "isMeta": True, "promptSource": "system", "turnOrigin": "peer",
+            "message": {"role": "user", "content": text}, "origin": origin(frame)}
+
+
 def take_in(frame):
     text = frame["message"]["content"]
     note("queued", text)
-    append({"type": "attachment", "attachment": {"type": "queued_command", "prompt": text, "origin": origin(frame)}})
+    if queued == "attachment":
+        append({"type": "attachment", "attachment": {"type": "queued_command", "prompt": text, "origin": origin(frame)}})
+    else:
+        append(peer_record(text, frame))
 
 
 def turn(text, frame=None):
     note("turn", text)
-    rec = {"type": "user", "message": {"role": "user", "content": text}}
-    if frame is not None:
-        rec["origin"] = origin(frame)
-    append(rec)
+    if frame is None:
+        append({"type": "user", "message": {"role": "user", "content": text}})
+    else:
+        append(peer_record(text, frame))
     print("working on: %s" % text, flush=True)
     if "FAKE-HELPER" in text:
         r = subprocess.run([os.environ["FAKE_EMBED_PEER"], "helper", "start", "--agent", "claude", "--model", "m1",

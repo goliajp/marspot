@@ -116,7 +116,9 @@ impl Embed {
             // may be read before the write returns
             let before = std::mem::replace(&mut live.tag, tag.clone());
             let n = inner.tickets.fetch_add(1, Ordering::Relaxed) + 1;
-            let msg_id = format!("embed-{}-{n}", std::process::id());
+            // the id Claude writes back on the record that takes the
+            // message; the ticket number stays the host's own
+            let msg_id = marspot_peer::rand::uuid_v4();
             if helper {
                 // pending before the write: the agent may take it at once
                 live.said.add(msg_id.clone(), || crate::claude::transcript_len(&live.meta));
@@ -196,7 +198,7 @@ fn start_held(inner: &Inner, spec: SessionSpec, args: Vec<String>) -> Result<Ses
 fn deliver(inner: &Inner, meta: &Meta, text: &str, when: When, n: u64, msg_id: &str) -> Result<(), Option<Error>> {
     let socket = crate::claude::record(meta).and_then(|r| r.socket).ok_or(None)?;
     let priority = if when == When::Now { Priority::Now } else { Priority::Next };
-    let from = inner.host.as_str().to_string();
+    let from = format!("uds:{}", inner.root.path().join("inbox.sock").display());
     let line = user_line(text, &from, priority, msg_id);
     crate::root::log_fact(&inner.root, &format!("say\t{}\t{n}", meta.id.0)).map_err(|e| Some(e.into()))?;
     marspot_peer::inbox::write_in(&[crate::claude::registry_dir(meta)], &socket, &line)

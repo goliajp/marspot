@@ -25,7 +25,8 @@
 //! Answers: `ok <command> …` or `err <command> <message>`; events:
 //! `event <debug form>`.  `EMBED_HOST_LIMITS=<sessions>,<helpers
 //! running>,<helpers queued>` and `EMBED_HOST_INBOX=<messages>,<bytes>`
-//! set limits other than the defaults.  `EMBED_HOST_CURL` and
+//! set limits other than the defaults; `EMBED_HOST_MODEL` names the
+//! helpers' model (default `m1`).  `EMBED_HOST_CURL` and
 //! `EMBED_HOST_KEYCHAIN` name stand-ins for curl and the keychain the
 //! usage readings are read through.
 
@@ -123,7 +124,7 @@ fn helper(e: &Embed, w: &[&str], budget: Option<Duration>, opts: &[&str]) -> Res
             n => Parent::Session(SessionId(n.parse().map_err(|_| "bad parent")?)),
         },
         agent: Agent::Claude,
-        model: "m1".into(),
+        model: std::env::var("EMBED_HOST_MODEL").unwrap_or_else(|_| "m1".into()),
         account: AccountChoice::Profile(1),
         task: task.join(" "),
         cwd: PathBuf::from(cwd),
