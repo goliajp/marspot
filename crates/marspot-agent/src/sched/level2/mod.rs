@@ -185,6 +185,8 @@ pub struct Switch {
     /// out on this pass (a re-time, a switch not yet open that averts a
     /// refusal).
     pub carried: bool,
+    /// A first switch the search placed on its target's renewal.
+    pub on_renewal: bool,
 }
 
 /// The plan of one pass.

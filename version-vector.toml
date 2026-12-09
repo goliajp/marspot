@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1532"  # a standing return falls on its target's renewal, not where its window opens
+shell   = "0.7.1533"  # only a return planned on its target's renewal is put off to it
 core    = "0.12.983"  # the accounts panel lists gemini accounts the feed has a reading for
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock
