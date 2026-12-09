@@ -22,7 +22,7 @@ mod feed;
 mod feed_load;
 mod feed_month;
 mod feed_v1;
-mod gemini;
+pub(in crate::plugins) mod gemini;
 pub(crate) use marspot_usage_claude::http;
 mod iso_time;
 pub(in crate::plugins) mod jwt;
@@ -129,6 +129,8 @@ struct Collector {
     own_kimi: PathBuf,
     kimi: Vec<Account>,
     kimi_state: kimi::Kimi,
+    /// A row per gemini home, with the refusals standing.
+    gemini: Vec<Account>,
     /// Ask only a kimi API on this machine, and nothing else.
     kimi_only: bool,
     /// Ask no codex home: the installed codex is a stand-in.
@@ -157,6 +159,8 @@ impl Collector {
         // where `marspot::kimi_usage` reads it
         let own_kimi = own_claude.with_file_name("kimi-usage.json");
         let (claude, codex, kimi) = (held(&own_claude), held(&own_codex), held(&own_kimi));
+        // the refusals it holds outlive a restart
+        let gemini = feed_load::load(&std::fs::read_to_string(own_claude.with_file_name("gemini-usage.json")).unwrap_or_default());
         let samples = samples::Samples::new(
             own_claude.with_file_name("usage_samples"),
             [("claude", &claude), ("codex", &codex), ("kimi", &kimi)],
@@ -169,6 +173,7 @@ impl Collector {
             said: false,
             resets: resets::Resets::new(own_claude.parent().map(Path::to_path_buf).unwrap_or_default(), now_unix()),
             kimi_state: kimi::Kimi::default(),
+            gemini,
             kimi_only: false,
             codex_off: false,
             every: PASS_EVERY.as_secs() as i64,
@@ -210,19 +215,20 @@ impl Collector {
             credits::pass(&mut self.samples, &self.codex, &views, now);
         }
         self.resets.pass(own_resets, &self.kimi, now);
-        let gemini = gemini::accounts(home, now);
-        self.write_gemini(&gemini, now);
-        self.login.pass(&[&self.claude, &self.codex, &self.kimi, &gemini], now);
+        self.gemini = gemini::with_refusals(gemini::accounts(home, now), &self.gemini, &gemini::heard(), now);
+        self.write_gemini(now);
+        self.login.pass(&[&self.claude, &self.codex, &self.kimi, &self.gemini], now);
     }
 
-    /// A row per gemini home, every number unknown; no file without one.
-    fn write_gemini(&self, accounts: &[Account], now: i64) {
-        if accounts.is_empty() {
+    /// A row per gemini home, read only from the refusals the gemini
+    /// plugin saw; no file without a home.
+    fn write_gemini(&self, now: i64) {
+        if self.gemini.is_empty() {
             return;
         }
         let path = self.own_claude.with_file_name("gemini-usage.json");
-        match feed::write_atomic(&path, &feed::render_rows(accounts.iter(), now)) {
-            Ok(()) => lx_info!("usage.feed.written", "own usage feed written", provider = "gemini", accounts = accounts.len()),
+        match feed::write_atomic(&path, &feed::render_rows(self.gemini.iter(), now)) {
+            Ok(()) => lx_info!("usage.feed.written", "own usage feed written", provider = "gemini", accounts = self.gemini.len()),
             Err(e) => lx_warn!("usage.feed.write_failed", &format!("{}: {e}", path.display()), provider = "gemini"),
         }
     }
@@ -294,6 +300,36 @@ mod tests {
         }
         assert!(!c.own_kimi.exists(), "and there is no kimi home to write about");
         assert_eq!(c.own_kimi, dir.join("usage/kimi-usage.json"));
+    }
+
+    /// A refusal the gemini plugin saw is in the gemini feed after the
+    /// next pass, and in the one after a restart, when nothing has been
+    /// heard again.
+    #[test]
+    fn a_gemini_refusal_is_written_and_outlives_a_restart() {
+        let dir = marspot_term::test_env::TempDir::new("usage-gemini-refusal");
+        let home = dir.join("home");
+        std::fs::create_dir_all(home.join(".gemini-profile-1")).unwrap();
+        std::fs::create_dir_all(home.join(".gemini-profile-2")).unwrap();
+        let (own_claude, own_codex) = (dir.join("usage/claude-usage.json"), dir.join("usage/codex-usage.json"));
+        let own_gemini = dir.join("usage/gemini-usage.json");
+        gemini::heard_refusal(1, crate::plugins::gemini::Scope::Model("gemini-2.5-pro".into()), NOW - 60, None);
+        let statuses = || {
+            let read = marspot::cc_usage::parse(&std::fs::read_to_string(&own_gemini).unwrap()).expect("one account read");
+            read.accounts.iter().map(|a| (a.name.clone(), a.status.clone(), a.model_limits.iter().map(|m| (m.label.clone(), m.reset)).collect::<Vec<_>>())).collect::<Vec<_>>()
+        };
+        let want = vec![("Gemini 1".to_string(), "rejected".to_string(), vec![("gemini-2.5-pro".to_string(), None)])];
+        for (n, now) in [NOW, NOW + 300].into_iter().enumerate() {
+            if n == 1 {
+                gemini::forget();
+            }
+            let mut c = Collector::new(own_claude.clone(), own_codex.clone());
+            c.codex_off = true;
+            c.pass(&home, now);
+            assert_eq!(statuses(), want, "pass {n}: the unread account is left out by the reader");
+        }
+        let body = std::fs::read_to_string(&own_gemini).unwrap();
+        assert!(body.contains(&format!(r#""collected_at":"{}""#, feed::iso_utc(NOW - 60))), "the refusal's time: {body}");
     }
 
     /// With the stand-in installers the codex feed is neither asked for

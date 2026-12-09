@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1536"  # the sandbox input script can turn a real wheel event in the window
+shell   = "0.7.1537"  # gemini refusals are written to the gemini usage feed, allocation on or off
 core    = "0.12.986"  # the sandbox logs each wheel event with the panel and pane offsets it moved
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock

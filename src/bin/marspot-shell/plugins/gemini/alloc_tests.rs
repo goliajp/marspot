@@ -29,7 +29,6 @@ fn snap(panes: Vec<PaneIn>) -> Snapshot {
 fn said_of(cfg: &Path) -> super::super::session::Said {
     let who = Asker { proc: ProcId { pid: 7, start_us: 7 }, started: SystemTime::now() - Duration::from_secs(1), config_dir: cfg, cwd: "/w/a", session: Some(ID), lone: true };
     let mut idx = SessionIndex::default();
-    idx.set_quota(true);
     idx.facts(&who).unwrap().said.unwrap()
 }
 
@@ -142,7 +141,7 @@ fn gemini_allocation_every_home_refused_means_staying_and_a_refusal_ends_with_it
 }
 
 #[test]
-fn gemini_allocation_off_reads_no_refusal_from_the_session_file() {
+fn gemini_allocation_a_session_file_s_refusal_is_read_without_the_allocation() {
     let cfg = tmp("gemini-alloc-off-said");
     let file = project(&cfg, "/w/a", "a").join(file_name(ID));
     let daily = "[API Error: You have exhausted your daily quota on this model.]";
@@ -153,7 +152,8 @@ fn gemini_allocation_off_reads_no_refusal_from_the_session_file() {
     std::fs::write(&file, body).unwrap();
     let who = Asker { proc: ProcId { pid: 7, start_us: 7 }, started: SystemTime::now() - Duration::from_secs(1), config_dir: &cfg, cwd: "/w/a", session: Some(ID), lone: true };
     let said = SessionIndex::default().facts(&who).unwrap().said.unwrap();
-    assert_eq!(said.refused, None, "off parses no refusal");
+    // the usage feed hears it whatever gemini.allocation says
+    assert_eq!(said.refused.map(|r| (r.how, r.scope.word())), Some((How::Fallback, PRO.to_string())), "the fallback after the error");
     assert_eq!(said.fallback.as_deref(), Some("gemini-3-flash-preview"), "the badge still follows the fallback");
 }
 

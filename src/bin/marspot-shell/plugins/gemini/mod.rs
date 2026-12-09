@@ -19,7 +19,8 @@
 //!
 //! A pane whose account refused its model for the day is moved by the
 //! shared allocation (`alloc`) only when `gemini.allocation` says so;
-//! off, the default, leaves every pane where it is.
+//! off, the default, leaves every pane where it is.  The refusals, and
+//! when each account last answered, go to the usage feed either way.
 
 mod account;
 mod alloc;
@@ -44,7 +45,6 @@ use std::path::PathBuf;
 use std::time::SystemTime;
 
 use super::{Plugin, PluginError, PluginHost, PluginMetadata, PLUGIN_API_VERSION};
-use crate::observe::Proc;
 use crate::plugins::{handoff, pidtree};
 
 use badge::{badge_text, publish_badge};
@@ -53,59 +53,18 @@ use session::{Asker, SessionIndex};
 
 pub(in crate::plugins) use alloc_helper::helper_pick;
 pub(crate) use model::is_model;
+pub(crate) use quota::Scope;
+pub use see::looks_like_gemini;
+pub(crate) use see::is_gemini;
+pub(super) use see::agent_in;
+#[cfg(test)]
+use see::argv_is_gemini;
 pub(crate) use others::look as look_at_processes;
 pub(crate) use pane::{config_dir, handoff_homes_in, launch, profile_dirs_in};
 pub(crate) use peer::{peers, Peer, Peers};
 pub(crate) use session::{by_id as session_by_id, head_id as session_id_of};
 #[cfg(test)]
 pub(crate) use session::fixture;
-
-/// Is this argv the gemini CLI?
-///
-/// Two shapes.  The standalone build is an executable called `gemini`.
-/// An npm install is `node` running a script called `gemini` (the bin
-/// link) or `gemini.js` (what the link resolves to once gemini
-/// relaunches itself); the script is the first argument that is not a
-/// node flag.  Both names must match exactly, so a helper such as
-/// `gemini-helper` is not taken for the agent.
-fn argv_is_gemini(argv: &[String]) -> bool {
-    let base = |s: &str| s.rsplit('/').next().unwrap_or(s).to_string();
-    let Some(argv0) = argv.first().map(|a| base(a)) else { return false };
-    match argv0.as_str() {
-        "gemini" => true,
-        "node" => argv[1..]
-            .iter()
-            .find(|a| !a.starts_with('-'))
-            .is_some_and(|script| matches!(base(script).as_str(), "gemini" | "gemini.js")),
-        _ => false,
-    }
-}
-
-/// Is this descendant the gemini CLI?
-pub fn looks_like_gemini(d: &pidtree::ProcRow) -> bool {
-    pidtree::proc_argv(d.pid).is_some_and(|argv| argv_is_gemini(&argv))
-}
-
-pub(crate) fn is_gemini(p: &Proc) -> bool {
-    p.argv.as_deref().is_some_and(argv_is_gemini)
-}
-
-/// The gemini a pane is running, and the process of it doing the work.
-///
-/// Bound by the rule in [`Session::agent`](crate::observe::Session::agent):
-/// the gemini in front of the pane.  One that runs under another
-/// program, an agent or not, is that program's tool and is left alone.
-/// gemini relaunches itself as a child of the same name, so the one in
-/// front normally has a second under it; they are one agent, bound once.
-pub(super) fn agent_in(s: &crate::observe::Session) -> Option<(&Proc, pidtree::ProcId)> {
-    let outer = s.agent(is_gemini)?;
-    let descendants = &s.descendants;
-    let mut worker = outer;
-    while let Some(child) = descendants.iter().find(|p| p.row.ppid == worker.row.pid && is_gemini(p)) {
-        worker = child;
-    }
-    Some((outer, worker.row.id()))
-}
 
 /// One pane's gemini as this tick saw it, before its session is asked
 /// for.
@@ -267,7 +226,6 @@ impl Plugin for GeminiPlugin {
         self.panes.retain(|sid, _| seen.iter().any(|s| s.sid == *sid));
         let mut peers = Peers { bound: Vec::new(), all_known: true, unbound: Vec::new() };
         let mode = marspot::settings::get().gemini_allocation;
-        self.sessions.set_quota(mode != marspot::settings::AgentAllocation::Off);
         let mut gather = alloc_wire::Gather::new(mode, &obs);
 
         for s in &seen {
@@ -299,6 +257,12 @@ impl Plugin for GeminiPlugin {
                 }
             }
             let profile = profile_of(&s.root);
+            // a reply from before this gemini started may be another
+            // account's: a session handed over keeps its records
+            let answered = facts.as_ref().and_then(|f| f.answered.as_ref()).filter(|(_, at)| *at >= (s.gemini.start_us / 1_000_000) as i64);
+            if let Some((model, at)) = answered {
+                crate::plugins::usage::gemini::heard_answer(profile.unwrap_or(0), model, *at);
+            }
             let refused = facts.as_ref().and_then(|f| f.said.as_ref()).and_then(|x| x.refused.as_ref());
             let refused_at = refused.map(|r| r.at);
             gather.push(s.sid, s.gemini, s.worker, refused, self.sessions.written(s.gemini));

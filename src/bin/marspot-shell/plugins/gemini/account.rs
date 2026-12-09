@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use marspot_agent::types::account::{Account, Scope, Span, Window};
 
-use super::alloc::Refused;
+use super::alloc::{PaneIn, Refused};
 use super::quota::Scope as Refusing;
 
 pub(super) const AGENT: &str = "gemini";
@@ -34,6 +34,16 @@ pub(super) fn accounts(ids: &[u8], refused: &HashMap<(u8, Refusing), Refused>, n
             Account { agent: AGENT, profile: id, billing_group: None, windows, grants: None, wallet: None, refusing }
         })
         .collect()
+}
+
+/// The refusals `panes` met since their gemini started, for the usage
+/// feed, with the reset only when gemini gave it.
+pub(super) fn hear(panes: &[PaneIn]) {
+    for p in panes {
+        for r in [&p.refused, &p.on_screen].into_iter().flatten().filter(|r| r.at >= p.started_at) {
+            crate::plugins::usage::gemini::heard_refusal(p.profile, r.scope.clone(), r.at, r.stated.then_some(r.resets_at));
+        }
+    }
 }
 
 #[cfg(test)]

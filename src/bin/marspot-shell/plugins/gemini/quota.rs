@@ -18,7 +18,8 @@
 //!
 //! A refusal lasts until the time gemini gives; without one, until the
 //! next midnight in the Pacific time zone, when an API key's daily
-//! quota renews.
+//! quota renews.  Which of the two it is stays known (`stated`): only
+//! a time gemini gave is written to the usage feed.
 
 use super::model::{is_model, router_name};
 #[path = "quota_clock.rs"]
@@ -63,6 +64,23 @@ impl Scope {
         }
     }
 
+    /// How the usage feed names it, as a model window's label.
+    pub(crate) fn label(&self) -> String {
+        match self {
+            Scope::Model(m) => m.clone(),
+            Scope::Pro => PRO_LABEL.into(),
+            Scope::Any => ANY_LABEL.into(),
+        }
+    }
+
+    pub(crate) fn of_label(l: &str) -> Scope {
+        match l {
+            ANY_LABEL => Scope::Any,
+            PRO_LABEL => Scope::Pro,
+            m => Scope::Model(m.to_string()),
+        }
+    }
+
     /// Does this refusal stop a pane on `model`?  A pane whose model is
     /// not known, or that a router picks for (`auto`, `auto-gemini-3`),
     /// is stopped by any.  Aliases are compared by the models they run.
@@ -75,6 +93,9 @@ impl Scope {
         }
     }
 }
+
+const PRO_LABEL: &str = "pro models";
+const ANY_LABEL: &str = "all models";
 
 /// The concrete models a name runs.  gemini resolves `pro` and `flash`
 /// by whether preview models are turned on, which is not read here, so
@@ -121,6 +142,9 @@ pub(crate) struct Refusal {
     pub at: i64,
     pub scope: Scope,
     pub resets_at: i64,
+    /// gemini gave `resets_at`; otherwise it is the Pacific midnight
+    /// an API key's quota renews at, which another login may not.
+    pub stated: bool,
     pub how: How,
 }
 
@@ -169,13 +193,14 @@ pub(crate) fn from_error(text: &str, at: i64, model: Option<&str>) -> Option<Ref
         None if daily && !capacity => model.map_or(Scope::Any, Scope::named),
         None => return None,
     };
-    Some(Refusal { at, scope, resets_at: resets(text, at), how: How::Error })
+    let (resets_at, stated) = resets(text, at);
+    Some(Refusal { at, scope, resets_at, stated, how: How::Error })
 }
 
 /// The refusal an `info` record "Switched to fallback model X" stands
 /// for: the model before it, `was`, is spent here for the day.
 pub(crate) fn from_info(text: &str, at: i64, was: Option<&str>) -> Option<Refusal> {
-    text.starts_with(FELL_BACK).then(|| Refusal { at, scope: was.map_or(Scope::Any, Scope::named), resets_at: pacific_midnight_after(at), how: How::Fallback })
+    text.starts_with(FELL_BACK).then(|| Refusal { at, scope: was.map_or(Scope::Any, Scope::named), resets_at: pacific_midnight_after(at), stated: false, how: How::Fallback })
 }
 
 /// The quota dialog, if the screen ends with one; first seen at `at`,
@@ -190,19 +215,21 @@ pub(crate) fn from_screen(screen: &str, at: i64) -> Option<Refusal> {
     } else {
         How::Dialog
     };
-    Some(Refusal { at, scope, resets_at: resets(dialog, at), how })
+    let (resets_at, stated) = resets(dialog, at);
+    Some(Refusal { at, scope, resets_at, stated, how })
 }
 
-/// When what `text` refused renews, read at `at`.
-fn resets(text: &str, at: i64) -> i64 {
+/// When what `text` refused renews, read at `at`, and whether `text`
+/// said so.
+fn resets(text: &str, at: i64) -> (i64, bool) {
     let after = text.to_ascii_lowercase().find("reset after ").map(|i| &text[i + "reset after ".len()..]);
     if let Some(s) = after.and_then(duration_s) {
-        return at + s;
+        return (at + s, true);
     }
     if let Some(t) = text.find(RESETS).and_then(|i| wall_clock(&text[i + RESETS.len()..], at)) {
-        return t;
+        return (t, true);
     }
-    pacific_midnight_after(at)
+    (pacific_midnight_after(at), false)
 }
 
 /// `2h31m5s`, `41s`, `1h`: a duration as gemini's server words it.

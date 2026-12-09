@@ -9,7 +9,7 @@ use marspot_term::test_env::{EnvGuard, TempDir};
 use super::super::alloc_helper::{self, HelperChoice};
 use super::super::fixture::*;
 use super::super::pane::{PaneGemini, config_dir};
-use super::super::quota::from_info;
+use super::super::quota::{from_info, from_screen};
 use super::*;
 use crate::observe::Proc;
 use crate::plugins::allocation::replay::{Why, replay};
@@ -20,6 +20,10 @@ const NOW: i64 = 1_795_600_800;
 const ID: &str = "11111111-2222-4333-8444-555555555555";
 const PRO: &str = "gemini-3-pro-preview";
 const SID: u64 = 77;
+const DIALOG: &str = "│ Usage limit reached for all Pro models. │
+│ Your quota will reset after 2h. │
+│ ● 1. Switch to gemini-3-flash-preview │
+│   2. Stop │";
 
 #[derive(Default)]
 struct Recorder {
@@ -104,21 +108,29 @@ impl World {
     }
 }
 
+/// Off allocates nothing: no events, no core, no move, helpers take
+/// turns.  The refusals are still read, the session file's and the
+/// dialog on the screen, and go to the usage feed with the reset only
+/// when gemini said it.
 #[test]
-fn gemini_allocation_off_reads_nothing_writes_nothing_and_moves_nothing() {
+fn gemini_allocation_off_moves_nothing_and_still_hears_the_refusals() {
     let mut w = World::new("gemini-wire-off", true);
-    w.plugin.alloc.screen = |_| panic!("off reads no screen");
+    w.plugin.alloc.screen = |_| Some(DIALOG.to_string());
     assert!(w.pass(AgentAllocation::Off).is_empty());
     assert!(!w.events.exists(), "no events directory");
     assert!(w.plugin.alloc.core.is_none());
     let dir = w.home.join("helper-events");
     assert_eq!(alloc_helper::choose(AgentAllocation::Off, &[1, 2], Some(PRO), NOW, &dir), HelperChoice::TakeTurns, "helpers take turns as before");
     assert!(!dir.exists());
-    // the tick gathers nothing either
+    let heard = crate::plugins::usage::gemini::heard();
+    let of_p1: Vec<(String, i64, Option<i64>)> = heard.refusals.iter().filter(|r| r.profile == 1).map(|r| (r.scope.word(), r.at, r.resets)).collect();
+    let dialog = from_screen(DIALOG, NOW).expect("the dialog");
+    assert_eq!(of_p1, [(PRO.to_string(), NOW - 60, None), ("pro*".to_string(), NOW, Some(dialog.resets_at))], "the fallback's reset was not said, the dialog's was");
+    // the tick gathers the panes, without the allocation's extras
     let obs = Arc::new(Observation { at: Instant::now(), table: pidtree::ProcTable::from_rows(Vec::new()), sessions: Vec::new() });
     let mut g = Gather::new(AgentAllocation::Off, &obs);
     g.push(SID, ProcId { pid: 1, start_us: 1 }, ProcId { pid: 1, start_us: 1 }, fell_back().as_ref(), Some(SystemTime::now()));
-    assert!(g.seen.is_empty());
+    assert_eq!(g.seen.iter().map(|s| (s.sid, s.tool_running, s.helper)).collect::<Vec<_>>(), [(SID, false, false)]);
 }
 
 #[test]

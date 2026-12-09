@@ -57,20 +57,22 @@ use quota::FELL_BACK;
 impl Said {
     /// Take in one record.  Parsed, not matched as text: a tool call's
     /// arguments are JSON inside the same line and may carry a `model`
-    /// key of their own.  Refusals are read only when `quota` asks.
-    fn note(&mut self, line: &str, quota: bool) {
-        if !line.contains(r#""type":"gemini""#) && !line.contains(r#""type":"info""#) && !(quota && line.contains(r#""type":"error""#)) {
+    /// key of their own.  A reply's model and time go to `answered`.
+    fn note(&mut self, line: &str, answered: &mut Option<(String, i64)>) {
+        if !line.contains(r#""type":"gemini""#) && !line.contains(r#""type":"info""#) && !line.contains(r#""type":"error""#) {
             return;
         }
         let Ok(record) = json::parse(line) else { return };
-        if quota {
-            self.note_refusal(&record);
-        }
+        self.note_refusal(&record);
         match record.str_at("type") {
             // a record gemini wrote for bookkeeping names no model
             Some("gemini") => {
                 if let Some(model) = record.str_at("model") {
                     self.reply = is_model(model).then(|| model.to_string());
+                    let at = record.str_at("timestamp").and_then(|t| marspot::cc_usage::parse_iso_utc(t.to_string()));
+                    if let (Some(m), Some(at)) = (&self.reply, at) {
+                        *answered = Some((m.clone(), at));
+                    }
                 }
             }
             Some("info") => {
@@ -94,8 +96,6 @@ impl Said {
     /// Read before the record's own change of model, which `was` must
     /// not see yet.
     fn note_refusal(&mut self, record: &json::Value) {
-        #[cfg(test)]
-        tests::REFUSAL_READS.with(|n| n.set(n.get() + 1));
         let at = record.str_at("timestamp").and_then(|t| marspot::cc_usage::parse_iso_utc(t.to_string()));
         let was = self.reply.clone().or_else(|| self.fallback.clone()).or_else(|| self.chosen.clone());
         let text = record.str_at("content").unwrap_or_default();
@@ -139,6 +139,9 @@ pub(super) struct Facts {
     /// What the file records about the model, once all of it has been
     /// read; until then nothing is said about the model at all.
     pub said: Option<Said>,
+    /// The model and time of the last reply read so far: the account
+    /// answered on that model then.
+    pub answered: Option<(String, i64)>,
 }
 
 struct Bound {
@@ -153,16 +156,17 @@ struct Bound {
     whole: bool,
     /// When the file was last written, as of the last look.
     written: Option<SystemTime>,
+    answered: Option<(String, i64)>,
 }
 
 impl Bound {
     fn new(path: PathBuf, id: String, said: Said) -> Self {
-        Self { path, id, at: 0, mid_record: false, said, whole: false, written: None }
+        Self { path, id, at: 0, mid_record: false, said, whole: false, written: None, answered: None }
     }
 
     /// Read on from where the last read stopped.  `None` when the file
     /// cannot be read.
-    fn read_on(&mut self, quota: bool) -> Option<()> {
+    fn read_on(&mut self) -> Option<()> {
         let mut f = std::fs::File::open(&self.path).ok()?;
         let len = f.metadata().ok()?.len();
         if len < self.at {
@@ -182,7 +186,8 @@ impl Bound {
                 let text = String::from_utf8_lossy(&buf[..end]);
                 // the first piece is the rest of a record already given up on
                 let skip = usize::from(std::mem::take(&mut self.mid_record));
-                text.split('\n').skip(skip).for_each(|line| self.said.note(line, quota));
+                let answered = &mut self.answered;
+                text.split('\n').skip(skip).for_each(|line| self.said.note(line, answered));
                 self.at += end as u64 + 1;
             }
             // A record larger than one read.  Only a reply or a tool
@@ -211,8 +216,6 @@ impl Bound {
 pub(super) struct SessionIndex {
     bound: IdMap<ProcId, Bound>,
     searched_at: IdMap<ProcId, Instant>,
-    /// Read quota refusals: only while the allocation is on.
-    quota: bool,
 }
 
 impl SessionIndex {
@@ -224,18 +227,6 @@ impl SessionIndex {
     /// When the session `proc` writes was last written.
     pub(super) fn written(&self, proc: ProcId) -> Option<SystemTime> {
         self.bound.get(&proc)?.written
-    }
-
-    /// Read quota refusals or not.  Turned on, every file is read again
-    /// from its start, so a refusal written while off is seen.
-    pub(super) fn set_quota(&mut self, on: bool) {
-        if on && !self.quota {
-            for b in self.bound.values_mut() {
-                (b.at, b.mid_record, b.whole) = (0, false, false);
-                b.said.refused = None;
-            }
-        }
-        self.quota = on;
     }
 
     pub(super) fn retain(&mut self, live: &[ProcId]) {
@@ -258,11 +249,11 @@ impl SessionIndex {
         };
         let len = meta.len();
         bound.written = meta.modified().ok();
-        if (len != bound.at || !bound.whole) && bound.read_on(self.quota).is_none() {
+        if (len != bound.at || !bound.whole) && bound.read_on().is_none() {
             self.bound.remove(&who.proc);
             return None;
         }
-        Some(Facts { session: bound.id.clone(), said: bound.whole.then(|| bound.said.clone()) })
+        Some(Facts { session: bound.id.clone(), said: bound.whole.then(|| bound.said.clone()), answered: bound.answered.clone() })
     }
 
     fn search(&mut self, who: &Asker) {
@@ -298,11 +289,6 @@ mod tests {
     use super::*;
     use super::super::session_files::chats_dir;
     use crate::plugins::handoff::history::tmp;
-
-    thread_local! {
-        /// Records looked at for a refusal, on this thread.
-        pub(super) static REFUSAL_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    }
 
     const A: &str = "11111111-2222-4333-8444-555555555555";
     const B: &str = "99999999-2222-4333-8444-555555555555";
@@ -366,7 +352,7 @@ mod tests {
         let mut idx = SessionIndex::default();
         assert_eq!(
             idx.facts(&asker(&cfg, None, true)),
-            Some(Facts { session: A.into(), said: Some(Said::default()) }),
+            Some(Facts { session: A.into(), said: Some(Said::default()), answered: None }),
             "bound before any reply names a model"
         );
         let mut idx = SessionIndex::default();
@@ -385,7 +371,7 @@ mod tests {
             let cfg = tmp(name);
             let file = project(&cfg, "/w/a", "a").join(file_name(A));
             std::fs::write(&file, head(A) + &context()).unwrap();
-            Self { cfg, file, idx: SessionIndex { quota: true, ..SessionIndex::default() } }
+            Self { cfg, file, idx: SessionIndex::default() }
         }
         fn append(&self, text: &str) {
             use std::io::Write;
@@ -472,7 +458,7 @@ mod tests {
         s.append(&reply("g1", "done", "gemini-3.8-flash"));
         let mut idx = SessionIndex::default();
         let who = asker(&s.cfg, Some(A), true);
-        assert_eq!(idx.facts(&who), Some(Facts { session: A.into(), said: None }));
+        assert_eq!(idx.facts(&who), Some(Facts { session: A.into(), said: None, answered: None }));
         assert_eq!(idx.facts(&who).unwrap().said, None);
         let whole = Said { chosen: Some("flash".into()), reply: Some("gemini-3.8-flash".into()), ..Said::default() };
         assert_eq!(idx.facts(&who).unwrap().said, Some(whole.clone()));
@@ -509,7 +495,7 @@ mod tests {
         idx.searched_at.clear();
         assert_eq!(
             idx.facts(&asker(&s.cfg, None, true)),
-            Some(Facts { session: B.into(), said: Some(Said { chosen: Some("flash".into()), ..Said::default() }) })
+            Some(Facts { session: B.into(), said: Some(Said { chosen: Some("flash".into()), ..Said::default() }), answered: None })
         );
     }
 
@@ -538,29 +524,21 @@ mod tests {
         assert_eq!(idx.facts(&asker(&tmp("gemini-empty-home"), None, true)), None, "no registry at all");
     }
 
-    /// Off, a record is not looked at for a refusal at all: no time
-    /// parsed, no model copied.  Turned on, the file is read again from
-    /// its start and a refusal written while off is seen.
+    /// Refusals are read whatever the allocation is set to: they are
+    /// what the usage feed knows of a gemini account.  The last reply
+    /// says when the account last answered, and on which model.
     #[test]
-    fn gemini_quota_off_reads_no_refusal_and_turning_it_on_reads_the_file_again() {
-        let mut s = Followed::new("gemini-quota-switch");
-        s.idx.set_quota(false);
+    fn gemini_quota_refusals_and_the_last_answer_are_always_read() {
+        let mut s = Followed::new("gemini-quota-always");
         s.append(&(user("u1", "hi") + &reply_at("g1", "2026-11-25T01:00:00Z", "gemini-3-pro-preview")));
-        s.append(&info_at("i1", "2026-11-25T01:01:00Z", "Switched to fallback model gemini-3-flash-preview"));
         s.append(&error_at("e1", "2026-11-25T01:02:00Z", "[API Error: You have exhausted your daily quota on this model.]"));
-        REFUSAL_READS.with(|n| n.set(0));
-        let off = s.said();
-        assert_eq!((off.refused, off.fallback.as_deref()), (None, Some("gemini-3-flash-preview")));
-        assert_eq!(REFUSAL_READS.with(|n| n.get()), 0, "off: no record is looked at for a refusal");
-        s.idx.set_quota(true);
-        let on = s.said();
-        assert!(REFUSAL_READS.with(|n| n.get()) > 0);
-        assert_eq!(on.refused.map(|r| r.how), Some(How::Error), "the error written while off");
-        assert_eq!(on.fallback.as_deref(), Some("gemini-3-flash-preview"), "what the file says of the model is unchanged");
-        REFUSAL_READS.with(|n| n.set(0));
-        s.idx.set_quota(true);
-        s.said();
-        assert_eq!(REFUSAL_READS.with(|n| n.get()), 0, "on and on again: nothing read again");
+        let said = s.said();
+        assert_eq!(said.refused.map(|r| (r.how, r.scope.word())), Some((How::Error, "gemini-3-pro-preview".into())));
+        let answered = |s: &mut Followed| s.idx.facts(&asker(&s.cfg, Some(A), true)).unwrap().answered;
+        let at = |t: &str| marspot::cc_usage::parse_iso_utc(t.to_string()).unwrap();
+        assert_eq!(answered(&mut s), Some(("gemini-3-pro-preview".into(), at("2026-11-25T01:00:00Z"))));
+        s.append(&reply_at("g2", "2026-11-25T01:05:00Z", "gemini-2.5-flash"));
+        assert_eq!(answered(&mut s), Some(("gemini-2.5-flash".into(), at("2026-11-25T01:05:00Z"))));
     }
 
     #[test]
