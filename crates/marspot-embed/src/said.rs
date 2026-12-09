@@ -31,19 +31,22 @@ pub(crate) struct Said {
 }
 
 impl Said {
-    /// Track `id`, handed over when the transcript was `len()` long.  A
-    /// record begun before that cannot take it, so a scan with nothing
-    /// pending starts there.
-    pub(crate) fn add(&mut self, id: String, len: impl FnOnce() -> u64) {
+    /// Track `id`, handed over when the transcript was at least `len`
+    /// long.  A record begun before that cannot take it, so a scan with
+    /// nothing pending starts there.
+    pub(crate) fn add(&mut self, id: String, len: u64) {
         if self.pending.is_empty() {
-            self.cursor = len();
+            self.cursor = len;
         }
         self.pending.push(id);
     }
 
-    /// Forget `id`: its message was not handed over.
-    pub(crate) fn drop_id(&mut self, id: &str) {
+    /// Forget `id`: its message was not handed over.  True when that
+    /// left nothing pending.
+    pub(crate) fn drop_id(&mut self, id: &str) -> bool {
+        let before = self.pending.len();
         self.pending.retain(|i| i != id);
+        before != self.pending.len() && self.pending.is_empty()
     }
 
     /// Take the ids `s`, a scan from `from`, found.  A cursor a `say`
@@ -194,8 +197,8 @@ mod tests {
         append("{\"type\":\"user\",\"mess");
         // handed over in the middle of a line: that line was begun before
         let mut said = Said::default();
-        said.add("b".into(), len);
-        said.add("c".into(), || len() + 100);
+        said.add("b".into(), len());
+        said.add("c".into(), len() + 100);
         assert_eq!(said.cursor, len(), "the first id pending sets the cursor");
         append("age\":{\"content\":\"begun before\"},\"origin\":{\"kind\":\"peer\",\"msg_id\":\"b\"}}\n");
         let s = scan(&path, said.cursor).unwrap();
@@ -224,7 +227,7 @@ mod tests {
 
         // a new transcript, shorter than the cursor, is read from its start
         std::fs::write(&path, user("d")).unwrap();
-        said.add("d".into(), || 0);
+        said.add("d".into(), 0);
         said.cursor = 1 << 20;
         let from = said.cursor;
         let s = scan(&path, from).unwrap();
@@ -233,10 +236,11 @@ mod tests {
         assert!(said.pending.is_empty());
 
         // a failed handover forgets only its own id
-        said.add("e".into(), len);
-        said.add("f".into(), len);
-        said.drop_id("e");
+        said.add("e".into(), len());
+        said.add("f".into(), len());
+        assert!(!said.drop_id("e"), "f is still pending");
         assert_eq!(said.pending, vec!["f".to_string()]);
+        assert!(said.drop_id("f") && !said.drop_id("f"), "only the drop that empties it says so");
         let _ = std::fs::remove_dir_all(dir);
     }
 

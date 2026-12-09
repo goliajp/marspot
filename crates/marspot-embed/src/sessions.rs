@@ -94,6 +94,11 @@ impl Embed {
             Target::Helper(h) => (SessionId(h.0), true, "helper"),
         };
         let not_found = || Error::NotFound { what: "agent inbox of session", id: s.0.to_string() };
+        // a helper's transcript is looked at before the table is locked:
+        // its length is where a scan for this message may start, and a
+        // record written after the look cannot name the message either
+        let len = if helper { inner.table().sessions.get(&s.0).map(|l| crate::claude::transcript(&l.meta)) } else { None };
+        let len = len.map_or(0, |p| std::fs::metadata(p).map_or(0, |m| m.len()));
         // the backlog slot is taken under the lock and the inbox written
         // outside it: a slow inbox must not hold up the watch thread
         let meta = {
@@ -121,7 +126,7 @@ impl Embed {
             let msg_id = marspot_peer::rand::uuid_v4();
             if helper {
                 // pending before the write: the agent may take it at once
-                live.said.add(msg_id.clone(), || crate::claude::transcript_len(&live.meta));
+                live.said.add(msg_id.clone(), len);
             }
             (live.meta.clone(), before, n, msg_id)
         };
@@ -130,13 +135,19 @@ impl Embed {
             Ok(()) => return Ok(Ticket(n)),
             Err(e) => e,
         };
+        let mut released = false;
         if let Some(live) = inner.table().sessions.get_mut(&s.0) {
             live.backlog = live.backlog.saturating_sub(1);
             // a say that came after this one and succeeded keeps its tag
             if live.tag == tag {
                 live.tag = before;
             }
-            live.said.drop_id(&msg_id);
+            released = helper && live.said.drop_id(&msg_id);
+        }
+        // the id may have been all that kept a finished helper from its
+        // end, and nothing else wakes the watch thread to see it
+        if released {
+            inner.kq.wake();
         }
         Err(e.unwrap_or_else(not_found))
     }

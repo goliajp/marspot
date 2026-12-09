@@ -109,11 +109,6 @@ fn tail(path: &Path) -> Option<String> {
     Some(String::from_utf8_lossy(&buf).into_owned())
 }
 
-/// The transcript's length now; 0 before it is written.
-pub(crate) fn transcript_len(m: &Meta) -> u64 {
-    std::fs::metadata(transcript(m)).map_or(0, |md| md.len())
-}
-
 /// Whether the agent has a process younger than the transcript's last
 /// write: a tool running, rather than an approval waited on.
 fn young_child(agent_pid: i32, transcript: &Path) -> bool {
