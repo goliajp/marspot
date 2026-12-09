@@ -106,6 +106,25 @@ fn an_hour_only_reset_across_midnight() {
     assert_eq!(panels.shown(5, claude(1), true, None, two + 20 * H, frame(2, &screen), log), None, "10pm");
 }
 
+/// A claude that went back to work closed its panel: the same hour-only
+/// panel drawn the next day, its frame never read in between, is first
+/// seen then, not when the old one was.
+#[test]
+fn a_panel_drawn_after_the_claude_worked_is_first_seen_afresh() {
+    let log = &mut log();
+    let four = local(2026, 11, 9, 16, 0);
+    let screen = session_panel("3pm");
+    let mut panels = Panels::default();
+    assert_eq!(panels.shown(3, claude(1), true, None, four, frame(1, &screen), log), None);
+    panels.working(3);
+    let next_two = four + 22 * H;
+    let r = panels.shown(3, claude(1), true, None, next_two, frame(2, &screen), log);
+    assert_eq!(r.map(|r| r.window), Some(Window::FiveHour), "2pm the next day, an hour before its reset");
+    let mut panels = Panels::default();
+    assert_eq!(panels.shown(3, claude(1), true, None, four, frame(1, &screen), log), None);
+    assert_eq!(panels.shown(3, claude(1), true, None, next_two, frame(2, &screen), log), None, "no work in between: still the old panel");
+}
+
 /// A dated reset is read at the look whenever the panel was first seen;
 /// an hour-only one at the time it was first seen.
 #[test]

@@ -334,7 +334,11 @@ impl Panels {
         if own.is_some() {
             return own;
         }
-        let look = !matches!(activity, Some(CcActivity::Working)) && pty_op::locks::held_since(sid).is_none();
+        let working = matches!(activity, Some(CcActivity::Working));
+        if working {
+            self.working(sid);
+        }
+        let look = !working && pty_op::locks::held_since(sid).is_none();
         self.shown(sid, claude, look, model, super::rooms::unix_now(), |seq| live_if_changed(sid, seq), log)
     }
 
@@ -391,6 +395,12 @@ impl Panels {
         log.push((LogLevel::Info, "limit_panel.seen", line));
         self.seen.insert(sid, (claude, r.clone()));
         Some(r)
+    }
+
+    /// Pane `sid`'s claude is working: the panel it showed is closed, so
+    /// a panel drawn later, the same reset or not, is first seen afresh.
+    pub(super) fn working(&mut self, sid: u64) {
+        self.first.remove(&sid);
     }
 
     pub(super) fn retain(&mut self, live: impl Fn(u64) -> bool) {
