@@ -105,3 +105,19 @@ fn sched_drive_today_counts_a_move_carried_out_and_never_one_held_back() {
     assert_eq!(pass(&mut today, NOW + 360, 600), 0, "the day is full");
     assert_eq!(today.day.len(), per_day);
 }
+
+/// No switch left to the day: a resting move to a stock a five-hour
+/// window rations, which lapses at its renewal and has room under the
+/// window's fill, is still carried out; the same move to a stock without
+/// a window waits.
+#[test]
+fn sched_drive_sweep_a_move_that_fills_a_rationed_stock_passes_the_day_s_cap() {
+    use crate::quota::{FIVE_FULL, FiveHour};
+    let five = FiveHour { left: FIVE_FULL, renews_h: 4.9, full: FIVE_FULL };
+    let rationed = Quant { id: 2, r: 1.0, f: 0.5, t: 13.6, tf: 13.6, open: true, stale: false, five: Some(five) };
+    let desk = Desk { panes: vec![facts(600)], feed: vec![usage("a", 0.5), usage("b", 0.9)], rooms: vec![(1, room(0.5)), (2, room(0.9))], profiles: vec![(1, Some("a".into())), (2, Some("b".into()))], now: NOW, busy: 20.0, waste: true, ..Desk::default() };
+    let decided = vec![Some((2, Why::Waste))];
+    let scene = |to: Quant| today::Scene::new(NOW, vec![quant(1, 0.5), to], (0.0, 0.001), vec![pane(1)], false, 0);
+    assert_eq!(carry_out(&scene(rationed.clone()), &decided, &desk, DayLeft::NONE), vec![(1, 2, Why::Waste)]);
+    assert!(carry_out(&scene(Quant { five: None, ..rationed }), &decided, &desk, DayLeft::NONE).is_empty(), "no window: the day's cap holds it");
+}

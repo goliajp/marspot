@@ -2,7 +2,8 @@
 //!
 //! The candidates are the accounts the pane could go to, and staying
 //! where it is.  What the objective in force (`quota::waste`) forbids
-//! becomes a hard constraint: the weekly, daily and hourly move limits,
+//! becomes a hard constraint: the weekly, daily and hourly move limits
+//! (the last two not for a stock `quota::fill` exempts),
 //! the cooldown, a stale feed, the slowest pane that keeps an account's
 //! rest, accounts left less than six hours ago, accounts where the
 //! restricted model is spent for a pane that uses it, stale readings
@@ -24,7 +25,7 @@ use crate::quota::choose::MUST_LAST_H;
 use crate::quota::replay::{Inputs, Kind, Rule};
 use crate::quota::rest::{BAND_COOLDOWN_H, BAND_PER_HOUR, MOVES_PER_WEEK, NO_RETURN_H};
 use crate::quota::waste::{Params, added, keeps_the_rest, switch_cost};
-use crate::quota::{Class, EPS, Load, Quant, lasts_of};
+use crate::quota::{Class, EPS, Load, Quant, fill, lasts_of};
 
 /// Points in a week of quota.
 pub const POINTS: f64 = 100.0;
@@ -108,7 +109,8 @@ fn resting(i: &Inputs, rule: Rule, p: &Params, allow: &dyn Fn(&Quant) -> bool) -
     others[hi].add_mover(m, -1.0);
     let stays = added(&i.accounts[hi], &others[hi], m, i.kappa, MUST_LAST_H, p).cost;
     let stay = Some(Terms { money: stays * POINTS, efficiency: 0.0, fairness: 0.0 });
-    let limited = *stale_feed || *moves_week >= MOVES_PER_WEEK || moves_day >= p.per_day || *band_last_hour >= BAND_PER_HOUR;
+    let limited = *stale_feed || *moves_week >= MOVES_PER_WEEK;
+    let capped = moves_day >= p.per_day || *band_last_hour >= BAND_PER_HOUR;
     let cooling = since_move_h.is_some_and(|h| h < BAND_COOLDOWN_H);
     if limited || cooling || (*keeper && keeps_the_rest(&i.accounts[hi], &i.loads[hi], m.class, i.kappa)) {
         return Cands { to: Vec::new(), stay };
@@ -119,7 +121,7 @@ fn resting(i: &Inputs, rule: Rule, p: &Params, allow: &dyn Fn(&Quant) -> bool) -
     let mut to: Vec<(usize, Terms)> = Vec::new();
     for (j, q) in i.accounts.iter().enumerate() {
         let spent_for_it = *keeps_restricted && m.class == Class::Plain && q.phi() <= EPS;
-        if j == hi || !q.accepts(m.class) || q.stale || returning(q.id) || spent_for_it || !allow(q) {
+        if j == hi || !q.accepts(m.class) || q.stale || returning(q.id) || spent_for_it || (capped && !fill::filling(q, &i.loads[j])) || !allow(q) {
             continue;
         }
         let a = added(q, &others[j], m, i.kappa, MUST_LAST_H, p);

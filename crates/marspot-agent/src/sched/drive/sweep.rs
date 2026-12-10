@@ -5,7 +5,8 @@
 //! resting move today's rule decided, held by its target refusing the
 //! pane, by the pane (`gate`), by the target running short at the
 //! readings' speeds, by another pane already moved this pass and by the
-//! day's caps having no switch left for it (`day`).  The
+//! day's caps having no switch left for it (`day`), unless it fills a
+//! rationed stock (`quota::fill`).  The
 //! shell walks the same order with its own bookkeeping; a caller that
 //! has the scan's facts as values (the simulator) walks it here.
 
@@ -101,7 +102,9 @@ pub fn carry_out(s: &Scene, decided: &[Option<(u8, Why)>], d: &Desk, mut left: D
         }
         let short_there = why != Why::UOut && plan.lasts(to, m, plan.speed_of(sid)) < leave::TARGET_H;
         let held: Option<Veto> = gate::core_held(&d.panes[i].facts, d.busy, d.panes[i].resting, short_there, moved_one && !d.dry);
-        if held.is_some() || d.dry || !left.rest_ok() {
+        // a rationed stock still being filled takes its panes past the day's caps
+        let fills = why == Why::Waste && s.inputs(i).is_some_and(|x| crate::quota::fill::fills(&x.accounts, &x.loads, to));
+        if held.is_some() || d.dry || !(left.rest_ok() || fills) {
             continue;
         }
         plan.place(to, m, plan.speed_of(sid));
