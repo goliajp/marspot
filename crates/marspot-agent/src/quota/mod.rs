@@ -19,6 +19,7 @@
 pub mod allowance;
 mod clock;
 pub mod choose;
+pub mod fill;
 pub mod helper;
 mod ids;
 pub use ids::Ids;
@@ -56,6 +57,8 @@ mod rescue_tests;
 mod waste_tests;
 #[cfg(test)]
 mod waste_five_tests;
+#[cfg(test)]
+mod waste_fill_tests;
 #[cfg(test)]
 mod waste_world;
 #[cfg(test)]

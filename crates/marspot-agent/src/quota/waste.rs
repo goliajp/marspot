@@ -48,7 +48,7 @@
 use super::choose::{MUST_LAST_H, Mover};
 use super::replay::{Kind, Why};
 use super::rest::{BAND_COOLDOWN_H, BAND_PER_HOUR, MOVES_PER_WEEK, NO_RETURN_H};
-use super::{Class, EPS, FEED_STEP, FIVE_H, Load, Quant};
+use super::{Class, EPS, FEED_STEP, FIVE_H, Load, Quant, fill};
 
 /// The prompt cache a restricted pane rewrites when it restarts on
 /// another account, in weeks: the 0.365 points a move cost on the
@@ -343,27 +343,26 @@ pub fn pick(accounts: &[Quant], loads: &[Load], m: Mover, from: Option<u8>, kapp
     placed(accounts, loads, m, from, kappa, horizon_h, p, allow).map(|(id, _)| id)
 }
 
-/// The decision of `Inputs::decide_by` under this objective;
-/// `moves_day` are the resting moves of all panes in the last day.
-///
-/// Of what a resting pane's inputs carry, the total demand is not
-/// read: whether the accounts are short shows in the forecast itself.
+/// The decision of `Inputs::decide_by` under this objective; `moves_day` are the resting
+/// moves of all panes in the last day, past which (or the hour's) a resting pane goes only
+/// to a stock `fill` exempts.  Of what a resting pane's inputs carry, the total demand is
+/// not read: whether the accounts are short shows in the forecast itself.
 #[allow(clippy::too_many_arguments)] // one decision's inputs, each a separate piece
 pub fn decide(accounts: &[Quant], loads: &[Load], m: Mover, here: u8, kappa: Option<f64>, kind: &Kind, moves_day: usize, p: &Params) -> Option<(u8, Why)> {
     match kind {
         Kind::Out { horizon_h } => pick(accounts, loads, m, Some(here), kappa, *horizon_h, p, |_| true).map(|t| (t, Why::Out)),
         Kind::New { horizon_h } => pick(accounts, loads, m, None, kappa, *horizon_h, p, |_| true).map(|t| (t, Why::Out)),
         Kind::Rest { keeper, since_move_h, left, band_last_hour, stale_feed, speed_known, keeps_restricted, moves_week, .. } => {
-            let limited = *stale_feed || *moves_week >= MOVES_PER_WEEK || moves_day >= p.per_day || *band_last_hour >= BAND_PER_HOUR;
-            if limited || since_move_h.is_some_and(|h| h < BAND_COOLDOWN_H) {
+            if *stale_feed || *moves_week >= MOVES_PER_WEEK || since_move_h.is_some_and(|h| h < BAND_COOLDOWN_H) {
                 return None;
             }
+            let capped = moves_day >= p.per_day || *band_last_hour >= BAND_PER_HOUR;
             let hi = accounts.iter().position(|q| q.id == here)?;
             if *keeper && keeps_the_rest(&accounts[hi], &loads[hi], m.class, kappa) {
                 return None;
             }
             let returning = |id: u8| left.iter().any(|(l, h)| *l == id && *h < NO_RETURN_H);
-            let allow = |q: &Quant| !q.stale && !returning(q.id) && !(*keeps_restricted && m.class == Class::Plain && q.phi() <= EPS);
+            let allow = |q: &Quant| !q.stale && !returning(q.id) && !(*keeps_restricted && m.class == Class::Plain && q.phi() <= EPS) && (!capped || fill::fills(accounts, loads, q.id));
             let margin = if *speed_known { p.margin } else { 2.0 * p.margin };
             rest(accounts, loads, m, hi, kappa, &Params { margin, ..*p }, allow).map(|t| (t, Why::Waste))
         }

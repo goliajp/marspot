@@ -291,3 +291,6 @@ fn countdown_a_resting_move_counts_down_across_fresh_scans_and_is_made() {
 
 #[path = "duplicate_login.rs"]
 mod duplicate_login;
+
+#[path = "core_fill.rs"]
+mod core_fill;

@@ -11,20 +11,20 @@ use super::{Class, FIVE_FULL, FiveHour, KAPPA_FABLE, Load, Quant};
 /// P11 at its first reading, 2026-12-09 22:24:25Z: nothing used, the week
 /// renewing at 12:00Z (13.59 h on) and the five hours at 03:20Z (4.93 h on).
 const P11_T: f64 = 13.593;
-const P11_FIVE: FiveHour = FiveHour { left: FIVE_FULL, renews_h: 4.926, full: FIVE_FULL };
+pub(super) const P11_FIVE: FiveHour = FiveHour { left: FIVE_FULL, renews_h: 4.926, full: FIVE_FULL };
 
-fn p11(five: Option<FiveHour>) -> Quant {
+pub(super) fn p11(five: Option<FiveHour>) -> Quant {
     Quant { id: 11, r: 1.0, f: KAPPA_FABLE, t: P11_T, tf: P11_T, open: true, stale: false, five }
 }
 
 /// An account the panes start on: a week that lasts them, days from its
 /// renewal.  Read stale, so it is no resting move's target and P11 is
 /// the only place the panes may go: what is tested is how many go.
-fn home(id: u8) -> Quant {
+pub(super) fn home(id: u8) -> Quant {
     Quant { id, r: 1.0, f: KAPPA_FABLE, t: 150.0, tf: 150.0, open: true, stale: true, five: None }
 }
 
-fn plain(rate: f64) -> Mover {
+pub(super) fn plain(rate: f64) -> Mover {
     Mover { class: Class::Plain, rate, tokens: None, fable: None }
 }
 
@@ -54,13 +54,13 @@ fn movers() -> Vec<(Mover, u8)> {
 }
 
 /// What the other panes on each starting account use an hour.
-const BACKGROUND: Load = Load { restricted: 0.0034, plain: 0.007 };
+pub(super) const BACKGROUND: Load = Load { restricted: 0.0034, plain: 0.007 };
 
 fn homes(p11: Quant) -> Vec<Quant> {
     vec![home(1), home(2), home(3), home(4), home(5), p11]
 }
 
-fn rest_kind() -> Kind {
+pub(super) fn rest_kind() -> Kind {
     Kind::Rest {
         keeper: false,
         since_move_h: Some(12.0),

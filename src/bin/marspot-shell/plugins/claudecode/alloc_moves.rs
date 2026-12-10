@@ -103,7 +103,8 @@ impl ClaudecodePlugin {
     ///
     /// At most one per pass: several panes restarting at once all land
     /// on the same account, and the next pass sees where they went.  None
-    /// once the switches the day leaves the pass are used up.
+    /// once the switches the day leaves the pass are used up, but for a
+    /// move that fills a rationed stock (`allocation::fill`).
     pub(super) fn follow_core(&mut self, host: &dyn PluginHost, view: &mut View, plan: &mut leave_early::Plan, result: &ScanResult, p: Resting) -> bool {
         let sid = p.sid;
         let from = p.meta.profile_num;
@@ -139,9 +140,15 @@ impl ClaudecodePlugin {
         // a renewal knowing that account will not last, so this check
         // would hold every one of them
         let short_there = why != Why::UOut && plan.lasts(target, p.model, plan.speed_of(sid)) < leave_early::TARGET_H;
-        let day_full = (!dry && !self.day_left.rest_ok()).then_some(Veto::DayFull);
+        // a rationed stock still being filled takes its panes past the
+        // day's and the hour's caps, one at a time: a pane on its way
+        // there is not yet in the loads the scan read, and the next waits
+        // until it is, whichever cap it passes
+        let fills = why == Why::Waste && crate::plugins::allocation::fill::fills(&inputs.accounts, &inputs.loads, target);
+        let landing = (!dry && fills && self.landing_on(target)).then_some(Veto::Landing);
+        let day_full = (!dry && !self.day_left.rest_ok() && !fills).then_some(Veto::DayFull);
         let back = view.left.get(&sid).is_some_and(|(was, at)| *was == target && ((rooms::unix_now() - at) as f64) < marspot_agent::sched::level2::value::DWELL_H * 3600.0);
-        let held = marspot_agent::sched::drive::gate::core_held(&pane, marspot::host_load::BUSY, rest.is_some(), short_there, p.already_moved_one && !dry).or(back.then_some(Veto::Dwell)).or(day_full);
+        let held = marspot_agent::sched::drive::gate::core_held(&pane, marspot::host_load::BUSY, rest.is_some(), short_there, p.already_moved_one && !dry).or(back.then_some(Veto::Dwell)).or(landing).or(day_full);
         let word = why.word();
         self.record_gate(host, sid, from, inputs.mover.class, Some(Answer { to: target, why: word, veto: held, pane: Some((&pane, rest.is_some())) }));
         let line = match held {
@@ -191,6 +198,11 @@ impl ClaudecodePlugin {
         view.placed(sid, target);
         self.record_moved(host, sid, from, target, inputs.mover.class, word, Some(&inputs), None);
         true
+    }
+
+    /// A move to `to` is still on its way: the pane is not bound there yet.
+    fn landing_on(&self, to: u8) -> bool {
+        self.rebalanced.iter().any(|(sid, (at, t))| *t == to && at.elapsed() < rebalance::LANDING && self.last_meta.get(sid).is_none_or(|m| m.profile_num != to))
     }
 
     /// One look at a pane for `rebalance.boundary`.
