@@ -271,3 +271,30 @@ fn sched_replay_takes_an_account_that_comes_or_goes_in_the_day() {
     assert!(planned.unmet <= 0.001 + crate::quota::EPS, "at most one step unserved: {}", planned.unmet);
     assert!(planned.planned.iter().all(|p| p.0 < 2 * H || p.3 != 9), "nothing planned onto P9 once it went");
 }
+
+/// A pane opened while the replay's accounts differ from the recorded
+/// ones: the account the records opened it on has nothing left here, and
+/// more panes open than the table holds.  Each goes to an open account
+/// and stays; none is opened on the spent account to be refused there.
+#[test]
+fn sched_replay_opens_a_new_pane_on_an_open_account_when_the_recorded_one_is_spent() {
+    use super::fx::Ev;
+    use crate::quota::Class;
+    const H: i64 = 3600;
+    let week = super::WEEK;
+    let mut fx = Fx { t0: 0, len: 4 * H, step: 300, start: vec![(1, 1.0, 0.25, week, week), (6, 0.9, 0.25, week, week), (7, 0.0, 0.0, week, week)], bounds_from: i64::MAX, ..Fx::default() };
+    fx.events = vec![(0, Ev::Bind(1, 1, Class::Plain)), (0, Ev::Bind(2, 6, Class::Plain))];
+    let new: Vec<u64> = (10..20).collect();
+    fx.events.extend(new.iter().map(|sid| (2 * H + 10, Ev::New(*sid, 7, Class::Plain))));
+    for k in 0..fx.len / fx.step {
+        let mut v = vec![(1, Class::Plain, 0.0005, 0), (2, Class::Plain, 0.0005, 0)];
+        if k * fx.step >= 2 * H + 300 {
+            v.extend(new.iter().map(|sid| (*sid, Class::Plain, 0.0002, 0)));
+        }
+        fx.usage.insert(k, v);
+    }
+    let o = run(&fx, Mode::Planner(Limits::FULL));
+    assert!(o.refusals.is_empty(), "refused: {:?}", o.refusals);
+    assert!(o.moves.iter().all(|m| m.0 - (2 * H + 10) >= H || !new.contains(&m.1)), "a new pane moved within its first hour: {:?}", o.moves);
+    assert!(o.unmet <= crate::quota::EPS, "unserved: {}", o.unmet);
+}

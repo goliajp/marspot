@@ -17,8 +17,8 @@
 //! moved.
 //!
 //! An account with a five-hour window serves no more than the window
-//! holds (`five`): its panes wait while it is spent, their demand not
-//! served.
+//! holds (`five`): its panes wait while it is spent.  Demand no account
+//! serves, waiting or refused with nowhere to go, is paid a point a point.
 
 use super::ctx::Ctx;
 use super::objective::{Run, speeds_at};
@@ -30,7 +30,7 @@ use crate::quota::EPS;
 mod five;
 mod refuse;
 
-use five::Window;
+pub(super) use five::Window;
 
 /// A renewal this soon after the horizon is near enough for the loads
 /// at its end to say what lapses there, hours.
@@ -49,6 +49,8 @@ pub(super) struct Sim {
     load: Vec<[f64; 2]>,
     /// Per account, its five-hour window.
     five: Vec<Window>,
+    /// Per account, the week that lapsed at its renewal in the last run.
+    pub lapsed: Vec<f64>,
     /// Per account, what its load was last worked out from besides the
     /// panes on it (`key`), `DIRTY` once a pane moved on or off it.
     known: Vec<u8>,
@@ -72,7 +74,7 @@ pub(super) struct Sim {
 impl Sim {
     pub fn new(c: &Ctx) -> Sim {
         let n = c.input.accounts.len();
-        Sim { r: vec![0.0; n], f: vec![0.0; n], plain: vec![0.0; n], renewed: vec![false; n], renewed_f: vec![false; n], load: vec![[0.0; 2]; n], five: vec![Window::NONE; n], known: vec![DIRTY; n], at: Placed::new(n), due: Vec::new(), open_to: [Vec::new(), Vec::new()], empty: vec![None; n], refused: Vec::new(), trace: Vec::new(), runs: 0, j: Run::default() }
+        Sim { r: vec![0.0; n], f: vec![0.0; n], plain: vec![0.0; n], renewed: vec![false; n], renewed_f: vec![false; n], load: vec![[0.0; 2]; n], five: vec![Window::NONE; n], lapsed: vec![0.0; n], known: vec![DIRTY; n], at: Placed::new(n), due: Vec::new(), open_to: [Vec::new(), Vec::new()], empty: vec![None; n], refused: Vec::new(), trace: Vec::new(), runs: 0, j: Run::default() }
     }
 
     fn reset(&mut self, c: &Ctx, scheds: &[Sched], band: usize) {
@@ -84,6 +86,7 @@ impl Sim {
             self.renewed_f[j] = false;
             self.empty[j] = None;
             self.five[j] = Window::of(a.q.five);
+            self.lapsed[j] = 0.0;
         }
         self.at.reset(c.input, &c.grid.on, scheds, band);
         self.known.iter_mut().for_each(|k| *k = DIRTY);
@@ -213,6 +216,7 @@ impl Sim {
         for j in 0..self.r.len() {
             if c.grid.renews[j] == Some(s) && !self.renewed[j] {
                 t.lapsed += self.r[j].max(0.0);
+                self.lapsed[j] = self.r[j].max(0.0);
                 self.j.lapsed_w += self.r[j].max(0.0);
                 self.j.lapsed_v += self.f[j].max(0.0);
                 t.lapsed_window += self.phi(j);
@@ -305,7 +309,7 @@ impl Sim {
             t.reserve_taken += (self.plain[j] - a.spare).max(0.0);
         }
         self.j.left_value = t.left_value;
-        t.money = t.lapsed + t.lapse_after + c.input.pi * t.reserve_taken + t.rewrites + t.lost_work + t.refused - t.left_value;
+        t.money = t.lapsed + t.lapse_after + c.input.pi * t.reserve_taken + t.rewrites + t.lost_work + t.refused + t.unserved - t.left_value;
     }
 }
 

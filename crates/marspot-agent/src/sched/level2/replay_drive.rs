@@ -178,15 +178,21 @@ impl W<'_> {
         }
     }
 
-    /// Where the routing table places a pane opened now.
-    pub(super) fn place_new(&mut self, class: Class, today: u8) -> Option<u8> {
+    /// Where a pane opened now goes: the routing table's entry, with
+    /// today's rule's account on the replay's own accounts where the
+    /// table goes short, else that account.  The recorded account is
+    /// today's rule's pick on the recorded accounts, which the replay's
+    /// may no longer match: it is not read.
+    pub(super) fn place_new(&mut self, now: i64, class: Class) -> Option<u8> {
         let m = Newcomer { class, rate: RHO0, high: RHO0 * high_of(class), life_h: H2, share: None };
-        let t = self.table.as_mut()?;
-        let to = match t.priced_pick(&m, None).filter(|_| self.priced) {
-            Some(to) => t.take(to, &m)?.to,
-            None => t.place_or(&m, None, Some(today))?.to,
-        };
-        self.open(to).then_some(to)
+        let mover = Mover { class, rate: RHO0, tokens: None, fable: None };
+        let today = self.today(now, None, mover, 0, &Decision::New { horizon_h: MUST_LAST_H });
+        let priced = self.priced;
+        let table = self.table.as_mut().and_then(|t| match t.priced_pick(&m, None).filter(|_| priced) {
+            Some(to) => t.take(to, &m),
+            None => t.place_or(&m, None, today),
+        });
+        table.map(|p| p.to).filter(|to| self.open(*to)).or(today)
     }
 
     /// Where a refused pane goes: the routing table's entry, else today's
@@ -211,17 +217,22 @@ impl W<'_> {
     /// Today's rule's account for refused pane `sid`.
     fn today_out(&self, now: i64, sid: u64, rate: f64, fable: f64) -> Option<u8> {
         let p = &self.panes[&sid];
-        let (on, class, ctx) = (p.on, p.class, p.ctx);
+        let mover = Mover { class: p.class, rate, tokens: Some(p.ctx), fable: Some(fable) };
+        self.today(now, Some(sid), mover, p.on, &Decision::Out { horizon_h: MUST_LAST_H })
+    }
+
+    /// Today's rule's account for `mover` on the replay's accounts, the
+    /// panes but `skip` loading them.
+    fn today(&self, now: i64, skip: Option<u64>, mover: Mover, here: u8, kind: &Decision) -> Option<u8> {
         let q: Vec<_> = self.accs.iter().map(|a| a.q.clone()).collect();
         let mut loads = vec![Load::default(); q.len()];
-        for (s, x) in self.panes.iter().filter(|(s, _)| **s != sid) {
+        for (s, x) in self.panes.iter().filter(|(s, _)| Some(**s) != skip) {
             let v = self.speeds(*s, now);
             if let Some(j) = q.iter().position(|a| a.id == x.on) {
                 loads[j].restricted += v[0];
                 loads[j].plain += v[1];
             }
         }
-        let mover = Mover { class, rate, tokens: Some(ctx), fable: Some(fable) };
-        waste::decide(&q, &loads, mover, on, Some(KAPPA_FABLE), &Decision::Out { horizon_h: MUST_LAST_H }, 0, &PARAMS).map(|(t, _)| t)
+        waste::decide(&q, &loads, mover, here, Some(KAPPA_FABLE), kind, 0, &PARAMS).map(|(t, _)| t)
     }
 }

@@ -6,8 +6,9 @@
 //! - `Planner(lim)`: the planner as the shell drives it under `lim` with
 //!   the executor live (`replay_drive`): every step a full search when a
 //!   trigger is due, else the standing plan re-timed.  New and refused
-//!   panes go where the routing table says (refused ones by today's
-//!   objective when it has no entry).  From the first recorded boundary
+//!   panes go where the routing table says, by today's objective on the
+//!   replay's own accounts when it has no entry; a new pane keeps its
+//!   recorded account only when that objective has none either.  From the first recorded boundary
 //!   a committed switch is decided at each of its pane's boundaries by
 //!   the executor's stopping rule; before it every rest is taken as a
 //!   chance (the replay of the planner's first version did so).
@@ -241,7 +242,7 @@ impl W<'_> {
                 }
             },
             Ev::New(sid, to, class) => {
-                let to = if planner { self.place_new(class, to).unwrap_or(to) } else { to };
+                let to = if planner { self.place_new(at, class).unwrap_or(to) } else { to };
                 self.add(at, sid, to, class);
             }
             Ev::Gone(sid) => {

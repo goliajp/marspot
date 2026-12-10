@@ -9,6 +9,7 @@
 //! among equals, pane by pane: staying first, then the earlier renewal.
 
 use super::propose::{allowed, candidates, key};
+use super::lapse_fill::overfills;
 use super::search::{Cost, Eval, better};
 use super::{Sched, TIE};
 
@@ -52,6 +53,12 @@ pub(super) fn run(e: &mut Eval, cur: &[Sched], active: &[usize]) -> Option<Vec<S
         for (k, &p) in active.iter().enumerate() {
             s[p] = opts[k][pick[k]];
         }
+        if active.iter().any(|&p| overfills(e.input(), e.grid(), &s, p)) {
+            if !next(&mut pick, &opts) {
+                return best.map(|b| b.1);
+            }
+            continue;
+        }
         let c = e.cost(&s);
         let wins = best.as_ref().is_none_or(|b| {
             let tie = (c.money - b.0.money).abs() <= TIE && (c.eff - b.0.eff).abs() <= 1e-9;
@@ -60,19 +67,25 @@ pub(super) fn run(e: &mut Eval, cur: &[Sched], active: &[usize]) -> Option<Vec<S
         if wins {
             best = Some((c, s.clone()));
         }
-        // the next combination, the last pane fastest
-        let mut k = active.len();
-        loop {
-            if k == 0 {
-                return best.map(|b| b.1);
-            }
-            k -= 1;
-            pick[k] += 1;
-            if pick[k] < opts[k].len() {
-                break;
-            }
-            pick[k] = 0;
+        if !next(&mut pick, &opts) {
+            return best.map(|b| b.1);
         }
+    }
+}
+
+/// The next combination, the last pane fastest; false past the last.
+fn next(pick: &mut [usize], opts: &[Vec<Sched>]) -> bool {
+    let mut k = pick.len();
+    loop {
+        if k == 0 {
+            return false;
+        }
+        k -= 1;
+        pick[k] += 1;
+        if pick[k] < opts[k].len() {
+            return true;
+        }
+        pick[k] = 0;
     }
 }
 
