@@ -141,7 +141,7 @@ fn lines(host: &FakeHost, tag: &str) -> Vec<String> {
 /// pane at `now`, the inbox takes the notice, and a minute later it
 /// orders the switch.  The orders and what it logged.
 fn executor_orders(result: &ScanResult, now: i64) -> (Vec<Order>, Vec<(&'static str, String)>) {
-    use crate::plugins::claudecode::allocation_exec::{Exec, Person, Scan, Watch, deliver_told};
+    use crate::plugins::claudecode::allocation_exec::{Exec, Person, Scan, Watch};
     use crate::plugins::claudecode::worker_loop::holds;
     use marspot_agent::sched::level2::Limits;
     use marspot_agent::sched::level2::exec::{NOTICE_S, Watched};
@@ -157,7 +157,7 @@ fn executor_orders(result: &ScanResult, now: i64) -> (Vec<Order>, Vec<(&'static 
     let at = |t: i64| snapshot(result, &HashMap::new(), &IdMap::default(), t);
     let mut log = Vec::new();
     assert!(x.step(&mut a, &at(now), &held, &sc, &mut log).is_empty(), "the notice comes first: {log:?}");
-    deliver_told(80);
+    x.deliver_all();
     let orders = x.step(&mut a, &at(now + NOTICE_S), &held, &sc, &mut log);
     (orders, log)
 }

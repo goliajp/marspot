@@ -82,7 +82,7 @@ pub(in crate::plugins::claudecode) use follow::{counting, started};
 pub(in crate::plugins::claudecode) use handed::{picked, picked_now, picked_sids, refusal_told, refusing, take_over};
 pub(in crate::plugins::claudecode) use person::Person;
 #[cfg(test)]
-pub(in crate::plugins::claudecode) use handed::{Told, deliver_told, tell};
+pub(in crate::plugins::claudecode) use handed::{Told, tell};
 #[cfg(test)]
 pub(in crate::plugins::claudecode) use follow::take_counting;
 pub(in crate::plugins::claudecode) use timed::{open_at, open_word, publish_open};
@@ -189,6 +189,15 @@ impl Exec {
         let saved = text.unwrap_or_default();
         let said = (ladder.words(), 0);
         Exec { ladder, path, saved, said, start, setting_live: false, top: LADDER_MAX, capped: LADDER_MAX, noticed: IdMap::default(), told_seeded: false, written: written::Written::default(), done: VecDeque::new(), notices: VecDeque::new(), pending: Vec::new(), landing: Vec::new(), cancelled: Vec::new(), handed: handed::Handed::default(), held, dropped: 0 }
+    }
+
+    /// Every notice sent so far was taken by its inbox (a test pane has
+    /// none).
+    #[cfg(test)]
+    pub(in crate::plugins::claudecode) fn deliver_all(&self) {
+        for n in self.noticed.values() {
+            n.delivered.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
     }
 
     fn changed(&mut self, c: Option<Change>, log: &mut Vec<(&'static str, String)>) {
