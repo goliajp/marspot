@@ -56,7 +56,7 @@ pub(super) fn worker_main(
         for (tag, line) in lines {
             marspot::lx_info!(&*format!("plugin.claudecode.{tag}"), &line);
         }
-        if let Some(line) = forecast.scan(&allocation.events, &snap.live, now) {
+        for line in forecast.scan(&allocation.events, &snap.live, now).into_iter().flatten() {
             marspot::lx_info!("sched.forecast", &line);
         }
         if let Some(view) = allocation.view.as_ref() {

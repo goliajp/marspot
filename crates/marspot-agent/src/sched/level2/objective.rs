@@ -57,9 +57,10 @@ pub struct Params {
     /// Room is priced by what using it costs the fleet (`h`, the shadow
     /// prices) in place of the lapse (`a`) and what is left (`e`).
     pub class_match: bool,
-    /// A refusal costs what was measured: the rewrite, the stall to
+    /// A refusal costs what was measured: the rewrite and the stall to
     /// work again at the pane's speed (an attended pane's owner waits it
-    /// out, `eta`), and the background work it kills; nothing besides.
+    /// out, `eta`); nothing besides.  The refused request wrote nothing,
+    /// so no turn in flight is thrown away.
     pub measured_refusal: bool,
 }
 
@@ -89,16 +90,19 @@ impl Params {
     pub const BALANCED: Params = Params { lambda: 2.0, kappa0: 0.003, horizon_h: 24.0, ..Params::BASE };
     pub const FULL: Params = Params { lambda: 1.0, kappa0: 0.001, horizon_h: 24.0, theta: 0.10, ..Params::BASE };
 
-    /// Only what was measured: a switch is its rewrite and the notice's
-    /// minute (no `lambda`, no `kappa0`), a refusal as `measured_refusal`
-    /// says, room at its shadow price.
+    /// Only what was measured: a switch is its rewrite and the turn in
+    /// flight it cuts (no `lambda`, no `kappa0`), a refusal as
+    /// `measured_refusal` says, room at its shadow price.  The turn in
+    /// flight is the notice's minute at the pane's speed, charged once
+    /// as the pane's `lost_work` (the simulator's switch as the use of
+    /// the turn it cut), so no resume stall is added on top of it.
     pub const MEASURED: Params = Params {
         lambda: 1.0,
         kappa0: 0.0,
         horizon_h: 24.0,
         rho_att: 0.0,
         tau_ref_h: REFUSAL_STALL_S / 3600.0,
-        tau_resume_h: super::exec::NOTICE_S as f64 / 3600.0,
+        tau_resume_h: 0.0,
         class_match: true,
         measured_refusal: true,
         ..Params::BASE
@@ -144,15 +148,14 @@ pub struct Run {
     pub refused_att: u16,
     /// Refusals: each moves the session as a switch does.
     pub refused_n: u16,
-    /// At refusals: the attended panes' speeds, the background work killed.
+    /// At refusals: the attended panes' speeds.
     pub refused_att_speed: f64,
-    pub refused_lost: f64,
     /// Use priced at the shadow prices of the room it took.
     pub class_cost: f64,
     /// What is left at the end, at level 1's prices.
     pub left_value: f64,
     /// At planned switches: rewrites, the panes' level speeds, the
-    /// background work thrown away, switches.
+    /// turns in flight thrown away, switches.
     pub switch_rw: f64,
     pub switch_speed: f64,
     pub switch_lost: f64,
@@ -188,7 +191,7 @@ impl J {
             // a refusal is a switch at a moment nobody chose: it pays the
             // switch's own disturbance besides its rewrite and stall
             j.c += q * if w.measured_refusal {
-                r.refused_rw + w.tau_ref_h * (r.refused_speed + w.eta * r.refused_att_speed) + r.refused_lost
+                r.refused_rw + w.tau_ref_h * (r.refused_speed + w.eta * r.refused_att_speed)
             } else {
                 w.lambda * r.refused_rw + w.tau_ref_h * r.refused_speed + w.rho_att * f64::from(r.refused_att) + w.kappa0 * f64::from(r.refused_n)
             };

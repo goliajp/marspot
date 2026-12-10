@@ -177,10 +177,13 @@ fn sched_level2_objective_measured_terms_are_only_what_was_measured() {
     let w = Params::MEASURED;
     assert_eq!((w.lambda, w.kappa0, w.rho_att), (1.0, 0.0, 0.0));
     close(w.tau_ref_h, 67.0 / 3600.0, "refusal stall");
-    close(w.tau_resume_h, 60.0 / 3600.0, "notice");
-    let r = Run { refused_rw: 0.004, refused_speed: 0.02, refused_att_speed: 0.01, refused_lost: 0.003, refused_n: 2, refused_att: 1, class_cost: 0.05, lapsed_w: 0.2, left_value: 0.1, ..Run::default() };
+    // the notice's minute is the turn in flight, counted once in switch_lost
+    close(w.tau_resume_h, 0.0, "no resume stall besides the turn in flight");
+    let r = Run { refused_rw: 0.004, refused_speed: 0.02, refused_att_speed: 0.01, refused_n: 2, refused_att: 1, class_cost: 0.05, lapsed_w: 0.2, left_value: 0.1, ..Run::default() };
     let j = J::of(&w, [&r, &r, &r]);
-    close(j.c, 0.004 + w.tau_ref_h * (0.02 + w.eta * 0.01) + 0.003, "c");
+    close(j.c, 0.004 + w.tau_ref_h * (0.02 + w.eta * 0.01), "c");
+    let m = Run { switch_rw: 0.004, switch_speed: 0.06, switch_lost: 0.001, switches: 1, ..Run::default() };
+    close(J::of(&w, [&m, &m, &m]).f, 0.004 + 0.001, "a switch: its rewrite and one turn in flight");
     // room at its shadow prices stands in for the lapse and what is left
     close(j.h, 0.05, "h");
     close(j.total, j.b + j.c + j.h, "total");

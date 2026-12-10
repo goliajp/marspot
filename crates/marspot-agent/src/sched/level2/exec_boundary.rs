@@ -9,8 +9,10 @@
 //! 3. Otherwise a notice, timed so the notice's five minutes and the
 //!    profile's longest wait for a boundary end at the deadline; after
 //!    it the switch is taken at the first boundary with nothing live, or
-//!    over background work once the wait is over if the work is worth
-//!    less than the gain, else cancelled.
+//!    over background work once the wait is over if the turn in flight
+//!    it would cut (`lost_work`, weeks as the gain is) is worth less
+//!    than the gain, else cancelled.  The background work itself uses
+//!    no quota and is not weighed.
 
 use super::super::{Kind, Limits};
 use super::Watched;
@@ -42,8 +44,8 @@ pub enum Would {
     Wait,
     Switch(Kind),
     Notify(Kind),
-    /// The background work is worth more than the switch: tell the
-    /// session to continue.
+    /// What the switch would cut is worth more than the switch: tell
+    /// the session to continue.
     Cancel,
 }
 

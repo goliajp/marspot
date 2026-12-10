@@ -8,9 +8,9 @@
 //! (`Costs::Measured`), the charge is only what a switch was seen to
 //! cost: the rewrite of the conversation into the new account's cache
 //! (`Pane::rewrite`, fitted from the replies around recorded switches),
-//! the notice's minute at the pane's speed and the background work the
-//! restart kills; a refusal is its rewrite, its measured stall and the
-//! background work it kills; and room is
+//! and the turn in flight the restart cuts (the notice's minute at the
+//! pane's speed); a refusal is its rewrite and its measured stall; and
+//! room is
 //! priced by what using it costs the fleet (`shadow`): room that lapses
 //! unused costs nothing, room some class will use up costs a point a
 //! point, so a pane goes where its class's use costs least.  Every pane
@@ -24,7 +24,6 @@
 //! Nothing here holds a move back: the caller checks the pane, the
 //! dwell, the day's cap and the target.
 
-use super::exec::NOTICE_S;
 use super::objective::{self, J, Params};
 use super::shadow::{self, Prices};
 use super::{Input, Sched};
@@ -75,13 +74,15 @@ impl Costs {
     }
 }
 
-/// What a switch of pane `i` costs as measured: its rewrite, the
-/// notice's minute at its speed, and the background work the restart
-/// after the notice kills (as a refusal kills it and as J's own charge
-/// counts it at a switch with notice), weeks.
+/// What a switch of pane `i` costs as measured, weeks: its rewrite and
+/// the turn in flight the restart after the notice cuts (`lost_work`,
+/// `drive::input::in_flight`).  That turn is the notice's minute at the
+/// pane's speed: the reply the session wrote in it is thrown away and
+/// written again, and no other minute of the pane is lost, so the
+/// minute is charged once, there.
 pub fn switch_measured(input: &Input, i: usize) -> f64 {
     let p = &input.panes[i];
-    p.rewrite + (p.speed[0] + p.speed[1]) * NOTICE_S as f64 / 3600.0 + p.lost_work
+    p.rewrite + p.lost_work
 }
 
 /// One pane's best move and the numbers that chose it.

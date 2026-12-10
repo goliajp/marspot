@@ -33,8 +33,8 @@ const START: i64 = 1_796_083_200;
 const STEP_S: i64 = 60;
 const OUTAGE: (i64, i64) = (10 * 3600, 10 * 3600 + 40 * 60);
 /// The digest and line count of each mode's output, recorded.
-const SHADOW: (u64, usize) = (0x569a_b058_6868_a824, 8585);
-const LIVE: (u64, usize) = (0x6293_3695_65b8_33f7, 8608);
+const SHADOW: (u64, usize) = (0xe316_f3a8_0243_f688, 8620);
+const LIVE: (u64, usize) = (0x2edc_ef3a_af06_c969, 8630);
 
 struct Pane {
     profile: u8,
@@ -187,7 +187,7 @@ fn run_with(fixture: &str, live: bool, framed: bool) -> (String, Vec<Frame>) {
         a.set_live(live, now);
         let mut lines = a.observe(&snap);
         lines.extend(a.record_more(&snap, &held));
-        if let Some(l) = fc.scan(&a.events, &snap.live, now) {
+        for l in fc.scan(&a.events, &snap.live, now).into_iter().flatten() {
             lines.push(("sched.forecast", l));
         }
         if let Some(view) = a.view.as_ref() {

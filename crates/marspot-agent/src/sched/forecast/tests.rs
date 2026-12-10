@@ -1,3 +1,4 @@
+use super::facts::{AGENTS_CAP, HELPERS_CAP, PANES_CAP};
 use super::*;
 use crate::quota::Class;
 
@@ -183,4 +184,92 @@ fn forecast_fleet_day_ratios() {
     assert_eq!(fable.from, BandFrom::Measured);
     assert!((fable.lo - 1.0).abs() < 1e-12 && (fable.hi - 1.0).abs() < 1e-12, "{fable:?}");
     assert!(plain.lo < 1.0 && plain.hi > 1.0 && plain.hi <= 4.0 / 3.0 + 1e-9, "{plain:?}");
+}
+
+/// The longest line logx can make of a `sched.forecast` message of
+/// `msg`: its columns as `logx::format_line` writes them, each at its
+/// widest (an ISO time, 13 digits of milliseconds, `ERROR`, a component
+/// of 16 bytes where the longest is `session`, a 10-digit pid, a 16-digit
+/// thread token), seven tabs and the newline.
+fn logged_max(msg: &str) -> usize {
+    let iso = "2026-12-10T23:59:59.999Z".len();
+    let cols = [iso, 13, "ERROR".len(), 16, u32::MAX.to_string().len(), 16, "sched.forecast".len()];
+    cols.iter().sum::<usize>() + 7 + msg.len() + 1
+}
+
+/// The widest forecast the facts can hold: every helper agent the facts
+/// keep, at the longest lives and counts, panes with the widest ids and
+/// numbers.  Each part, logged, fits logx's line uncut.
+#[test]
+fn forecast_parts_fit_the_log_line_at_their_widest() {
+    assert!(logged_max(&"x".repeat(line::PART_MAX)) <= marspot_term::logx::MAX_LINE, "{}", logged_max(&"x".repeat(line::PART_MAX)));
+    let mut fc = build(&Facts::default(), T0, &[]);
+    fc.helpers = (0..AGENTS_CAP).map(|k| HelperLife { agent: format!("gemini-{k:02}"), finished: HELPERS_CAP, p75_s: u32::MAX }).collect();
+    fc.panes = (0..PANES_CAP as u64)
+        .map(|k| Pane {
+            sid: u64::MAX - k,
+            counts: k % 2 == 0,
+            short: [9.999_9, 9.999_9],
+            day: [9.999_9, 9.999_9],
+            clean_per_h: 999.0,
+            clean_from: Source::Fleet,
+            background_s: Some(u32::MAX),
+            background_from: Source::Fleet,
+        })
+        .collect();
+    let lines = fc.lines();
+    for l in &lines {
+        assert!(l.len() <= line::PART_MAX, "{} {l}", l.len());
+        assert!(logged_max(l) <= marspot_term::logx::MAX_LINE, "{l}");
+    }
+    let helpers = lines.iter().flat_map(|l| l.split(' ')).filter(|w| w.starts_with("helper=")).count();
+    assert_eq!(helpers, AGENTS_CAP);
+    assert_eq!(line::panes(lines.iter().map(String::as_str)).len(), PANES_CAP);
+    // a word no forecast writes, longer than a part, is cut rather than
+    // pushing a part past the line
+    fc.helpers[0].agent = "a".repeat(3 * line::PART_MAX);
+    assert!(fc.lines().iter().all(|l| l.len() <= line::PART_MAX));
+    // a three-byte character spans the cut whatever the room's parity
+    for lead in 1..4 {
+        fc.helpers[0].agent = format!("{}{}", "a".repeat(lead), "窓".repeat(200));
+        assert!(fc.lines().iter().all(|l| l.len() <= line::PART_MAX));
+    }
+}
+
+/// A forecast of many panes, as the log keeps it: every part fits the
+/// log's line, and every pane's rates read back from the parts.
+#[test]
+fn forecast_lines_carry_every_pane_in_parts_the_log_keeps_whole() {
+    let mut fc = build(&Facts::default(), T0, &[]);
+    fc.helpers = vec![HelperLife { agent: "claude".into(), finished: 12, p75_s: 1200 }, HelperLife { agent: "codex".into(), finished: 3, p75_s: 600 }];
+    fc.panes = (0..60u64)
+        .map(|k| Pane {
+            sid: 1_000_000 + k * 7919,
+            counts: k % 7 != 0,
+            short: [0.000_123_4 * k as f64, 0.013_57 + 0.000_01 * k as f64],
+            day: [0.002_5 * (k % 3) as f64, 0.009_87 + 0.000_1 * k as f64],
+            clean_per_h: 0.25 * (k % 5) as f64,
+            clean_from: if k % 2 == 0 { Source::Pane } else { Source::Fleet },
+            background_s: (k % 4 != 0).then_some(17_162 + k as u32),
+            background_from: Source::Pane,
+        })
+        .collect();
+    let lines = fc.lines();
+    assert!(lines.len() > 5, "{lines:?}");
+    for (k, l) in lines.iter().enumerate() {
+        assert!(l.len() <= line::PART_MAX, "{l}");
+        assert!(l.starts_with(&format!("part={}/{} ", k + 1, lines.len())), "{l}");
+    }
+    assert!(lines[0].contains("helpers=2 helper=claude:1200s/12 helper=codex:600s/3") && lines.iter().any(|l| l.contains(" panes=60/51")), "{lines:?}");
+    let got = line::panes(lines.iter().map(String::as_str));
+    assert_eq!(got.len(), fc.panes.len());
+    // a ten-thousandth of a point an hour, the clean rate to four places
+    let near = |a: f64, b: f64, tol: f64| (a - b).abs() <= tol;
+    for (g, p) in got.iter().zip(&fc.panes) {
+        assert_eq!((g.sid, g.counts, g.background_s), (p.sid, p.counts, p.background_s));
+        for c in 0..2 {
+            assert!(near(g.day[c], p.day[c], 0.6e-6) && near(g.short[c], p.short[c], 0.6e-6), "{g:?} {p:?}");
+        }
+        assert!(near(g.clean_per_h, p.clean_per_h, 0.6e-4), "{g:?} {p:?}");
+    }
 }

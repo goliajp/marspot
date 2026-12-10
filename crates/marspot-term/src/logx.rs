@@ -219,7 +219,7 @@ pub fn event(level: Level, tag: &str, msg: &str, fields: &[(&str, &dyn fmt::Disp
     });
 }
 
-const MAX_LINE: usize = 480;
+pub const MAX_LINE: usize = 480;
 const TRUNC_TAIL: &str = "…trunc\n";
 
 thread_local! {

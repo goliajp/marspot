@@ -242,7 +242,7 @@ pub(super) fn free(rooms: &[Room], pieces: &[(f64, [f64; 2])], young: [f64; 2]) 
 /// for the renewal rather than moving: `J` for this one pane where the
 /// fleet holds room for it, waiting leaves `rate` (weeks an hour) undone
 /// for `wait_h`, moving costs `switch` (weeks: the rewrite, the notice's
-/// minute of its work, the background work it kills).
+/// minute of its work, the turn in flight it cuts).
 pub fn waits(rate: f64, wait_h: f64, switch: f64) -> bool {
     rate.max(0.0) * wait_h.max(0.0) <= switch
 }

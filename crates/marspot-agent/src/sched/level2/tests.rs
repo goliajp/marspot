@@ -9,7 +9,7 @@ pub(crate) fn acct(id: u8, r: f64, f: f64, t: f64) -> Account {
 }
 
 /// A pane of `restricted` class on `on` at `(a, b)`, high band × 1.5,
-/// low band × (0.3, 0.6).
+/// low band × (0.3, 0.6), the turn in flight as `drive::input` counts it.
 pub(crate) fn pane(sid: u64, on: u8, restricted: bool, a: f64, b: f64) -> Pane {
     Pane {
         sid,
@@ -20,7 +20,7 @@ pub(crate) fn pane(sid: u64, on: u8, restricted: bool, a: f64, b: f64) -> Pane {
         low: [a * 0.3, b * 0.6],
         mean: [a, b],
         rewrite: 0.001,
-        lost_work: 0.0,
+        lost_work: crate::sched::drive::input::in_flight([a, b]),
         clean_per_h: 4.0,
         long_background: false,
         earliest_h: 0.0,
