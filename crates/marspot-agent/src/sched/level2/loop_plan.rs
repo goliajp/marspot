@@ -190,6 +190,7 @@ pub(super) fn step(pl: &mut Planner, (lim, pricing): (super::Limits, super::loop
         FRAMES.with(|f| f.borrow_mut().as_mut().map(|v| v.push(Frame::of(&obs))));
         drive::Policy::step(pl, &obs, &mut out);
         super::loop_wrong::record(i, &pl.standing, now, read.acc);
+        super::loop_wrong::contrast(i, now);
     });
     Some(out.watch)
 }
