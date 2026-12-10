@@ -26,7 +26,7 @@ impl Window {
         match w {
             None => Window::NONE,
             Some(w) if w.renews_h <= EPS => Window { left: w.full, renews: FIVE_H, full: w.full },
-            Some(w) => Window { left: w.left.max(0.0), renews: w.renews_h, full: w.full },
+            Some(w) => Window { left: w.left.max(0.0), renews: w.renews_h.min(FIVE_H), full: w.full },
         }
     }
 

@@ -104,7 +104,8 @@ impl Sim {
     /// take its class, as the live rule places a pane that has to move:
     /// not to an account at its last percent while another takes it;
     /// then first where it lasts `MUST_LAST_H` with the pane added, or
-    /// the account renews before it empties; then the longest lasting.
+    /// the account renews for its class before it empties (a restricted
+    /// pane's window, or the week); then the longest lasting.
     /// Under protection an unattended pane does not go where an attended
     /// one is: it waits instead, and the quota stays for the person.
     fn fallback(&self, c: &Ctx, k: usize, from: usize, at: f64, band: usize, open: &[usize]) -> Option<usize> {
@@ -121,8 +122,11 @@ impl Sim {
             h
         };
         let last = |j: usize| self.r[j] <= FEED_STEP + EPS || (p.restricted && self.f[j] <= c.input.window_full * FEED_STEP + EPS);
+        // a restricted pane is served again when its window renews, as
+        // the live rule reads it: the nearer of the window and the week
         let short = |j: usize, h: f64| {
-            let renews = c.input.accounts[j].q.t - at;
+            let q = &c.input.accounts[j].q;
+            let renews = if p.restricted && !self.renewed_f[j] { q.tf.min(q.t) } else { q.t } - at;
             h < MUST_LAST_H && (self.renewed[j] || renews <= 0.0 || renews > h)
         };
         // the lowest rank, the longest lasting among equals, the lowest

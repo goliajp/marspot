@@ -44,6 +44,8 @@ pub(super) struct Sim {
     f: Vec<f64>,
     pub plain: Vec<f64>,
     renewed: Vec<bool>,
+    /// Per account, its restricted window renewed inside the run.
+    renewed_f: Vec<bool>,
     load: Vec<[f64; 2]>,
     /// Per account, its five-hour window.
     five: Vec<Window>,
@@ -70,7 +72,7 @@ pub(super) struct Sim {
 impl Sim {
     pub fn new(c: &Ctx) -> Sim {
         let n = c.input.accounts.len();
-        Sim { r: vec![0.0; n], f: vec![0.0; n], plain: vec![0.0; n], renewed: vec![false; n], load: vec![[0.0; 2]; n], five: vec![Window::NONE; n], known: vec![DIRTY; n], at: Placed::new(n), due: Vec::new(), open_to: [Vec::new(), Vec::new()], empty: vec![None; n], refused: Vec::new(), trace: Vec::new(), runs: 0, j: Run::default() }
+        Sim { r: vec![0.0; n], f: vec![0.0; n], plain: vec![0.0; n], renewed: vec![false; n], renewed_f: vec![false; n], load: vec![[0.0; 2]; n], five: vec![Window::NONE; n], known: vec![DIRTY; n], at: Placed::new(n), due: Vec::new(), open_to: [Vec::new(), Vec::new()], empty: vec![None; n], refused: Vec::new(), trace: Vec::new(), runs: 0, j: Run::default() }
     }
 
     fn reset(&mut self, c: &Ctx, scheds: &[Sched], band: usize) {
@@ -79,6 +81,7 @@ impl Sim {
             self.f[j] = a.q.f.max(0.0);
             self.plain[j] = 0.0;
             self.renewed[j] = false;
+            self.renewed_f[j] = false;
             self.empty[j] = None;
             self.five[j] = Window::of(a.q.five);
         }
@@ -220,6 +223,7 @@ impl Sim {
                 self.j.lapsed_v += self.f[j].max(0.0);
                 t.lapsed_window += self.phi(j);
                 self.f[j] = c.input.window_full;
+                self.renewed_f[j] = true;
             }
         }
     }
