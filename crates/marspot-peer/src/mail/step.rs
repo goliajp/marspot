@@ -27,8 +27,9 @@ pub enum Input {
     SessionChanged { pane: String, session: String },
     PaneClosed { pane: String },
     /// The shell closed the session in `pane` for good (a helper it
-    /// stopped): what it never started on fails now, without waiting for
-    /// the pane to be missed for long enough to count as closed.
+    /// stopped): what it never started on fails within seconds
+    /// (`ENDED_GRACE`), without waiting for the pane to be missed for
+    /// long enough to count as closed.
     PaneEnded { pane: String },
     Busy { pane: String, since: Option<Ms> },
     /// Send idle notice `line` for subscription `sub` to subscriber `to`.

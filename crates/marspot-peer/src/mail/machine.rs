@@ -33,6 +33,12 @@ pub const START_LIMIT: Ms = 24 * HOUR;
 pub const STARTED_LIMIT: Ms = 24 * HOUR;
 /// How long a handed-back answer stays open waiting to be seen read.
 pub const READ_LIMIT: Ms = 7 * 24 * HOUR;
+/// How long after a pane's session was closed for good what no turn took
+/// up waits before it fails.  The report that a turn took a message up
+/// comes from another process (the shell's codex worker, an agent's hook)
+/// and may arrive after the close: each waits up to `report::WAIT` for an
+/// answer and is then left in the outbox, read when the reporter asks.
+pub const ENDED_GRACE: Ms = 10 * SECOND;
 /// Open messages, all together and per recipient pane.
 pub const MAX_OPEN: usize = 4096;
 pub const MAX_OPEN_PER_PANE: usize = 256;
@@ -165,6 +171,8 @@ pub struct PaneNow {
     /// The tool call last announced as about to send from this pane,
     /// and when: a row older than that is not the message it sent.
     pub sending: Option<(String, Ms)>,
+    /// The session was closed for good: when what no turn took up fails.
+    pub ended: Option<Ms>,
 }
 
 #[derive(Debug, Default)]
@@ -273,7 +281,7 @@ impl Mail {
 
     /// The earliest time something is due.
     pub fn next_due(&self) -> Option<Ms> {
-        self.open.values().filter_map(Msg::due).min()
+        self.open.values().filter_map(Msg::due).chain(self.panes.values().filter_map(|p| p.ended)).min()
     }
 
     pub fn open_to(&self, pane: &str) -> usize {
