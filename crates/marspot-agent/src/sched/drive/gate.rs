@@ -74,6 +74,9 @@ pub enum Veto {
     /// It changed account within the dwell, and a move would undo or
     /// repeat that change.
     Dwell,
+    /// A pane moved to the rationed stock it would fill is not bound
+    /// there yet, so the loads the move was decided on leave it out.
+    Landing,
 }
 
 impl Veto {
@@ -96,6 +99,7 @@ impl Veto {
             Veto::CoreStays => "the core no longer moves it",
             Veto::DayFull => "the day's switches are used up",
             Veto::Dwell => "it changed account within the dwell",
+            Veto::Landing => "a pane moved there is not bound yet",
         }
     }
 
@@ -119,6 +123,7 @@ impl Veto {
             Veto::CoreStays => "core_stays",
             Veto::DayFull => "day_full",
             Veto::Dwell => "dwell",
+            Veto::Landing => "landing",
         }
     }
 }

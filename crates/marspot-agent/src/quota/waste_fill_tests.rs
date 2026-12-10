@@ -2,12 +2,12 @@
 //! full one leaves for a stock that lapses, and an empty one that lapses
 //! is filled past the fleet's caps on resting moves (`fill`).
 
-use super::choose::Mover;
-use super::replay::{Kind, Why};
+use super::replay::{Inputs, Kind, Rule, Why};
 use super::rest::BAND_PER_HOUR;
 use super::waste::{PARAMS, decide};
 use super::waste_five_tests::{BACKGROUND, P11_FIVE, home, p11, plain, rest_kind};
 use super::{FIVE_FULL, FIVE_H, KAPPA_FABLE, Load, Quant, fill};
+use crate::sched::{POLICY, alloc};
 
 const FILL: f64 = FIVE_FULL / FIVE_H;
 
@@ -46,28 +46,45 @@ fn capped(day: usize) -> (Kind, usize) {
     (Kind::Rest { keeper, since_move_h, left, band_last_hour: BAND_PER_HOUR, demand, stale_feed, speed_known, keeps_restricted, moves_week }, day)
 }
 
-/// Eight resting panes on stale accounts (no resting move's target), the
-/// first pane each pass that today's objective moves moved, its move
-/// counted against the day; the passes that moved one and where to.
-fn passes(target: Quant, (kind, day): (Kind, usize)) -> Vec<(usize, u8)> {
-    let accounts = vec![home(1), home(2), home(3), home(4), target];
-    let mut panes: Vec<(Mover, u8)> = (0..8).map(|k| (plain(RESTING), 1 + (k % 4) as u8)).collect();
+/// Every pass, the first resting pane (at `panes`' accounts) that today's
+/// objective moves is moved, its move counted against the day, until a
+/// pass moves none; each pass at most `limit`.  Every pane's decision is
+/// also the selector's (`sched::alloc`) under the same caps, and the two
+/// agree.  The moves as (pass, pane, from, to).  Every pane's cooldown is
+/// long past, so only the objective and the caps hold a move.
+fn run(accounts: &[Quant], mut panes: Vec<u8>, (kind, day): (Kind, usize), limit: usize) -> Vec<(usize, usize, u8, u8)> {
+    let m = plain(RESTING);
     let mut moved = Vec::new();
-    for pass in 0..panes.len() + 1 {
+    for pass in 0..limit {
         let loads: Vec<Load> = accounts
             .iter()
             .map(|q| {
-                let mut l = if q.id == 11 { Load::default() } else { BACKGROUND };
-                panes.iter().filter(|(_, on)| *on == q.id).for_each(|(m, _)| l.add_mover(*m, 1.0));
+                let mut l = if q.stale { BACKGROUND } else { Load::default() };
+                panes.iter().filter(|on| **on == q.id).for_each(|_| l.add_mover(m, 1.0));
                 l
             })
             .collect();
-        let go = panes.iter().enumerate().find_map(|(i, (m, on))| decide(&accounts, &loads, *m, *on, Some(KAPPA_FABLE), &kind, day + moved.len(), &PARAMS).map(|(to, _)| (i, to)));
-        let Some((i, to)) = go else { break };
-        panes[i].1 = to;
-        moved.push((pass, to));
+        let moves_day = day + moved.len();
+        let go = panes.iter().enumerate().find_map(|(i, on)| {
+            let waste = decide(accounts, &loads, m, *on, Some(KAPPA_FABLE), &kind, moves_day, &PARAMS);
+            let inputs = Inputs { accounts: accounts.to_vec(), b_f: 0.0, b_n: 0.0, kappa: Some(KAPPA_FABLE), loads: loads.clone(), mover: m, here: *on, kind: kind.clone() };
+            let chosen = alloc::decide(&inputs, Rule::waste(moves_day), &|_| true, 0.0, &POLICY).action;
+            assert_eq!(chosen, waste.map(|(to, _)| to), "pass {pass}: the selector and waste::decide agree for a pane on P{on}, {moves_day} moves today");
+            waste.map(|(to, _)| (i, to))
+        });
+        let Some((i, to)) = go else { return moved };
+        moved.push((pass, i, panes[i], to));
+        panes[i] = to;
     }
-    moved
+    panic!("a move in each of {limit} passes: {moved:?}")
+}
+
+/// Eight resting panes on stale accounts (no resting move's target) and
+/// `target`; the passes that moved one and where to.
+fn passes(target: Quant, caps: (Kind, usize)) -> Vec<(usize, u8)> {
+    let accounts = vec![home(1), home(2), home(3), home(4), target];
+    let panes = (0..8).map(|k| 1 + (k % 4) as u8).collect();
+    run(&accounts, panes, caps, 9).into_iter().map(|(pass, _, _, to)| (pass, to)).collect()
 }
 
 /// P11's shape (its week lapsing in 13.6 h behind a five-hour window,
@@ -97,4 +114,28 @@ fn alloc_waste_a_rationed_lapsing_stock_is_filled_past_the_caps_up_to_its_window
     }
     // the bound is the window's fill, whatever the week the stock has
     assert!(!fill::filling(&p11(Some(P11_FIVE)), &Load { restricted: 0.0, plain: FILL }));
+}
+
+/// Two stocks of P11's shape, P11 and P12, with the day's or the hour's
+/// caps spent: the exemption does not let them trade panes.  Each under
+/// its window's fill, neither takes the other's panes; every pane on P11,
+/// past its fill, the surplus goes to P12 until one of them is at its
+/// fill, nothing comes back and no pane moves twice, though no cooldown
+/// holds a pane that just moved.
+#[test]
+fn alloc_waste_two_rationed_lapsing_stocks_do_not_trade_panes_past_the_caps() {
+    let accounts = vec![p11(Some(P11_FIVE)), Quant { id: 12, ..p11(Some(P11_FIVE)) }];
+    let need = (FILL / RESTING).ceil() as usize;
+    for caps in [capped(PARAMS.per_day), capped(0)] {
+        let split = (0..2 * (need - 1)).map(|k| if k % 2 == 0 { 11 } else { 12 }).collect();
+        assert_eq!(run(&accounts, split, caps.clone(), 4 * need), Vec::new(), "both under the fill: no trade");
+
+        let moved = run(&accounts, vec![11; 2 * need], caps, 8 * need);
+        assert!(!moved.is_empty() && moved.len() <= need, "the surplus fills P12 and no further: {moved:?}");
+        assert!(moved.iter().all(|(_, _, from, to)| (*from, *to) == (11, 12)), "nothing comes back to P11: {moved:?}");
+        let mut panes: Vec<usize> = moved.iter().map(|(_, i, _, _)| *i).collect();
+        panes.sort_unstable();
+        panes.dedup();
+        assert_eq!(panes.len(), moved.len(), "no pane moves twice: {moved:?}");
+    }
 }
