@@ -1,5 +1,6 @@
 //! Diagnostic: why a pane a planner switch moved is
-//! refused on its target within a day, in the closed loop's second week.
+//! refused on its target within a day, in the closed loop's counted
+//! week (the second; the first with `DIAG_WEEK=1`).
 //!
 //! For each such refusal the plan in force at the switch (the last
 //! search before it) is read back: whether its run at the level, or at
@@ -18,6 +19,12 @@ use super::H2;
 const PLANNER: Policy = Policy::Planner { bias: 1.0, short: 1.0, shell: false };
 const SPAN: i64 = 24 * 3600;
 
+/// The week read: `DIAG_WEEK=1` the first, else the second.
+fn counted(at: i64) -> bool {
+    let first = std::env::var("DIAG_WEEK").as_deref() == Ok("1");
+    (at < WEEK) == first
+}
+
 struct Run {
     sw: Vec<loop_diag::Switched>,
     rf: Vec<loop_diag::Refused>,
@@ -26,10 +33,10 @@ struct Run {
     out: Vec<(i64, usize, bool)>,
 }
 
-fn one(seed: u64, world: World) -> Run {
+fn one(seed: u64, world: World, policy: Policy) -> Run {
     loop_diag::reset(true);
     loop_wrong::reset();
-    run_in(seed, PLANNER, world);
+    run_in(seed, policy, world);
     let r = Run { sw: SWITCHES.with(|s| s.take()), rf: REFUSED.with(|s| s.take()), plans: PLANS.with(|s| s.take()), used: USE.with(|s| s.take()), out: OUT.with(|s| s.take()) };
     loop_diag::reset(false);
     loop_wrong::reset();
@@ -60,7 +67,7 @@ struct T {
     window: f64,
     /// Unforeseen: the parts summed, points.
     ex: [f64; 4],
-    /// Every week-2 switch: its plan refuses the pane on the target at the level, at the high band only.
+    /// Every counted-week switch: its plan refuses the pane on the target at the level, at the high band only.
     sw: f64,
     sw_level: f64,
     sw_high: f64,
@@ -75,12 +82,28 @@ struct T {
     sw_level_own: f64,
     /// Moved pane's realised restricted+plain use over its level, summed, for the unforeseen.
     rate: [f64; 2],
+    /// Every refusal of the week: a first switch off pending with its
+    /// window shut, open; on the target of the pane's last switch within a
+    /// day, later; elsewhere after a switch; after an earlier refusal,
+    /// moved or not; never moved.
+    all: [f64; 7],
+    /// Target refusals by hours since the move: <1, 1-3, 3-6, 6-12, 12-24, 24-48, 48+.
+    since: [f64; 7],
+    /// Of target refusals (<24 h, later): the last plan before it ran it
+    /// at the level, the high band only, neither; the pane alone there in
+    /// that plan; target renews after it <6 h, 6-24, 24-72, later.
+    last_seen: [[f64; 3]; 2],
+    alone: [f64; 2],
+    /// Last plan: the pane has a hop; else refused at the level anywhere; at the high band; neither.
+    last_kind: [[f64; 4]; 2],
+    last_gap: [f64; 2],
+    renew_b: [[f64; 4]; 2],
 }
 
 fn tally(r: &Run) -> T {
     let mut t = T::default();
     let plan_before = |at: i64| r.plans.iter().rev().find(|p| p.now <= at);
-    for s in r.sw.iter().filter(|s| s.at >= WEEK) {
+    for s in r.sw.iter().filter(|s| counted(s.at)) {
         let Some(p) = plan_before(s.at) else { continue };
         t.sw += 1.0;
         if foreseen(p, 0, s.k, s.to) {
@@ -98,9 +121,37 @@ fn tally(r: &Run) -> T {
             t.sw_high += 1.0;
         }
     }
-    for x in r.rf.iter().filter(|x| x.at >= WEEK && x.pending == 0) {
+    for x in r.rf.iter().filter(|x| counted(x.at)) {
         let s = r.sw.iter().rfind(|s| s.k == x.k && s.at < x.at);
         let f = r.rf.iter().rfind(|y| y.k == x.k && y.at < x.at);
+        // every refusal: pending switch, on the last switch's target within
+        // a day, later, elsewhere, after an earlier refusal, never moved
+        let last_sw = s.filter(|s| f.is_none_or(|f| f.at < s.at));
+        let c = if x.pending == 1 { 0 } else if x.pending == 2 { 1 } else if let Some(s) = last_sw {
+            if s.to == x.on && x.at - s.at < SPAN { 2 } else if s.to == x.on { 3 } else { 4 }
+        } else if f.is_some() { 5 } else { 6 };
+        t.all[c] += 1.0;
+        if let (2 | 3, Some(s)) = (c, last_sw) {
+            let h = (x.at - s.at) as f64 / 3600.0;
+            let b = [1.0, 3.0, 6.0, 12.0, 24.0, 48.0].iter().position(|&e| h < e).unwrap_or(6);
+            t.since[b] += 1.0;
+            let i = c - 2;
+            if let Some(p) = r.plans.iter().rev().find(|p| p.now < x.at) {
+                let h = (x.at - p.now) as f64 / 3600.0;
+                let near = |band: usize| p.refused[band].iter().any(|r| r.0 == x.k && (r.1 - h).abs() < 1.0);
+                let any = |band: usize| p.refused[band].iter().any(|r| r.0 == x.k);
+                let hop = !p.path[x.k].1.is_empty();
+                t.last_seen[i][if near(0) { 0 } else if near(1) { 1 } else { 2 }] += 1.0;
+                t.last_kind[i][if hop { 0 } else if any(0) { 1 } else if any(1) { 2 } else { 3 }] += 1.0;
+                t.last_gap[i] += h;
+                t.alone[i] += f64::from(u8::from((0..p.path.len()).all(|q| q == x.k || at(p, q, h) != x.on)));
+                let r = p.renew[usize::from(x.on - 1)] - h;
+                t.renew_b[i][[6.0, 24.0, 72.0].iter().position(|&e| r < e).unwrap_or(3)] += 1.0;
+            }
+        }
+        if x.pending != 0 {
+            continue;
+        }
         let Some(s) = s.filter(|s| s.to == x.on && x.at - s.at < SPAN && f.is_none_or(|f| f.at < s.at)) else { continue };
         let Some(p) = plan_before(s.at) else { continue };
         t.n += 1.0;
@@ -166,6 +217,10 @@ fn tally(r: &Run) -> T {
     t
 }
 
+fn sum_i(ts: &[T], i: usize) -> f64 {
+    ts.iter().map(|t| t.all[i]).sum()
+}
+
 #[test]
 #[ignore = "diagnosis: 40 two-week runs per world"]
 fn diag_wrong_target() {
@@ -175,11 +230,22 @@ fn diag_wrong_target() {
         _ => vec![World::SLACK],
     };
     for world in worlds {
-        let ts: Vec<T> = std::thread::scope(|sc| {
-            let h: Vec<_> = seeds.iter().map(|&k| sc.spawn(move || tally(&one(k, world)))).collect();
+        let today: Vec<T> = std::thread::scope(|sc| {
+            let h: Vec<_> = seeds.iter().map(|&k| sc.spawn(move || tally(&one(k, world, Policy::Today { bias: 1.0 })))).collect();
             h.into_iter().map(|h| h.join().expect("ran")).collect()
         });
         let n = seeds.len() as f64;
+        let all: Vec<String> = (0..7).map(|i| format!("{:.2}", sum_i(&today, i) / n)).collect();
+        println!("{w}: TODAY all refusals by cause (pending shut, pending open, target <24h, target later, elsewhere after a switch, after an earlier refusal, never moved) {}", all.join(" "), w = world.name);
+        let ts: Vec<T> = std::thread::scope(|sc| {
+            let h: Vec<_> = seeds.iter().map(|&k| sc.spawn(move || tally(&one(k, world, PLANNER)))).collect();
+            h.into_iter().map(|h| h.join().expect("ran")).collect()
+        });
+        for (k, (a, b)) in seeds.iter().zip(today.iter().zip(&ts)) {
+            let f = |t: &T| t.all.iter().map(|v| format!("{v:.0}")).collect::<Vec<_>>().join(",");
+            println!("DIAGSEED,{},{k},today,{}", world.name, f(a));
+            println!("DIAGSEED,{},{k},planner,{}", world.name, f(b));
+        }
         let sum = |f: fn(&T) -> f64| ts.iter().map(f).sum::<f64>() / n;
         println!(
             "{w}: wrong-target refusals {:.2}/seed-week (restricted window out {:.2}); not in the plan {:.2}; plan's level run refused it there {:.2} (switch aimed at the pane's own refusal {:.2}); only its high-band run {:.2}; neither {:.2}: moved pane over its level {:.2}, other planned panes over theirs {:.2}, panes the plan did not put there {:.2}, reading above truth {:.2}, no part positive {:.2}",
@@ -188,6 +254,17 @@ fn diag_wrong_target() {
             sum(|t| t.moved), sum(|t| t.others), sum(|t| t.arrivals), sum(|t| t.read), sum(|t| t.none),
             w = world.name
         );
+        let all: Vec<String> = (0..7).map(|i| format!("{:.2}", sum_i(&ts, i) / n)).collect();
+        let since: Vec<String> = (0..7).map(|i| format!("{:.2}", ts.iter().map(|t| t.since[i]).sum::<f64>() / n)).collect();
+        let since_t: Vec<String> = (0..7).map(|i| format!("{:.2}", today.iter().map(|t| t.since[i]).sum::<f64>() / n)).collect();
+        println!("{w}: target refusals by hours since the move (<1, 1-3, 3-6, 6-12, 12-24, 24-48, 48+) planner {} today {}", since.join(" "), since_t.join(" "), w = world.name);
+        let f3 = |g: &dyn Fn(&T) -> Vec<f64>| -> String { let m = g(&ts[0]).len(); (0..m).map(|j| format!("{:.2}", ts.iter().map(|t| g(t)[j]).sum::<f64>() / n)).collect::<Vec<_>>().join(" ") };
+        for i in 0..2 {
+            let seen: f64 = ts.iter().map(|t| t.last_seen[i].iter().sum::<f64>()).sum::<f64>().max(1.0);
+            let gap = ts.iter().map(|t| t.last_gap[i]).sum::<f64>() / seen;
+            println!("{w}: target refusals class {i}: last plan saw it level/high/neither {}; last plan has a hop for it/refuses it at the level/at the high band/neither {}; mean hours from the last plan {gap:.2}; alone {}; target renews after it <6h/6-24/24-72/later {}", f3(&|t: &T| t.last_seen[i].to_vec()), f3(&|t: &T| t.last_kind[i].to_vec()), f3(&|t: &T| vec![t.alone[i]]), f3(&|t: &T| t.renew_b[i].to_vec()), w = world.name);
+        }
+        println!("{w}: all refusals by cause (pending shut, pending open, target <24h, target later, elsewhere after a switch, after an earlier refusal, never moved) {}", all.join(" "), w = world.name);
         let ex = [0, 1, 2, 3].map(|i| ts.iter().map(|t| t.ex[i]).sum::<f64>() * 100.0);
         let m = sum(|t| t.moved + t.others + t.arrivals + t.read + t.none).max(1e-9) * n;
         println!(
@@ -197,7 +274,7 @@ fn diag_wrong_target() {
             w = world.name
         );
         println!(
-            "{w}: week-2 switches {:.2}/seed; plan refuses the pane on its target at the level {:.2} (aimed at its own refusal {:.2}), at the high band only {:.2}",
+            "{w}: counted-week switches {:.2}/seed; plan refuses the pane on its target at the level {:.2} (aimed at its own refusal {:.2}), at the high band only {:.2}",
             sum(|t| t.sw), sum(|t| t.sw_level), sum(|t| t.sw_level_own), sum(|t| t.sw_high), w = world.name
         );
         let m = ts.iter().map(|t| t.sw_d_n).sum::<f64>().max(1.0);
