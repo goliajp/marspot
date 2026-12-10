@@ -246,7 +246,7 @@ impl Run<'_> {
                 }
             }
             if moved {
-                self.drv.moved(&self.st);
+                self.drv.moved(&self.st, t);
             }
             self.after(t);
         }
