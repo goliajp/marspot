@@ -192,6 +192,16 @@ impl CoreApp {
                 self.cwd_save_pending = true;
             }
         }
+        // a shadow is drawn in no window but named in any sidebar by its
+        // directory, so a move repaints them all; it has no slot to save
+        let shadows: Vec<u64> = self.shadows.iter().filter_map(Pane::shelld_session_id).collect();
+        let mut shadow_moved = false;
+        for sid in shadows {
+            shadow_moved |= self.resolve_pane_cwd(sid);
+        }
+        if shadow_moved {
+            self.windows.iter_mut().for_each(|w| w.needs_render = true);
+        }
         // `last_cwd` in the saved state feeds the respawn cwd on cold
         // boot, so a move wants persisting — but rate-limited, since a
         // cd-ing script must not turn into one fsync per second.  The
