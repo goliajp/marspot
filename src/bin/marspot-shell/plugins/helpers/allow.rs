@@ -37,7 +37,7 @@ fn flag(agent: AgentKind, name: &str) -> Option<Flag> {
         (AgentKind::Claude, "--add-dir" | "--mcp-config") => Carried { many: true },
         (AgentKind::Claude, "--model" | "--fallback-model") => value,
         (AgentKind::Claude, "--verbose") => Neutral { takes: false },
-        (AgentKind::Claude, "--permission-mode") => Choice { asks: &["default", "plan"], fewer: &["acceptEdits", "auto", "dontAsk", "bypassPermissions"] },
+        (AgentKind::Claude, "--permission-mode") => Choice { asks: &["default", "plan"], fewer: &["acceptEdits", "dontAsk", "bypassPermissions"] },
         (AgentKind::Claude, "--dangerously-skip-permissions" | "--allow-dangerously-skip-permissions") => Fewer,
         (AgentKind::Codex, "--add-dir") => Carried { many: false },
         (AgentKind::Codex, "-m" | "--model" | "-i" | "--image") => value,
@@ -84,6 +84,9 @@ pub(super) fn check(agent: AgentKind, words: &[String], parent: Option<Mode>, co
             Flag::Choice { asks, fewer: less } => {
                 let v = value()?;
                 let shown = format!("{name} {v}");
+                if agent == AgentKind::Claude && name == "--permission-mode" && v == "auto" {
+                    return Err(switched_off(&shown));
+                }
                 // the container is codex's sandbox: its own is always off there
                 let boxed = contained && agent == AgentKind::Codex && matches!(name, "-s" | "--sandbox");
                 if boxed && v != FULL {
@@ -248,6 +251,14 @@ fn not_allowed(agent: AgentKind, what: &str) -> Reject {
         "the {} flag {what} is not allowed in a helper's mode: only flags known to keep a helper at or below its parent's permission class are \
          ({known}, and under a parent that runs without permission prompts those that ask less)",
         agent.as_str()
+    ))
+}
+
+/// claude's own `auto` permission mode, refused under every parent.
+fn switched_off(what: &str) -> Reject {
+    bad(format!(
+        "the claude flag {what} is not allowed in a helper's mode: claude's auto permission mode is switched off by the owner's decision; \
+         use the parent pane's class instead (leave mode out to follow it, or use ask)"
     ))
 }
 

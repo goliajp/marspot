@@ -1,11 +1,14 @@
 //! `pane-flags.tsv`: one line per pane and agent,
 //! `sid<TAB>agent<TAB>given|seen<TAB>flag<TAB>value...`, and after it,
 //! when marspot's latest start of that agent left flags out for a file
-//! that was gone, `sid<TAB>agent<TAB>left<TAB>flag<TAB>value...`.  Each
-//! word has `\`, tab, newline and return escaped.  A line that does not
-//! read is skipped, so a shell from before `left` lines reads the rest.
+//! that was gone, `sid<TAB>agent<TAB>left<TAB>flag<TAB>value...`, and
+//! when claude's argv named the mode `launch_mode.rs` carries,
+//! `sid<TAB>claude<TAB>mode<TAB>default`; the row's own line then holds
+//! the other flags, maybe none.  Each word has `\`, tab, newline and
+//! return escaped.  A line that does not read is skipped, so a shell
+//! from before `left` or `mode` lines reads the rest.
 
-use super::{Agent, ROWS_CAP, Row, Source, allow, kind};
+use super::{Agent, ROWS_CAP, Row, Source, allow, kind, mode};
 
 fn agent_of(key: &str) -> Option<Agent> {
     [Agent::Claude, Agent::Codex, Agent::Gemini, Agent::Kimi].into_iter().find(|a| a.key() == key)
@@ -56,9 +59,13 @@ fn line(s: &mut String, r: &Row, source: &str, words: &[String]) {
 pub(crate) fn encode(rows: &[Row]) -> String {
     let mut s = String::new();
     for r in rows {
-        line(&mut s, r, if r.source == Source::Given { "given" } else { "seen" }, &r.words);
+        let (main, carries_mode) = mode::split(&r.words);
+        line(&mut s, r, if r.source == Source::Given { "given" } else { "seen" }, &main);
         if !r.left_out.is_empty() {
             line(&mut s, r, "left", &r.left_out);
+        }
+        if carries_mode {
+            line(&mut s, r, "mode", &[mode::DEFAULT.to_string()]);
         }
     }
     s
@@ -97,15 +104,27 @@ pub(crate) fn decode(text: &str) -> Vec<Row> {
                 }
                 continue;
             }
+            "mode" => {
+                // auto never reads back
+                if agent == Agent::Claude
+                    && words == [mode::DEFAULT]
+                    && let Some(r) = rows.iter_mut().rev().find(|r| r.sid == sid && r.agent == agent)
+                {
+                    r.words = mode::with(mode::split(&r.words).0, true);
+                }
+                continue;
+            }
             _ => continue,
         };
-        // what reads back is only what would be kept from it now
-        if words.is_empty() || allow::carried(kind(agent), &words) != words {
+        // what reads back is only what would be kept from it now; no
+        // flags only with a mode line after it
+        if allow::carried(kind(agent), &words) != words {
             continue;
         }
         rows.retain(|r| !(r.sid == sid && r.agent == agent));
         rows.push(Row { sid, agent, source, words, left_out: Vec::new() });
     }
+    rows.retain(|r| !r.words.is_empty());
     let over = rows.len().saturating_sub(ROWS_CAP);
     rows.drain(..over);
     rows
