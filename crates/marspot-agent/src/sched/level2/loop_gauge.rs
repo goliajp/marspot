@@ -13,9 +13,12 @@
 //! The week's total: rewrites of switches and refusals, the week lapse
 //! charged, `beta` times the Fable lapse charged, `eta` times the use
 //! attended panes waited for, `gamma` times the credits paid
-//! (`Week::total_bare`), and the week left at the counted renewals at
-//! level 1's price (`Week::lapse_priced`).  The old measure
-//! (`Week::money`) is kept beside it.
+//! (`Week::total_bare`).  `Week::total` prices every point of the week
+//! left at the counted renewals at one, as the plan's money does: the
+//! week lapse charged against short demand is replaced by all the week
+//! that lapsed, so no point is charged twice.  The Fable window term is
+//! kept beside it in both.  The old measure (`Week::money`) is kept
+//! beside them.
 
 use super::loop_match::{Lapse, matched};
 use super::loop_world::Week;
@@ -24,6 +27,7 @@ use crate::quota::Quant;
 
 const EPS: f64 = 1e-12;
 
+#[derive(Clone)]
 pub(super) struct Gauge {
     /// Short demand by step, `[restricted, plain]`.
     short: Vec<[f64; 2]>,
@@ -77,6 +81,6 @@ impl Gauge {
         w.lapse_w_charged = matched(&self.short, &self.week);
         w.lapse_f_charged = matched(&self.short, &self.fable);
         w.total_bare = w.switch_rw + w.refusal_rw + w.lapse_w_charged + p.beta * w.lapse_f_charged + p.eta * w.unmet_att + p.gamma * w.credits;
-        w.total = w.total_bare + w.lapse_priced;
+        w.total = w.total_bare - w.lapse_w_charged + w.lapse_w;
     }
 }

@@ -8,24 +8,77 @@
 //! against short demand of either week, so the split of J between the
 //! weeks is the second week's own J and what both weeks add to it.
 //!
-//! The pass rule, per world: J with the lapse term over both weeks no
-//! worse than today's by more than two standard errors of the paired
-//! difference; in each week refusals no more than today's plus two
-//! standard errors; in each week the switches the fleet's limit counts
-//! no more than its cap a day in any seed-week, and all switches at a
-//! rest no more than today's rule's on the same seeds.  It is asserted
-//! for the base world and printed for every world.
+//! Every switch at a rest is tagged with its reason when it is taken
+//! (`loop_rest::onto_lapse`): lapse when, as the accounts read, its
+//! target would leave week to lapse at its next renewal without it.  A
+//! tagged switch is lapse-use only when a fork shows it: the run is
+//! forked before the step that took it, the fork holds the pane off that
+//! switch until the target's next renewal, and the target lapses more
+//! there than in the run that took it.  A fork runs to that renewal
+//! only, at most a week; the run is stepped past its end for the
+//! renewals that fall after it.  Ordinary switches are the rest.
+//!
+//! The pass rule, per world: J with every lapsed point at one over both
+//! weeks no worse than today's by more than two standard errors of the
+//! paired difference; in each week refusals no more than today's plus
+//! two standard errors; in each week the switches the fleet's limit
+//! counts no more than its cap a day in any seed-week, and ordinary
+//! switches no more than today's rule's on the same seeds (lapse-use
+//! switches are printed and exempt).  It is asserted in every world.
 
 use super::Limits;
 use super::loop_kinds::World;
-use super::loop_world::{Policy, WEEK, Week, Weeks, run_weeks};
+use super::loop_price::Pricing;
+use super::loop_run::{Loop, Moved};
+use super::loop_world::{Policy, STEP, WEEK, Week, Weeks, run_weeks};
 
 const TODAY: Policy = Policy::Today { bias: 1.0 };
 const PLANNER: Policy = Policy::Planner { bias: 1.0, short: 1.0, shell: false };
-const PARTS: [&str; 6] = ["J", "J bare", "lapse pts", "refusals", "switches", "counted"];
+const PARTS: [&str; 9] = ["J", "J bare", "lapse pts", "refusals", "switches", "counted", "tagged lapse", "lapse-use", "ordinary"];
+/// Less lapsed than this at the target's renewal, weeks, is no lapse
+/// averted.
+const AVERTS: f64 = 1e-6;
 
-fn parts(w: &Week) -> [f64; 6] {
-    [100.0 * w.total, 100.0 * w.total_bare, 100.0 * w.lapse_w, w.refusals as f64, w.switches as f64, w.counted as f64]
+fn parts(w: &Week) -> [f64; 9] {
+    [100.0 * w.total, 100.0 * w.total_bare, 100.0 * w.lapse_w, w.refusals as f64, w.switches as f64, w.counted as f64, 0.0, 0.0, 0.0]
+}
+
+/// The run of `policy` with both weeks counted, and each switch it took
+/// with whether a fork shows it used week that would have lapsed.
+fn forked(seed: u64, policy: Policy, world: World) -> (Week, Vec<(Moved, bool)>) {
+    let mut l = Loop::new(seed, Weeks { drive: [policy; 2], from: 0 }, Limits::STEADY, Pricing::Fixed, world);
+    // per tagged switch: its index, when its target renews next, what
+    // lapsed there in the fork that held it
+    let mut held: Vec<(usize, i64, f64)> = Vec::new();
+    while !l.done() {
+        let snap = l.clone();
+        let n = l.moved.len();
+        l.step();
+        for (i, m) in l.moved.iter().enumerate().skip(n).filter(|(_, m)| m.lapse) {
+            let renew = l.acc.iter().find(|a| a.0.id == m.to).expect("its target").1;
+            let mut f = snap.clone();
+            f.panes[m.k].held = (renew + STEP, m.from, m.to);
+            while f.now <= renew {
+                f.step();
+            }
+            held.push((i, renew, lapsed(&f, m.to, renew)));
+        }
+    }
+    let week = l.week();
+    let end = held.iter().map(|h| h.1).max().unwrap_or(0);
+    while l.now <= end {
+        l.step();
+    }
+    let mut out: Vec<(Moved, bool)> = l.moved.iter().take_while(|m| m.at < 2 * WEEK).map(|m| (*m, false)).collect();
+    for (i, renew, h) in held {
+        out[i].1 = h - lapsed(&l, out[i].0.to, renew) > AVERTS;
+    }
+    (week, out)
+}
+
+/// The week that lapsed on account `id` at its renewal at `at`.
+fn lapsed(l: &Loop, id: u8, at: i64) -> f64 {
+    l.renewed.iter().find(|r| r.0 == at && r.1 == id).expect("the renewal ran").2
 }
 
 /// Mean and standard error of the mean.
@@ -35,21 +88,29 @@ fn mean_se(d: &[f64]) -> (f64, f64) {
     (m, (d.iter().map(|x| (x - m) * (x - m)).sum::<f64>() / (n - 1.0) / n).sqrt())
 }
 
+/// One seed and policy: `[week 1, week 2, both]`.
+fn seed_policy(k: u64, p: Policy, world: World) -> [[f64; 9]; 3] {
+    let (both, moved) = forked(k, p, world);
+    let both = parts(&both);
+    let second = parts(&run_weeks(k, Weeks { drive: [p; 2], from: WEEK }, world));
+    let mut out = [std::array::from_fn(|i| both[i] - second[i]), second, both];
+    for (m, used) in &moved {
+        for wk in [usize::from(m.at >= WEEK), 2] {
+            out[wk][6] += f64::from(u8::from(m.lapse));
+            out[wk][7] += f64::from(u8::from(*used));
+            out[wk][8] += f64::from(u8::from(!*used));
+        }
+    }
+    for (wk, o) in out.iter().enumerate() {
+        assert_eq!(o[7] + o[8], o[4], "seed {k} {p:?} week {wk}: the switches logged are not the switches counted");
+    }
+    out
+}
+
 /// Per seed, `[week 1, week 2, both]` of today's rule and the planner.
-fn runs(world: World, seeds: &[u64]) -> Vec<[[[f64; 6]; 3]; 2]> {
+fn runs(world: World, seeds: &[u64]) -> Vec<[[[f64; 9]; 3]; 2]> {
     std::thread::scope(|s| {
-        let h: Vec<_> = seeds
-            .iter()
-            .map(|&k| {
-                s.spawn(move || {
-                    [TODAY, PLANNER].map(|p| {
-                        let both = parts(&run_weeks(k, Weeks { drive: [p; 2], from: 0 }, world));
-                        let second = parts(&run_weeks(k, Weeks { drive: [p; 2], from: WEEK }, world));
-                        [std::array::from_fn(|i| both[i] - second[i]), second, both]
-                    })
-                })
-            })
-            .collect();
+        let h: Vec<_> = seeds.iter().map(|&k| s.spawn(move || [TODAY, PLANNER].map(|p| seed_policy(k, p, world)))).collect();
         h.into_iter().map(|h| h.join().expect("a run ran")).collect()
     })
 }
@@ -70,7 +131,7 @@ fn check(world: World, seeds: &[u64]) -> bool {
             let bar = match (wk, *part) {
                 (2, "J") => Some(dm <= 2.0 * se),
                 (0 | 1, "refusals") => Some(dm <= 2.0 * se),
-                (0 | 1, "switches") => Some(dm <= 0.0),
+                (0 | 1, "ordinary") => Some(dm <= 0.0),
                 (0 | 1, "counted") => Some(p.iter().all(|x| *x <= cap)),
                 _ => None,
             };
@@ -87,7 +148,7 @@ fn check(world: World, seeds: &[u64]) -> bool {
 }
 
 #[test]
-#[ignore = "160 two-week runs per world; run with --release -- --ignored"]
+#[ignore = "160 two-week runs per world and a fork for every switch tagged lapse; run with --release -- --ignored"]
 fn sched_level2_closed_loop_check_b() {
     let seeds: Vec<u64> = (1000..1020).chain(7000..7020).collect();
     let mut all = true;
@@ -95,4 +156,44 @@ fn sched_level2_closed_loop_check_b() {
         all &= check(world, &seeds);
     }
     assert!(all, "check B fails: see the CHECKB lines");
+}
+
+/// Today's rule from seed 1000 up to its first switch at a rest: the
+/// state before that step, the switch, and how many were logged before.
+fn first_switch() -> (Loop, Moved, usize) {
+    let mut l = Loop::new(1000, Weeks { drive: [TODAY; 2], from: 0 }, Limits::STEADY, Pricing::Fixed, World::OLD);
+    loop {
+        assert!(!l.done(), "no switch at a rest in the run");
+        let (snap, n) = (l.clone(), l.moved.len());
+        l.step();
+        if let Some(m) = l.moved.get(n) {
+            return (snap, *m, n);
+        }
+    }
+}
+
+#[test]
+fn a_held_fork_holds_only_the_switch_it_tests() {
+    let (snap, m, n) = first_switch();
+    let other = if m.to == 1 { 2 } else { 1 };
+    let mut elsewhere = snap.clone();
+    elsewhere.panes[m.k].held = (2 * WEEK, m.from, other);
+    elsewhere.step();
+    assert!(elsewhere.moved[n..].iter().any(|x| x.k == m.k && x.to == m.to), "a hold onto another account kept the pane from {}", m.to);
+    let mut same = snap;
+    same.panes[m.k].held = (2 * WEEK, m.from, m.to);
+    same.step();
+    assert!(!same.moved[n..].iter().any(|x| x.k == m.k), "the held switch went ahead");
+}
+
+#[test]
+fn stepping_past_the_end_counts_nothing_more() {
+    let mut l = Loop::new(1000, Weeks { drive: [TODAY; 2], from: 0 }, Limits::STEADY, Pricing::Fixed, World::OLD);
+    let end = l.finish();
+    let renewed = l.renewed.len();
+    while l.now < 2 * WEEK + 86_400 {
+        l.step();
+    }
+    assert!(l.renewed.len() > renewed, "no account renewed in the day past the end");
+    assert_eq!(l.week(), end);
 }

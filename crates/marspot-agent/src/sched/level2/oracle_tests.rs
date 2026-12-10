@@ -19,6 +19,7 @@ use crate::sched::level1::{self, World};
 /// The joint schedules enumerated at most.
 const JOINT: usize = 40_000;
 
+#[derive(Clone)]
 pub(super) struct Rng(pub u64);
 
 impl Rng {

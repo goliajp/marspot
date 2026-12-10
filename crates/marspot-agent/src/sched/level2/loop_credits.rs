@@ -18,6 +18,7 @@ const SHARE: [f64; 2] = [0.16, 0.12];
 const BALANCE: f64 = 0.15;
 const RENEW_H: [i64; 2] = [40, 110];
 
+#[derive(Clone)]
 pub(super) struct Credits {
     /// Per account: week left, credits left, next renewal.
     acc: [(f64, f64, i64); 2],

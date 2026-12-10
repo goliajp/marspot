@@ -62,10 +62,29 @@ pub(super) fn refuse(read: &Read, panes: &mut [P], k: usize, now: i64, pricing: 
     }
 }
 
+/// Whether moving pane `k` onto account `to` is, by its reason, a use
+/// of the week lapsing there: as the accounts read, the panes on `to`
+/// without it would leave week to lapse at its next renewal.
+fn onto_lapse(q: &[Quant], panes: &[P], k: usize, to: u8, now: i64) -> bool {
+    let l = loads(q, panes, now, Some(k), 1.0);
+    let j = q.iter().position(|x| x.id == to).expect("its target");
+    waste::forecast(&q[j], &l[j], None, Some(KAPPA), q[j].t).w7 > 1e-9
+}
+
+/// Whether a fork holds pane `p` off moving onto `to` now: it is on
+/// the held source, the move is the held one and the hold runs.  A move
+/// to any other account goes ahead.
+fn held(p: &P, now: i64, to: u8) -> bool {
+    let (until, from, onto) = p.held;
+    now < until && p.on == from && to == onto
+}
+
 /// `st`: the planner's standing plan, `watch` the switches it last
-/// handed the executor, `dwell_h` its stay.
+/// handed the executor, `dwell_h` its stay.  When the pane switched,
+/// returns whether its reason was the week lapsing on the target
+/// (`onto_lapse`).
 #[allow(clippy::too_many_arguments)] // the loop's state, one by one
-pub(super) fn rest(read: &Read, panes: &mut [P], k: usize, now: i64, policy: Policy, (st, watch, dwell_h, pricing): (&Standing, &[Watch], f64, Pricing), w: &mut Week) {
+pub(super) fn rest(read: &Read, panes: &mut [P], k: usize, now: i64, policy: Policy, (st, watch, dwell_h, pricing): (&Standing, &[Watch], f64, Pricing), w: &mut Week) -> Option<bool> {
     match policy {
         Policy::Today { bias } => {
             let q = read.quants();
@@ -85,16 +104,24 @@ pub(super) fn rest(read: &Read, panes: &mut [P], k: usize, now: i64, policy: Pol
                 moves_week: p.planned.iter().filter(|at| now - **at < WEEK).count(),
             };
             let day = panes.iter().flat_map(|x| x.planned.iter()).filter(|at| now - **at < 86_400).count();
-            if let Some((to, _)) = waste::decide(&q, &l, mover(p, now, bias), p.on, Some(KAPPA), &kind, day, &PARAMS) {
-                panes[k].planned.push(now);
-                w.counted += 1;
-                super::loop_diag::switched(now, k, to, false);
-                switch(panes, k, to, now, pricing, w);
+            let (to, _) = waste::decide(&q, &l, mover(p, now, bias), p.on, Some(KAPPA), &kind, day, &PARAMS)?;
+            if held(p, now, to) {
+                return None;
             }
+            let lapse = onto_lapse(&q, panes, k, to, now);
+            panes[k].planned.push(now);
+            w.counted += 1;
+            super::loop_diag::switched(now, k, to, false);
+            switch(panes, k, to, now, pricing, w);
+            Some(lapse)
         }
         Policy::Planner { .. } => {
             let sid = k as u64;
-            let Some(s) = st.switches.iter().find(|s| s.sid == sid && s.order == 0 && s.from == panes[k].on && s.open_at <= now) else { return };
+            let s = st.switches.iter().find(|s| s.sid == sid && s.order == 0 && s.from == panes[k].on && s.open_at <= now)?;
+            if held(&panes[k], now, s.to) {
+                return None;
+            }
+            let lapse = onto_lapse(&read.quants(), panes, k, s.to, now);
             if panes[k].planned.last().is_some_and(|t| now - t < 6 * 3600) {
                 w.double += 1;
             }
@@ -105,6 +132,7 @@ pub(super) fn rest(read: &Read, panes: &mut [P], k: usize, now: i64, policy: Pol
             w.counted += usize::from(!watch.iter().any(|x| x.sid == sid && x.from == s.from && x.to == s.to && x.w.exempt));
             super::loop_diag::switched(now, k, s.to, true);
             switch(panes, k, s.to, now, pricing, w);
+            Some(lapse)
         }
     }
 }
