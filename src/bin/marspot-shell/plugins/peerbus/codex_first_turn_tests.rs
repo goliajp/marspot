@@ -5,6 +5,7 @@ use marspot_peer::envelope::{self, Header, Mode};
 use marspot_peer::frame::{self, Priority};
 use marspot_peer::json::parse;
 use marspot_peer::mail::event::short;
+use marspot_peer::panes::{self, Table};
 
 use super::codex_mail::codex_fallback::Owed;
 
@@ -346,4 +347,28 @@ fn a_held_answer_pushed_out_by_newer_ones_is_told_to_the_session() {
     assert_eq!(t.len(), 1, "{t:?}");
     assert!(t[0].contains(short("q-0")) && t[0].contains("was not delivered: this pane had no address to send it from for too long"), "{t:?}");
     assert!(asker.next(1).is_none());
+}
+
+/// The asker's pane closed before the turn that took its question up
+/// ended: the turn's text the shell would relay reaches nobody, and the
+/// answering session, which sent nothing, is told nothing of it, at the
+/// turn's end nor when marspot lets go of a question still owed.
+#[test]
+fn an_asker_whose_pane_closed_is_answered_untold() {
+    let w0 = world();
+    let asker = Claude::start(&w0, "asker-1");
+    let mut w = handed_around_the_record(&w0, &asker, "q-mute");
+    let inbox = w.bindings[&SID].inbox.path.display().to_string();
+    send(&inbox, &question(&asker, "q-owed"));
+    pump(&mut w, 1);
+    follow(&w0, &mut w, r#"[{"id":"t1","status":"inProgress","items":[{"type":"userMessage","clientId":"q-mute"}]}]"#);
+    w.reconcile_codex();
+    w.pane_table.retain(|p| p.sid == Some(SID));
+    let me = std::process::id() as i32;
+    let table = Table { owner: w.owner.clone(), pid: me, proc_start: marspot_peer::proc::lstart(me).unwrap(), panes: w.pane_table.clone() };
+    panes::write(&table).unwrap();
+    note(&w0, &mut w, &ended("t1"));
+    assert!(told(&w0).is_empty(), "{:?}", told(&w0));
+    w.teardown();
+    assert!(told(&w0).is_empty(), "{:?}", told(&w0));
 }
