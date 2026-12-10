@@ -200,3 +200,73 @@ fn an_agent_started_again_in_place_has_its_new_flags_read() {
     note(&again, Agent::Claude, front);
     assert_eq!(of(sid, Agent::Claude), w("--add-dir /w/b"), "the same process under a new argv");
 }
+
+/// claude's auto permission mode is switched off: a claude started in
+/// it, however spelt, is started again with `--permission-mode default`,
+/// as is one started in default; no other mode is carried, nor one
+/// after `--`, nor one for another agent.  The row reads back.
+#[test]
+fn a_claude_started_in_auto_or_default_is_started_again_in_default() {
+    let _state = sandbox_state_dir();
+    let default = w("--add-dir /w/lib --permission-mode default");
+    for argv in [
+        "--add-dir /w/lib --permission-mode auto",
+        "--permission-mode=auto --add-dir /w/lib",
+        "--permission-mode bypassPermissions --add-dir /w/lib --permission-mode auto",
+        "--add-dir /w/lib --permission-mode default",
+    ] {
+        assert_eq!(own_dropped(Agent::Claude, &w(argv)), default, "{argv}");
+    }
+    for argv in [
+        "--add-dir /w/lib",
+        "--add-dir /w/lib --permission-mode bypassPermissions",
+        "--permission-mode auto --add-dir /w/lib --permission-mode=acceptEdits",
+        "--permission-mode plan --add-dir /w/lib",
+        "--add-dir /w/lib -- --permission-mode auto",
+    ] {
+        assert_eq!(own_dropped(Agent::Claude, &w(argv)), w("--add-dir /w/lib"), "{argv}");
+    }
+    assert!(own_dropped(Agent::Codex, &w("--permission-mode auto")).is_empty());
+    let rows = vec![Row { sid: 5, agent: Agent::Claude, source: Source::Seen, words: default.clone(), left_out: Vec::new() }];
+    assert_eq!(decode(&encode(&rows)), rows);
+    assert!(decode("5\tclaude\tseen\t--permission-mode\tauto\n").is_empty(), "auto never reads back");
+    assert!(allow::carried_given(AgentKind::Claude, &w("--permission-mode default")).is_err(), "nor is it given");
+}
+
+/// A claude seen running with `--permission-mode auto`, then moved to
+/// codex and back, starts with `--permission-mode default`, and its own
+/// start read back leaves the row as it is.
+#[test]
+fn a_pane_seen_in_auto_mode_is_switched_back_in_default() {
+    use crate::observe::tests::{entry, row};
+    let dir = TempDir::new("switch-mode");
+    let mut env = EnvGuard::new();
+    env.set("MARSPOT_STATE_DIR", dir.join("state"));
+    let sid = 32;
+    std::fs::create_dir_all(marspot_term::session_registry::session_dir(sid)).unwrap();
+    let look = |argv: &str| {
+        let table = marspot_proc::ProcTable::from_rows(vec![row(10, 1, "zsh"), row(30, 10, "claude")]);
+        let words: std::sync::Arc<[String]> = w(argv).into();
+        Observation::from_parts(std::time::Instant::now(), table, vec![(entry(sid, 1, 10), true)], move |r| (r.pid == 30).then(|| words.clone()))
+    };
+    fn front(s: &Session) -> Option<&Proc> {
+        s.descendants.iter().find(|p| p.row.pid == 30)
+    }
+    note(&look("claude --permission-mode=auto"), Agent::Claude, front);
+    assert_eq!(of(sid, Agent::Claude), w("--permission-mode default"));
+    let leaving = Leaving {
+        agent: Agent::Codex,
+        proc: ProcId { pid: 1, start_us: 0 },
+        shell_pid: 1,
+        home: dir.join("codex-home"),
+        session_id: None,
+        cwd: None,
+        go_on: false,
+        asked: false,
+    };
+    let op = switch_op(sid, leaving, Agent::Claude, 3, dir.join(".claude-profile-3")).expect("a line");
+    let line = typed(&op).into_iter().find(|t| t.contains(" claude ")).expect("the claude line");
+    assert!(line.contains(" --permission-mode default") && !line.contains("=auto") && !line.contains("mode auto"), "{line}");
+    note(&look("claude --model opus --permission-mode default"), Agent::Claude, front);
+    assert_eq!(of(sid, Agent::Claude), w("--permission-mode default"), "marspot's own start keeps it");
+}

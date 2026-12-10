@@ -5,7 +5,7 @@
 //! word has `\`, tab, newline and return escaped.  A line that does not
 //! read is skipped, so a shell from before `left` lines reads the rest.
 
-use super::{Agent, ROWS_CAP, Row, Source, allow, kind};
+use super::{Agent, ROWS_CAP, Row, Source, mode};
 
 fn agent_of(key: &str) -> Option<Agent> {
     [Agent::Claude, Agent::Codex, Agent::Gemini, Agent::Kimi].into_iter().find(|a| a.key() == key)
@@ -100,7 +100,7 @@ pub(crate) fn decode(text: &str) -> Vec<Row> {
             _ => continue,
         };
         // what reads back is only what would be kept from it now
-        if words.is_empty() || allow::carried(kind(agent), &words) != words {
+        if words.is_empty() || mode::carried(agent, &words) != words {
             continue;
         }
         rows.retain(|r| !(r.sid == sid && r.agent == agent));

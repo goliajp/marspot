@@ -2,8 +2,8 @@
 //! MCP config, another directory) that marspot passes again whenever it
 //! starts that agent in the same pane itself: an account switch, a
 //! move between agents, a restore after a restart, a kept pane opened
-//! again.  Only the flags `allow::carried` lists, never one that
-//! touches permission.
+//! again.  Only the flags `allow::carried` lists, and for claude the
+//! one permission flag `launch_mode.rs` names.
 //!
 //! Kept per pane and agent, not per directory, so a helper started in
 //! the same directory does not take them on.  A row is `seen` when it
@@ -40,6 +40,8 @@ pub(crate) use tsv::{decode, encode, minus};
 mod carry;
 #[path = "launch_check.rs"]
 mod check;
+#[path = "launch_mode.rs"]
+mod mode;
 pub(crate) use carry::{for_pane, for_start};
 
 /// Rows kept at most: well above the session cap times the agents.
@@ -272,7 +274,7 @@ pub(crate) fn note<'a>(obs: &'a Observation, agent: Agent, front: impl Fn(&'a Se
 /// The carried flags of `words`, without the MCP config marspot gives
 /// every claude it starts: that one is added again on its own.
 pub(crate) fn own_dropped(agent: Agent, words: &[String]) -> Vec<String> {
-    let mut kept = allow::carried(kind(agent), words);
+    let mut kept = mode::carried(agent, words);
     let own = marspot_term::paths::state_root().join("claude-mcp.json");
     let mut i = 0;
     while i + 1 < kept.len() {
