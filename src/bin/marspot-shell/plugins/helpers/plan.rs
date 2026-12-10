@@ -100,7 +100,11 @@ pub(super) fn shape(p: &Place, port: &mut Port, resume: Resume) -> Result<Shape,
         .or_else(|| model_pick::late(&p.a, p.parent, &p.account.home, &p.cwd, resume == Resume::Last, p.plain));
     let model_from = late.as_ref().map_or(p.model_from, |(_, from)| from);
     let a = late.map_or_else(|| p.a.clone(), |(a, _)| a);
-    let parent_class = port.front_of(p.parent).as_ref().and_then(|f| launch::parent_class::of_front(f, p.parent));
+    let reading = port.front_of(p.parent).as_ref().map(|f| launch::parent_class::of_front(f, p.parent));
+    let parent_class = reading.as_ref().and_then(|r| r.class);
+    let how = reading.as_ref().map_or("front=none", |r| r.how.as_str());
+    let class_name = parent_class.map_or("-", |m| m.as_str());
+    marspot::lx_info!("helpers.parent_class", &format!("parent={} {how} class={class_name}", p.parent));
     let contained = p.boxed.is_some();
     // refused here, before a pane opens, when above the parent's class
     let (mode, mut own, class) = launch::modes::resolve(a.agent, launch::mode_of(a.mode.as_deref()), parent_class, contained)?;
