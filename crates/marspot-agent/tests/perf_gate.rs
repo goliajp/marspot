@@ -5,7 +5,8 @@
 
 use marspot_agent::quota::choose::Mover;
 use marspot_agent::quota::replay::{Inputs, Kind, Rule};
-use marspot_agent::quota::{Class, KAPPA_FABLE, Load, Quant};
+use marspot_agent::quota::waste::forecast;
+use marspot_agent::quota::{Class, KAPPA_FABLE, Quant};
 use marspot_agent::sched::price::{Pool, pool};
 use marspot_agent::sched::state::State;
 use marspot_agent::sched::{POLICY, Terms, alloc, choose, level2, price};
@@ -15,6 +16,9 @@ use std::time::{Duration, Instant};
 #[path = "../../../tests/support/on_core.rs"]
 mod on_core;
 use on_core::OnCore;
+
+mod gate;
+use gate::{accounts, five_hour, loads, p95, within};
 
 /// One scan's decisions: 64 panes, 16 accounts priced, 8 candidates
 /// each.  Budget per decision.
@@ -26,35 +30,6 @@ const ALLOC_BUDGET: Duration = Duration::from_nanos(73_125);
 
 /// What the scheduler remembers may not grow past this.
 const STATE_CAP: usize = 64 * 1024;
-
-fn accounts(n: u8) -> Vec<Quant> {
-    (0..n).map(|i| Quant { id: i, r: 0.1 + 0.05 * f64::from(i), f: 0.3, t: 10.0 + 9.0 * f64::from(i), tf: 20.0 + 5.0 * f64::from(i), open: true, stale: false, five: None }).collect()
-}
-
-fn loads(n: usize) -> Vec<Load> {
-    (0..n).map(|i| Load { restricted: 0.002 * (i % 3) as f64, plain: 0.004 + 0.001 * (i % 5) as f64 }).collect()
-}
-
-/// A wall-clock budget holds on the machines it was measured against,
-/// which are macOS arm64 ones.  A hosted CI runner (`CI` set) is shared
-/// and of unknown speed, and another platform is another machine: there
-/// the time is printed and the work counts are still held.
-fn within(what: &str, p: Duration, budget: Duration) {
-    if std::env::var_os("CI").is_some() {
-        println!("{what}: {p:?} against {budget:?} not held on a hosted CI runner");
-        return;
-    }
-    if !cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-        println!("{what}: {p:?} against {budget:?} not held off macOS arm64");
-        return;
-    }
-    assert!(p < budget, "{what}: P95 {p:?} over {budget:?}");
-}
-
-fn p95(mut v: Vec<Duration>) -> Duration {
-    v.sort();
-    v[v.len() * 95 / 100]
-}
 
 #[test]
 fn sched_decide_perf_gate() {
@@ -85,9 +60,11 @@ fn sched_decide_perf_gate() {
     within("sched decide", p, DECIDE_BUDGET);
 }
 
-#[test]
-fn sched_alloc_perf_gate() {
-    let accounts = accounts(16);
+/// The same with four of the 16 accounts behind a five-hour window (each
+/// forecast also steps at every renewal).  Budget per decision.
+const ALLOC_FIVE_BUDGET: Duration = Duration::from_nanos(205_002);
+
+fn alloc_p95(accounts: Vec<Quant>) -> Duration {
     let loads = loads(16);
     let kind = Kind::Rest {
         keeper: false,
@@ -108,9 +85,29 @@ fn sched_alloc_perf_gate() {
         black_box(alloc::decide(black_box(&i), Rule::waste(0), &|_| true, 0.0, &POLICY));
         times.push(t0.elapsed());
     }
-    let p = p95(times.split_off(50));
+    p95(times.split_off(50))
+}
+
+#[test]
+fn sched_alloc_perf_gate() {
+    let p = alloc_p95(accounts(16));
     println!("sched alloc P95 per decision {p:?}, budget {ALLOC_BUDGET:?}");
     within("sched alloc", p, ALLOC_BUDGET);
+}
+
+#[test]
+fn sched_alloc_five_hour_perf_gate() {
+    let a = five_hour(accounts(16));
+    // the nearly spent window binds: the forecast runs a different week
+    let (q, l) = (&a[0], &loads(1)[0]);
+    let bare = Quant { five: None, ..q.clone() };
+    assert_ne!(forecast(q, l, None, Some(KAPPA_FABLE), 200.0), forecast(&bare, l, None, Some(KAPPA_FABLE), 200.0));
+    // the windows about double a decision: held also at four times the same decision
+    // without them, timed here, so a slower window path fails whatever the host's speed
+    let (p, bare) = (alloc_p95(a), alloc_p95(accounts(16)));
+    println!("sched alloc with five-hour windows P95 per decision {p:?} (none {bare:?}), budget {ALLOC_FIVE_BUDGET:?}");
+    within("sched alloc five-hour", p, ALLOC_FIVE_BUDGET);
+    within("sched alloc five-hour against none", p, bare * 4);
 }
 
 #[test]
