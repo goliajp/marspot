@@ -10,7 +10,10 @@
 //!   auto mode is switched off by the owner's decision and comes back as
 //!   default; `--dangerously-skip-permissions` alone is bypassPermissions
 //! - codex: `--ask-for-approval <policy>` and `--sandbox <mode>`, each
-//!   the strictest that its own flag, `-c` key or a preset names
+//!   the strictest that its own flag, `-c` key, a preset or the profile
+//!   `--profile` names (`launch_mode_profile.rs`) sets.  The profile is
+//!   not carried itself: it is a file of the home the agent ran under,
+//!   and another account's home may hold none or another by that name
 //! - gemini: `--approval-mode <mode>`, `--yolo` being yolo
 //! - kimi: none, its argv cannot be read back
 //!
@@ -20,9 +23,12 @@
 //! flags given over the control socket keep them, and an argv that
 //! names no mode clears them.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::{Agent, allow, kind};
+
+#[path = "launch_mode_profile.rs"]
+mod profile;
 
 pub(super) const FLAG: &str = "--permission-mode";
 pub(super) const DEFAULT: &str = "default";
@@ -87,9 +93,9 @@ fn rank(list: &[&str], v: &str) -> usize {
     list.iter().position(|x| *x == v).unwrap_or(0)
 }
 
-fn codex(words: &[String]) -> Vec<String> {
-    // the last of each flag and config key, then every preset given
-    let (mut a, mut s, mut ca, mut cs) = (None, None, None, None);
+fn codex(words: &[String], profile_of: &dyn Fn(&str) -> profile::Profile) -> Vec<String> {
+    // the last of each flag, config key and profile, then every preset given
+    let (mut a, mut s, mut ca, mut cs, mut named) = (None, None, None, None, None);
     let mut presets: Vec<(usize, usize)> = Vec::new();
     let mut it = words.iter().map(String::as_str);
     while let Some(w) = it.next() {
@@ -99,13 +105,14 @@ fn codex(words: &[String]) -> Vec<String> {
         let (name, inline) = split_eq(w);
         // clap's short flags also take their value joined, `-anever`, `-a=never`
         let (name, inline) = match name {
-            n if n.len() > 2 && (n.starts_with("-a") || n.starts_with("-s")) && !n.starts_with("--") => (&n[..2], Some(n[2..].trim_start_matches('='))),
+            n if n.len() > 2 && (n.starts_with("-a") || n.starts_with("-s") || n.starts_with("-p")) && !n.starts_with("--") => (&n[..2], Some(n[2..].trim_start_matches('='))),
             n => (n, inline),
         };
         let mut value = || inline.or_else(|| it.next());
         match name {
             "-a" | CODEX_APPROVAL => a = value().map(|v| rank(&APPROVALS, v)).or(a),
             "-s" | CODEX_SANDBOX => s = value().map(|v| rank(&SANDBOXES, v)).or(s),
+            "-p" | "--profile" => named = value().or(named),
             "-c" | "--config" => match value().and_then(|kv| kv.split_once('=')) {
                 Some((k, v)) if k.trim() == "approval_policy" => ca = Some(rank(&APPROVALS, v.trim().trim_matches(['"', '\'']))),
                 Some((k, v)) if k.trim() == "sandbox_mode" => cs = Some(rank(&SANDBOXES, v.trim().trim_matches(['"', '\'']))),
@@ -118,8 +125,9 @@ fn codex(words: &[String]) -> Vec<String> {
     }
     // which of a flag, a config key and a preset codex follows when they
     // differ is not ours to tell: the strictest of them never asks less
-    let approval = a.into_iter().chain(ca).chain(presets.iter().map(|p| p.0)).min();
-    let sandbox = s.into_iter().chain(cs).chain(presets.iter().map(|p| p.1)).min();
+    let p = named.map(profile_of).unwrap_or_default();
+    let approval = a.into_iter().chain(ca).chain(p.approval).chain(presets.iter().map(|p| p.0)).min();
+    let sandbox = s.into_iter().chain(cs).chain(p.sandbox).chain(presets.iter().map(|p| p.1)).min();
     let mut out = Vec::new();
     out.extend(approval.map(|i| pair(CODEX_APPROVAL, APPROVALS[i])).unwrap_or_default());
     out.extend(sandbox.map(|i| pair(CODEX_SANDBOX, SANDBOXES[i])).unwrap_or_default());
@@ -147,27 +155,40 @@ fn gemini(words: &[String]) -> Vec<String> {
 }
 
 /// The permission pairs of `words`, an `agent`'s argv after its program.
+/// A codex profile is read under no home: as one that cannot be read.
 pub(super) fn permission(agent: Agent, words: &[String]) -> Vec<String> {
+    permission_in(agent, words, &|| None)
+}
+
+/// [`permission`] for an agent that ran under `home`, asked for only
+/// when a codex argv names a profile.
+fn permission_in(agent: Agent, words: &[String], home: &dyn Fn() -> Option<PathBuf>) -> Vec<String> {
     match agent {
         Agent::Claude => claude(words),
-        Agent::Codex => codex(words),
+        Agent::Codex => codex(words, &|name| profile::of(home().as_deref(), name)),
         Agent::Gemini => gemini(words),
         Agent::Kimi => Vec::new(),
     }
 }
 
 /// The flags of `words`, an `agent`'s argv, marspot carries: the
-/// listed ones (`allow::carried`), then the permission pairs.
-pub(crate) fn carried(agent: Agent, words: &[String]) -> Vec<String> {
+/// listed ones (`allow::carried`), then the permission pairs; `home`
+/// as for [`permission_in`].
+fn carried_in(agent: Agent, words: &[String], home: &dyn Fn() -> Option<PathBuf>) -> Vec<String> {
     let mut kept = allow::carried(kind(agent), words);
-    kept.extend(permission(agent, words));
+    kept.extend(permission_in(agent, words, home));
     kept
 }
 
 /// The carried flags of `words`, without the MCP config marspot gives
 /// every claude it starts: that one is added again on its own.
 pub(crate) fn own_dropped(agent: Agent, words: &[String]) -> Vec<String> {
-    let mut kept = carried(agent, words);
+    own_dropped_in(agent, words, &|| None)
+}
+
+/// [`own_dropped`] for an agent that ran under `home`.
+pub(crate) fn own_dropped_in(agent: Agent, words: &[String], home: &dyn Fn() -> Option<PathBuf>) -> Vec<String> {
+    let mut kept = carried_in(agent, words, home);
     let own = marspot_term::paths::state_root().join("claude-mcp.json");
     let mut i = 0;
     while i + 1 < kept.len() {

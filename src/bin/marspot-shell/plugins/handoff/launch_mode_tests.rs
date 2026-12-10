@@ -187,3 +187,58 @@ fn the_mode_carried_for_each_argv() {
         assert_eq!(decode(&encode(&rows)), if got.is_empty() { Vec::new() } else { rows }, "{agent:?} {argv}");
     }
 }
+
+/// A codex started with `--profile` comes back with what the profile
+/// set as plain flags, read under the home it ran under: the profile is
+/// a file of that home and is not carried itself.
+#[test]
+fn a_codex_profile_is_carried_as_its_flags() {
+    let _state = marspot_term::test_env::sandbox_state_dir();
+    let home = marspot_term::test_env::TempDir::new("codex-profile");
+    let h = home.path().to_path_buf();
+    let base = "approval_policy = \"never\"\nsandbox_mode = \"danger-full-access\"\n\n[profiles.old]\napproval_policy = \"on-request\"\n\n[profiles.\"both\"]\napproval_policy = \"on-failure\"\nsandbox_mode = \"workspace-write\"\n";
+    std::fs::write(h.join("config.toml"), base).unwrap();
+    let files = [
+        ("strict", "model = \"gpt-5.5\"\napproval_policy = \"untrusted\" # ask\nsandbox_mode = 'read-only'\n[sandbox_workspace_write]\nnetwork_access = true\n"),
+        ("lax", "approval_policy = \"never\"\nsandbox_mode = \"danger-full-access\"\n"),
+        ("model", "model = \"gpt-5.5\"\n"),
+        ("granular", "approval_policy = { granular = { sandbox_approval = true } }\ndefault_permissions = \":workspace\"\n"),
+        ("sub", "[approval_policy.granular]\nrules = true\n[permissions.box]\nread = true\n"),
+        ("both", "approval_policy = \"never\"\n"),
+    ];
+    for (name, text) in files {
+        std::fs::write(h.join(format!("{name}.config.toml")), text).unwrap();
+    }
+    let all = "--ask-for-approval untrusted --sandbox read-only";
+    let table: &[(&str, &str)] = &[
+        ("-p strict", all),
+        ("--profile strict", all),
+        ("--profile=strict", all),
+        ("-pstrict", all),
+        ("-p lax", "--ask-for-approval never --sandbox danger-full-access"),
+        // what the profile leaves out is the home's own, as with no flag
+        ("-p model", ""),
+        ("-p old", "--ask-for-approval on-request"),
+        // a file and an old table both naming a key: the stricter
+        ("-p both", "--ask-for-approval on-failure --sandbox workspace-write"),
+        // the strictest of a flag and the profile, whichever codex follows
+        ("-p lax -a on-request", "--ask-for-approval on-request --sandbox danger-full-access"),
+        ("-p strict -a never -s danger-full-access", all),
+        ("--yolo -p strict", all),
+        ("-p strict -p lax", "--ask-for-approval never --sandbox danger-full-access"),
+        // what this cannot read is taken as the strictest
+        ("-p granular", all),
+        ("-p sub", all),
+        ("-p gone", all),
+        ("-p ../x", all),
+        ("-- -p strict", ""),
+    ];
+    for (argv, want) in table {
+        let got = own_dropped_in(Agent::Codex, &w(argv), &|| Some(h.clone()));
+        assert_eq!(got, w(want), "{argv}");
+        assert_eq!(own_dropped(Agent::Codex, &got), got, "{argv}: marspot's own start reads back the same");
+    }
+    // a profile under a home that is not known is one that cannot be read
+    assert_eq!(own_dropped(Agent::Codex, &w("-p lax")), w(all));
+    assert_eq!(own_dropped_in(Agent::Claude, &w("-p lax"), &|| panic!("only a codex profile asks for the home")), Vec::<String>::new());
+}

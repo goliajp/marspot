@@ -271,7 +271,9 @@ pub(crate) fn note<'a>(obs: &'a Observation, agent: Agent, front: impl Fn(&'a Se
             if !fresh(read, (s.entry.id, agent.key()), p.row.id(), argv) {
                 continue;
             }
-            new.get_or_insert_with(Vec::new).push((s.entry.id, own_dropped(agent, argv.get(1..).unwrap_or_default())));
+            // a codex profile is read under the home this codex ran under
+            let home = || (agent == Agent::Codex).then(|| crate::plugins::codex::pane::home_of(p.row.pid)).flatten();
+            new.get_or_insert_with(Vec::new).push((s.entry.id, mode::own_dropped_in(agent, argv.get(1..).unwrap_or_default(), &home)));
         }
     }
     let Some(new) = new else { return };
