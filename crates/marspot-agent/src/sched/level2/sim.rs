@@ -30,7 +30,7 @@ use crate::quota::EPS;
 mod five;
 mod refuse;
 
-use five::Window;
+pub(super) use five::Window;
 
 /// A renewal this soon after the horizon is near enough for the loads
 /// at its end to say what lapses there, hours.

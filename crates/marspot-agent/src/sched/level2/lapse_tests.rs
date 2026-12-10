@@ -5,7 +5,7 @@
 use super::lapse_fill::carries;
 use super::sim_rules_tests::{account, input, pane, w};
 use super::{Account, Grid, Input, Pane, Plan, Sched, evaluate, plan};
-use crate::quota::{FIVE_FULL, FiveHour};
+use crate::quota::{FIVE_FULL, FIVE_H, FiveHour};
 
 const FLEET: &str = include_str!("../../../tests/fixtures/sched_lapse_20261210_07z.tsv");
 
@@ -92,4 +92,20 @@ fn sched_level2_a_pane_waiting_on_its_five_hour_window_costs_its_work() {
     none[0].q.five = None;
     let free = evaluate(&input(&none, &p), &[Sched::STAY]).totals;
     assert!(t.money >= free.money + 0.5 * rate - 1e-9, "{t:?} {free:?}");
+}
+
+/// A window read as spent with its renewal more than five hours off is
+/// full again within five hours, as the run has it: a pane joining the
+/// account after that is carried, one joining now is not.
+#[test]
+fn sched_level2_a_window_read_renewing_past_five_hours_is_carried_from_five() {
+    let mut a = vec![account(1, 0.5, 0.0, 100.0, 0.5), account(2, 0.3, 0.0, 9.0, w(30.0))];
+    a[1].q.five = Some(FiveHour { left: 0.0, renews_h: 8.0, full: FIVE_FULL });
+    let p = vec![pane(1, 1, 0.0, 1.0)];
+    let i = input(&a, &p);
+    let g = Grid::new(&i);
+    let r = g.renews[1].expect("the week renews inside the horizon");
+    let after = (0..r).find(|&c| g.cuts[c] >= FIVE_H - 1e-9).expect("a cut between five hours and the week's renewal");
+    assert!(carries(&i, &g, &[Sched::one(1, after)], 1), "cuts {:?}", g.cuts);
+    assert!(!carries(&i, &g, &[Sched::one(1, 0)], 1));
 }

@@ -30,6 +30,7 @@
 use super::grid::Grid;
 use super::propose::allowed;
 use super::search::{Cost, Eval};
+use super::sim::Window;
 use super::{Input, Sched};
 use crate::quota::{EPS, FIVE_H};
 
@@ -105,7 +106,9 @@ pub(super) fn overfills(input: &Input, g: &Grid, s: &[Sched], p: usize) -> bool 
 pub(super) fn carries(input: &Input, g: &Grid, scheds: &[Sched], k: usize) -> bool {
     let (Some(w), Some(r)) = (input.accounts[k].q.five, g.renews[k]) else { return true };
     let end = g.cuts[r];
-    let (mut from, mut to, mut cap) = if w.renews_h <= 0.0 { (0.0, FIVE_H, w.full) } else { (0.0, w.renews_h, w.left.max(0.0)) };
+    // the run's own reading of the window, so both agree on its refills
+    let win = Window::of(Some(w));
+    let (mut from, mut to, mut cap) = (0.0, win.renews, win.left);
     while from < end {
         let to_end = to.min(end);
         let mut drawn = 0.0;
@@ -126,7 +129,7 @@ pub(super) fn carries(input: &Input, g: &Grid, scheds: &[Sched], k: usize) -> bo
         if drawn > cap + 1e-9 {
             return false;
         }
-        (from, to, cap) = (to, to + FIVE_H, w.full);
+        (from, to, cap) = (to, to + FIVE_H, win.full);
     }
     true
 }
