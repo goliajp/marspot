@@ -337,6 +337,7 @@ mod tests {
     mod model_read;
     mod profile_list;
     mod cycle_script;
+    mod new_profile_shell;
     mod switch_trust_runs;
     mod launch_models;
     mod moves;

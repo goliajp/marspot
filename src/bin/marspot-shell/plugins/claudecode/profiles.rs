@@ -12,9 +12,9 @@ use marspot_usage_claude::dirs::{account_id_in, email_in_text};
 
 /// Scan `$HOME` for `.claude-profile-N` directories and return the
 /// profile numbers, sorted ascending.  This is the source of truth
-/// for the badge-click cycle — add a `~/.claude-profile-5` dir (plus
-/// its `claude5` shell alias) and the cycle picks it up on the next
-/// click, no code change.  The default `.claude` (P0) is deliberately
+/// for the badge-click cycle — add a `~/.claude-profile-5` dir and the
+/// cycle picks it up on the next click, no code change and no shell
+/// alias: the switch sets `CLAUDE_CONFIG_DIR` itself.  The default `.claude` (P0) is deliberately
 /// not part of the cycle, matching the previous hardcoded 1→2→3 loop.
 pub(crate) fn discover_profiles() -> Vec<u8> {
     let Some(home) = std::env::var_os("HOME") else {

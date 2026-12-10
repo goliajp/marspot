@@ -53,8 +53,29 @@ pub(super) fn confirm_choice(pane_model: Option<&str>, choice: &CliChoice) -> Re
 ///
 /// `claudeN` is an interactive alias in the user's rc file, so the
 /// script sets the variable the alias would have set — same effect,
-/// without depending on that file still defining it.
+/// without depending on that file still defining it. A shell started
+/// before `~/.claude-profile-N` existed has no `claudeN`, and the
+/// switch to N works in it all the same.
 pub(super) fn profile_cycle_op(
+    say: Option<&str>,
+    uuid: &str,
+    has_transcript: bool,
+    next_profile: u8,
+    claude: pidtree::ProcId,
+    background_holder: Option<pidtree::ProcId>,
+    shell_pid: i32,
+    project_dir: Option<&str>,
+    choice: &CliChoice,
+    sid: u64,
+) -> Option<pty_op::PtyOp> {
+    let home = std::env::var_os("HOME")?;
+    let config_dir = profiles::profile_dir(std::path::Path::new(&home), next_profile);
+    profile_cycle_op_in(&config_dir, say, uuid, has_transcript, next_profile, claude, background_holder, shell_pid, project_dir, choice, sid)
+}
+
+/// [`profile_cycle_op`] with claude's config directory given.
+pub(super) fn profile_cycle_op_in(
+    config_dir: &std::path::Path,
     say: Option<&str>,
     uuid: &str,
     has_transcript: bool,
@@ -75,9 +96,8 @@ pub(super) fn profile_cycle_op(
     if uuid.is_empty() {
         return None;
     }
-    let home = std::env::var("HOME").ok()?;
     let mut cmd = pty_op::PtyCommand::new("claude")
-        .env("CLAUDE_CONFIG_DIR", format!("{home}/.claude-profile-{next_profile}"))
+        .env("CLAUDE_CONFIG_DIR", config_dir.to_str()?)
         .clear_screen_first(true);
     cmd = crate::plugins::peerbus::claude_mcp::with_config(cmd);
     // No submit receipt hook: nothing reads a receipt since the
