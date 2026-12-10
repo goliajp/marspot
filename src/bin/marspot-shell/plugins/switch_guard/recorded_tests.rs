@@ -12,7 +12,6 @@ use marspot_agent::switch::rules::{Col, Row};
 use super::login::Change;
 use super::tests::Host;
 use super::Guard;
-use crate::plugins::claudecode::rooms::unix_now;
 
 const CODEX_TUI: &str = include_str!("../../../../../crates/marspot-adapters/src/fixtures/login/codex-tui.txt");
 const GEMINI: &str = include_str!("../../../../../crates/marspot-adapters/src/fixtures/login/gemini-auth.txt");
@@ -20,6 +19,10 @@ const GEMINI: &str = include_str!("../../../../../crates/marspot-adapters/src/fi
 fn frames(text: &'static str) -> Vec<&'static str> {
     text.split("=== ").skip(1).map(|f| f.split_once('\n').map_or("", |(_, body)| body)).collect()
 }
+
+/// The time the guard reads: fixed, so a slow machine cannot move it
+/// under a test.
+const NOW_AT: i64 = 1_800_000_000;
 
 thread_local! {
     /// The frame the test pane shows.
@@ -29,6 +32,7 @@ thread_local! {
 fn guard(agent: &'static str) -> Guard {
     let mut g = Guard::new(agent);
     g.screen = |_| Some(SHOWN.with(Cell::get).to_string());
+    g.clock = || NOW_AT;
     g
 }
 
@@ -94,7 +98,7 @@ fn geminis_wait_and_chooser_hold_the_pane_and_its_history_line_does_not() {
 fn pass(g: &mut Guard, host: &Host, sid: u64, frame: &'static str, file: &std::path::Path) -> bool {
     SHOWN.with(|s| s.set(frame));
     let files = [file.to_path_buf()];
-    let seen = super::login::seen_now(g.agent, None, &mut g.creds, &files, unix_now());
+    let seen = super::login::seen_now(g.agent, None, &mut g.creds, &files, (g.clock)());
     g.creds_written(sid, &files);
     g.login(host, sid, Some(2), seen);
     let mut p = g.person(sid, false, None);
@@ -120,7 +124,7 @@ fn a_credential_write_during_a_screen_login_holds_the_pane_two_minutes() {
         let frames = frames(rec);
         let (login, idle) = (frames[10], frames[idle_at]);
         let file = dir.join(name);
-        let now = unix_now();
+        let now = NOW_AT;
         write(&file, before, now - 600);
 
         let (host, mut g) = (Host::default(), guard(agent));
