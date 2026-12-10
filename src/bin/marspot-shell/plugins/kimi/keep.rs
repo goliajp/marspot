@@ -36,11 +36,19 @@ struct Source {
     read: Result<Recorded, String>,
 }
 
-/// What a kimi moved to an account would start in, as last read.
-struct There {
+/// What decides the mode a kimi moved to an account starts in: the
+/// session the move would resume and that session's record, and the
+/// home's `config.toml`.
+#[derive(Clone, PartialEq)]
+struct Target {
     resume: Option<String>,
     config: Stamp,
     record: Stamp,
+}
+
+/// What a kimi moved to an account would start in, as last read.
+struct There {
+    target: Target,
     ask: Option<Ask>,
 }
 
@@ -48,7 +56,7 @@ struct Memo {
     proc: ProcId,
     session: Option<String>,
     record: Stamp,
-    config: Stamp,
+    target: Target,
     verdict: Result<(), String>,
 }
 
@@ -60,7 +68,8 @@ struct Weighed {
 
 /// Whether each pane's mode can be kept on each account, remembered
 /// until the pane's kimi, its session or its record, or the account's
-/// `config.toml`, changes.  A record is read whole, so it is read
+/// `config.toml`, the session a move there would resume or that
+/// session's record, changes.  A record is read whole, so it is read
 /// again only once its file changed.
 #[derive(Default)]
 pub(super) struct Keeps {
@@ -118,33 +127,30 @@ impl Keeps {
     /// would start on account `to`, under `to_home`, in a mode asking
     /// less.  Said in the log once per answer.
     fn check(&mut self, host: &dyn PluginHost, sid: u64, pane: &PaneKimi, source: &Weighed, (to, to_home): (u8, &Path)) -> Result<(), String> {
-        let config = stamp(&to_home.join("config.toml"));
-        let fresh = |m: &&Memo| m.proc == pane.proc && m.session == pane.session && m.record == source.record && m.config == config;
+        let target = target(sid, to_home);
+        let fresh = |m: &&Memo| m.proc == pane.proc && m.session == pane.session && m.record == source.record && m.target == target;
         if let Some(m) = self.memo.get(&(sid, to)).filter(fresh) {
             return m.verdict.clone();
         }
         let verdict = match &source.read {
-            Ok(s) => mode::flags(*s, self.there(sid, (to, to_home), config)).map(|_| ()),
+            Ok(s) => mode::flags(*s, self.there(sid, (to, to_home), &target)).map(|_| ()),
             Err(why) => Err(why.clone()),
         };
         if let Err(why) = &verdict {
             host.log(LogLevel::Info, "quota.mode_kept", &format!("sid={sid}: not moved to profile {to}: {why}"));
         }
-        self.memo.insert((sid, to), Memo { proc: pane.proc, session: pane.session.clone(), record: source.record, config, verdict: verdict.clone() });
+        self.memo.insert((sid, to), Memo { proc: pane.proc, session: pane.session.clone(), record: source.record, target, verdict: verdict.clone() });
         verdict
     }
 
     /// What a kimi pane `sid` moved to `to` would start in, read again
-    /// only when the session it would resume, that session's record or
-    /// the home's `config.toml` changed.
-    fn there(&mut self, sid: u64, (to, home): (u8, &Path), config: Stamp) -> Option<Ask> {
-        let resume = handoff::kimi_resume(sid, home);
-        let record = resume.as_deref().and_then(|id| super::session::wire_of(home, id)).as_deref().and_then(stamp);
-        if let Some(t) = self.there.get(&(sid, to)).filter(|t| t.resume == resume && t.config == config && t.record == record) {
+    /// only when `target` changed.
+    fn there(&mut self, sid: u64, (to, home): (u8, &Path), target: &Target) -> Option<Ask> {
+        if let Some(t) = self.there.get(&(sid, to)).filter(|t| t.target == *target) {
             return t.ask;
         }
-        let ask = mode::there(home, resume.as_deref());
-        self.there.insert((sid, to), There { resume, config, record, ask });
+        let ask = mode::there(home, target.resume.as_deref());
+        self.there.insert((sid, to), There { target: target.clone(), ask });
         ask
     }
 
@@ -161,6 +167,14 @@ impl Keeps {
         self.there.retain(|(sid, _), _| live(*sid));
         self.memo.retain(|(sid, _), _| live(*sid));
     }
+}
+
+/// What a move of pane `sid` to the kimi home `home` would start from,
+/// as it stands now.
+fn target(sid: u64, home: &Path) -> Target {
+    let resume = handoff::kimi_resume(sid, home);
+    let record = resume.as_deref().and_then(|id| super::session::wire_of(home, id)).as_deref().and_then(stamp);
+    Target { resume, config: stamp(&home.join("config.toml")), record }
 }
 
 fn unreadable() -> String {
