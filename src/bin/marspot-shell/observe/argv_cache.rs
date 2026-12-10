@@ -87,7 +87,7 @@ mod tests {
         }
         // after its exec the child blocks in bash itself, opening a fifo
         // nobody writes, and forks nothing: a fork racing the group kill
-        // at the end can leave a process outside the group
+        // at the end can leave the new process outside the kill
         let script = format!("(read x < {}; exec /bin/bash -c 'read y < {}') & wait", fifo.display(), hold.display());
         let mut cmd = std::process::Command::new("/bin/bash");
         cmd.arg0("claude").args(["-c", &script]).process_group(0);
