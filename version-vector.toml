@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1594"  # the planner calibration is kept in sched/calib.txt across restarts
+shell   = "0.7.1595"  # a parent screen that shows no mode leaves its transcript's class for helpers
 core    = "0.12.991"  # the id hasher notes snapshot row numbers come from the same user's L3
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock
