@@ -24,7 +24,7 @@ use super::*;
 
 #[path = "cycle_relaunch_after.rs"]
 mod after;
-pub(super) use after::{After, after_switch, relaunch_word, source_config};
+pub(super) use after::{After, after_switch, named, relaunch_word, source_config};
 
 /// A switch under way, kept until its run reports.
 pub(super) struct Started {
@@ -66,7 +66,7 @@ pub(super) enum Pane {
 
 /// Pane `sid` as the process table has it now; `claude` is the one the
 /// switch took down.
-fn pane_now(sid: u64, claude: pidtree::ProcId) -> Pane {
+pub(super) fn pane_now(sid: u64, claude: pidtree::ProcId) -> Pane {
     if still_claude(claude) {
         return Pane::Claude;
     }
@@ -153,7 +153,7 @@ impl ClaudecodePlugin {
         for (run, outcome) in ended {
             let sid = if let Some((sid, profile)) = self.relaunch.running.remove(&run) {
                 let (level, tag) = if outcome.is_done() { (LogLevel::Info, "cycle.relaunch_done") } else { (LogLevel::Warn, "cycle.relaunch_failed") };
-                host.log(level, tag, &format!("pane {sid} on P{profile}: {outcome:?}"));
+                host.log(level, tag, &format!("pane {sid} on {}: {outcome:?}", named(profile)));
                 sid
             } else if let Some(s) = self.relaunch.started.remove(&run) {
                 let sid = s.sid;
@@ -175,7 +175,7 @@ impl ClaudecodePlugin {
 
     fn relaunch_if_gone(&mut self, host: &dyn PluginHost, sid: u64, o: Owed, outcome: &pty_op::OpOutcome) {
         let (s, why) = (&o.s, o.why);
-        let line = format!("pane {sid}: switch P{} → P{} ended {outcome:?}", s.meta.profile_num, s.to);
+        let line = format!("pane {sid}: switch {} → {} ended {outcome:?}", named(s.meta.profile_num), named(s.to));
         let closed = matches!(outcome, pty_op::OpOutcome::Cancelled("pane closed"));
         let pane = if closed { Pane::Gone } else { (self.relaunch.pane)(sid, s.meta.claude) };
         let shell = match pane {
@@ -193,15 +193,15 @@ impl ClaudecodePlugin {
         // typed goes back once claude is reading input
         let (m, word) = (&s.meta, relaunch_word(profile, s.to, s.say.as_deref()));
         let card = pty_op::card::Card::restore("claude", s.choice.model.as_deref(), m.project_dir.as_deref(), &m.uuid);
-        let op = pty_op::PtyOp::new("cc.cycle_relaunch").hold_screen(true).badge(format!("→ P{profile}")).card(card);
+        let op = pty_op::PtyOp::new("cc.cycle_relaunch").hold_screen(true).badge(format!("→ {}", named(profile))).card(card);
         let (held, project) = (Some(Arc::clone(&s.held)), m.project_dir.as_deref());
         let op = resume_in(op, config.as_deref(), word.as_deref(), &m.uuid, m.has_transcript, shell, project, &s.choice, sid, held);
         let Some(op) = op else {
-            return host.log(LogLevel::Warn, "cycle.relaunch_no_line", &format!("{line}; no resume line for {} on P{profile}", s.meta.uuid));
+            return host.log(LogLevel::Warn, "cycle.relaunch_no_line", &format!("{line}; no resume line for {} on {}", s.meta.uuid, named(profile)));
         };
         let op = if profile == s.to { super::cycle::arm_trust(op, &s.meta, profile, sid) } else { super::switch_trust::arm_unplaced(op, None) };
         let (run, op) = self.relaunch.reporting(op);
-        let line = format!("{line}; starting {} again on P{profile} ({why})", s.meta.uuid);
+        let line = format!("{line}; starting {} again on {} ({why})", s.meta.uuid, named(profile));
         if let Err(e) = host.submit_pty_op(sid, op) {
             return host.log(LogLevel::Warn, "cycle.relaunch_submit_failed", &format!("{line}: {e}"));
         }
@@ -228,15 +228,16 @@ impl ClaudecodePlugin {
 
     /// Pane `sid` went back to the account its switch `s` came from:
     /// what named the target is corrected.  The `moved` fact written
-    /// for the switch stays; a correcting one follows it.
+    /// for the switch stays; a correcting one follows it.  A source with
+    /// no number (its own unrecognised directory) gets no fact and no
+    /// lease, but the target is still taken off the pane.
     fn moved_back(&mut self, host: &dyn PluginHost, sid: u64, s: &Started) {
         let from = s.meta.profile_num;
-        if from == PROFILE_UNKNOWN {
-            return;
+        if from != PROFILE_UNKNOWN {
+            let class = super::quota::helper_pick::claude_class(s.choice.model.as_deref());
+            self.record_moved_back(host, sid, s.to, from, class);
+            super::quota::helper_pick::leases::moved(sid, from, class, rooms::unix_now());
         }
-        let class = super::quota::helper_pick::claude_class(s.choice.model.as_deref());
-        self.record_moved_back(host, sid, s.to, from, class);
-        super::quota::helper_pick::leases::moved(sid, from, class, rooms::unix_now());
         // the move that has "not landed" is the one back
         if let Some(t) = self.stranded.get_mut(&sid).filter(|t| t.last_target == Some(s.to)) {
             t.last_target = Some(from);

@@ -50,3 +50,8 @@ pub(in crate::plugins::claudecode) fn source_config(meta: &BindMeta) -> Option<O
         (None, _) => None,
     }
 }
+
+/// Account `n` as the person reads it: `P?` when it has no number.
+pub(in crate::plugins::claudecode) fn named(n: u8) -> String {
+    if n == PROFILE_UNKNOWN { "P?".to_string() } else { format!("P{n}") }
+}

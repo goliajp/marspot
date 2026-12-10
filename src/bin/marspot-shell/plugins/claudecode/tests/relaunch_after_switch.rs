@@ -3,8 +3,11 @@
 //! wait for the shell's prompt and left the pane at a bare shell.
 
 use super::*;
-use crate::plugins::claudecode::cycle_relaunch::{After, Pane, after_switch, relaunch_word};
+use crate::plugins::claudecode::cycle_relaunch::{After, Pane, after_switch, named, relaunch_word};
 use crate::plugins::pty_op::OpOutcome;
+
+#[path = "relaunch_pane_now.rs"]
+mod relaunch_pane_now;
 
 const UUID: &str = "384eb23e-e363-4802-988a-5db7a8fea3d9";
 
@@ -150,12 +153,14 @@ fn the_pane_gets_claude_back_on_the_target_with_the_same_conversation() {
 
 /// Past the line the target is what failed, so claude goes back to P12
 /// with the directory it ran with and is told the switch did not
-/// happen.  What named P11 is corrected: a `moved` fact back, the
-/// stranded tally's target and the person's pick.  A relaunch that
-/// fails too is logged and not tried again.
+/// happen.  What named P11 is corrected: a `moved` fact back after the
+/// one the switch wrote, the stranded tally's target and the person's
+/// pick.  A relaunch that fails too is logged and not tried again.
 #[test]
 fn the_pane_gets_claude_back_on_the_source_once_the_target_failed() {
     let mut s = switched("source");
+    // the fact the switch's caller wrote for it
+    s.plugin.record_moved(&s.host, 7, 12, 11, crate::plugins::allocation::Class::Plain, "badge", None, None);
     let picked = rooms::unix_now();
     s.plugin.picked_by_hand(&s.host, 7, picked, Some(11));
     s.plugin.stranded.entry(7).or_default().last_target = Some(11);
@@ -166,7 +171,8 @@ fn the_pane_gets_claude_back_on_the_source_once_the_target_failed() {
     let dir = s.home.join(".claude-profile-12");
     assert!(lines[1].contains(&format!("CLAUDE_CONFIG_DIR='{}'", dir.display())) && lines[1].contains(&format!("--resume {UUID}")), "{}", lines[1]);
     assert!(lines[1].contains("P11") && !lines[1].contains("'switched'"), "{}", lines[1]);
-    assert_eq!(s.moved().last(), Some(&(Some(12), "from=P11 why=relaunch".to_string())), "a correcting fact, the first one kept");
+    let facts = vec![(Some(11), "from=P12 why=badge".to_string()), (Some(12), "from=P11 why=relaunch".to_string())];
+    assert_eq!(s.moved(), facts, "a correcting fact after the first one, which is kept");
     assert_eq!(s.plugin.stranded.get(&7).and_then(|t| t.last_target), Some(12));
     let picks = fs::read_to_string(s.home.join("state").join("manual_pick.tsv")).unwrap();
     assert!(picks.starts_with(&format!("7\t{picked}\t1\t12\t")), "{picks}");
@@ -204,6 +210,30 @@ fn an_unknown_source_is_never_guessed() {
     s.ends(1, OpOutcome::Failed { step, label: "await_process", err: "gone".into() });
     assert_eq!(s.lines().len(), 1);
     assert_eq!(s.logged("cycle.relaunch_nowhere").len(), 1);
+}
+
+/// A source on its own unrecognised directory has no number: claude
+/// goes back on that directory and no fact or lease names a number,
+/// but the stranded tally and the pick let go of the target all the
+/// same; badge and logs say `P?`, never 255.
+#[test]
+fn an_unnumbered_source_goes_back_and_lets_go_of_the_target() {
+    let mut s = switched_from("unnumbered", PROFILE_UNKNOWN, Some("work/alt"), true);
+    let picked = rooms::unix_now();
+    s.plugin.picked_by_hand(&s.host, 7, picked, Some(11));
+    s.plugin.stranded.entry(7).or_default().last_target = Some(11);
+    let step = s.at("await_process");
+    s.ends(1, OpOutcome::TimedOut { step, label: "await_process" });
+    let lines = s.lines();
+    let dir = s.home.join("work/alt");
+    assert!(lines.len() == 2 && lines[1].contains(&format!("CLAUDE_CONFIG_DIR='{}'", dir.display())), "{lines:?}");
+    assert!(s.moved().is_empty(), "no number to name");
+    assert_eq!(s.plugin.stranded.get(&7).and_then(|t| t.last_target), Some(PROFILE_UNKNOWN), "the move not landed is the one back");
+    let picks = fs::read_to_string(s.home.join("state").join("manual_pick.tsv")).unwrap();
+    assert!(picks.starts_with(&format!("7\t{picked}\t1\t{PROFILE_UNKNOWN}\t")), "{picks}");
+    let said = s.logged("cycle.relaunch");
+    assert!(said.len() == 1 && said[0].contains("switch P? → P11") && said[0].contains("on P?") && !said[0].contains("255"), "{said:?}");
+    assert_eq!(named(PROFILE_UNKNOWN), "P?", "the badge's word");
 }
 
 /// A login under way on the target sends claude back to the source; one
