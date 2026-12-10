@@ -133,6 +133,17 @@ fn gemini_dialog_keeps_its_time_when_its_session_file_is_found_later() {
     assert_eq!(p.read(SID, 1, STARTED, at_unix(SEEN + 10), SEEN + 20).dialog.map(|d| d.at), Some(SEEN + 20), "bound later, written after");
 }
 
+/// After a restart, a dialog first read before its session file is
+/// bound still takes the refusal the feed holds once the file is found.
+#[test]
+fn gemini_dialog_after_a_restart_takes_the_feeds_time_once_its_file_is_bound() {
+    let feed = feed_before(|_| Some(NO_RESET.into()));
+    let mut p = after_restart(|_| Some(NO_RESET.into()), &feed);
+    assert_eq!(p.read(SID, 1, STARTED, None, NOW).dialog.map(|d| d.at), Some(NOW), "nothing to match yet");
+    assert_eq!(p.read(SID, 1, STARTED, at_unix(SEEN - 60), NOW + 20).dialog.map(|d| d.at), Some(SEEN));
+    assert_eq!(p.read(SID, 1, STARTED, at_unix(SEEN - 60), NOW + 40).dialog.map(|d| d.at), Some(SEEN));
+}
+
 /// A refusal in the feed whose stated reset has passed by the time its
 /// dialog is read again no longer stands: the dialog then is another
 /// refusal, timed when it is seen.

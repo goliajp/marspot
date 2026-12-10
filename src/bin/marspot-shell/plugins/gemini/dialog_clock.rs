@@ -46,9 +46,10 @@ fn same_writes(was: Option<SystemTime>, now: Option<SystemTime>, seen: i64) -> b
 impl DialogClock {
     /// The time of the dialog of `scope` on pane `sid`, seen at `now`.
     pub(super) fn at(&mut self, sid: u64, on: &On, scope: &Scope, now: i64) -> i64 {
-        if let Some((_, _, _, t)) = self.since.get(&sid).filter(|(by, w, s, t)| *by == on.started && s == scope && same_writes(*w, on.written, *t)) {
-            let t = *t;
-            // keep the write now known, so a later one is seen as new
+        if let Some((_, w, _, t)) = self.since.get(&sid).filter(|(by, w, s, t)| *by == on.started && s == scope && same_writes(*w, on.written, *t)) {
+            // a file bound only now can also match a refusal standing
+            // since before a restart, which the first sighting could not
+            let t = if w.is_none() { self.earlier(on, scope, now).map_or(*t, |e| e.min(*t)) } else { *t };
             self.since.insert(sid, (on.started, on.written, scope.clone(), t));
             return t;
         }
