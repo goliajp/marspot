@@ -58,11 +58,12 @@ run_suite() {
 
 # rerun_alone SUITE STATE_DIR DOCK_MAX: the first run's check could not
 # be read (wants_rerun); that run's sandbox goes and the suite is run once
-# more under bench, with nothing beside it.  Prints the line that goes in
-# the record of isolated reruns: when, which suite, why, who else held
-# the lock in the first run's window.  The rerun's own verdict is the
-# suite's; one that got no bench hold in time is undecided (never_held).
-# Sets rerun_when, rerun_why and rerun_window for note_rerun
+# more in a gui hold of its own (rerun_lock).  Prints the line that goes
+# in the record of isolated reruns: when, which suite, why, who else held
+# the lock in the first run's window, the host's load1 as the rerun
+# starts.  The rerun's own verdict is the suite's; one that got no gui
+# hold in time is undecided (never_held).  Sets rerun_when, rerun_why,
+# rerun_window and rerun_load for note_rerun
 rerun_alone() {
   rerun_why="$(grep -E '^unread: ' <<<"$left_ls" | sed 's/^unread: //' | paste -sd ';' -)"
   [[ -n $rerun_why ]] || rerun_why="$(grep -E '^info: foreign app' <<<"$left_ls" | sed 's/^info: //' | paste -sd ';' -)"
@@ -70,8 +71,10 @@ rerun_alone() {
   rerun_window="$(grep -E '^window: ' <<<"$left_ls" | sed 's/^window: //' | head -1)"
   rerun_window=${rerun_window:-not said}
   rerun_when="$(TZ=Asia/Tokyo date '+%Y-%m-%d %H:%M JST')"
+  rerun_load="$(ssh "${SSH_CLEANUP[@]}" "$HOST" 'sysctl -n vm.loadavg' </dev/null | awk '{print $2}')"
+  rerun_load=${rerun_load:-not read}
   echo "==> isolated rerun: $rerun_when $1 on $HOST: first run unreadable ($rerun_why);" \
-    "window: $rerun_window; running it again alone under bench"
+    "window: $rerun_window; load1 $rerun_load; running it again in a gui hold of its own"
   drop_sandbox "$current_sd"
   rerun_lock "$1"
   run_suite "$1" "$2" "$3"
@@ -95,7 +98,7 @@ note_rerun() {
   mkdir -p "$(dirname "$f")"
   [[ -s $f ]] || printf '%s\n\n%s\n%s\n' '# e2e isolated reruns' \
     '| 日期 | suite | 读不出的原因 | 同期持锁者 | 单跑结果 |' '|---|---|---|---|---|' >"$f"
-  for v in "$rerun_when" "$1 on $HOST" "$rerun_why" "$rerun_window" "$2"; do
+  for v in "$rerun_when" "$1 on $HOST" "$rerun_why" "$rerun_window${rerun_load:+; load1 at rerun $rerun_load}" "$2"; do
     cell=${v//|/\\|}
     row+="| ${cell//$'\n'/ } "
   done
@@ -121,12 +124,12 @@ rerun_if_wanted() {
   rerun_alone "$@"
 }
 
-# undecided SUITE: its solo rerun got no bench hold: neither clean nor
+# undecided SUITE: its solo rerun got no gui hold: neither clean nor
 # left, taken again in the next round
 undecided() {
-  echo "==> UNDECIDED  $1: its solo rerun got no bench hold of $HOST within 1800s"
-  results+=("UNDECIDED  $1  (first run unreadable; the solo rerun got no bench hold)")
-  note_rerun "$1" "UNDECIDED: no bench hold within 1800s"
+  echo "==> UNDECIDED  $1: its solo rerun got no gui hold of $HOST within 1800s"
+  results+=("UNDECIDED  $1  (first run unreadable; the solo rerun got no gui hold)")
+  note_rerun "$1" "UNDECIDED: no gui hold within 1800s"
   drop_sandbox "$current_sd"
   current_sd=""
   unmeasured=1
@@ -136,7 +139,7 @@ undecided() {
 # and the suite's summary line marked as a rerun's
 rerun_verdict() {
   note_rerun "$1" "${results[${#results[@]} - 1]}"
-  results[${#results[@]} - 1]+="  (solo rerun under bench: the first run was unreadable)"
+  results[${#results[@]} - 1]+="  (solo rerun under gui: the first run was unreadable)"
 }
 
 # not_started SUITE: it never ran, a job of ours holding the lock for

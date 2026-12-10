@@ -181,8 +181,10 @@ opts=""
 while [[ \$1 == --* ]]; do
   case \$1 in --brief) opts+=" \$1"; shift ;; *) opts+=" \$1 \$2"; shift 2 ;; esac
 done
-# \$S/refuse.MODE: a hold of that mode is not got within its --max-wait
-[[ -e "$S/refuse.\$mode" ]] && { echo "bench-lock gave up \$mode\$opts" >>"$S/events"; exit 75; }
+# \$S/refuse.MODE: a hold of that mode is not got within its --max-wait;
+# \$S/refuse.rerun: nor is the solo rerun's
+[[ -e "$S/refuse.\$mode" || ( -e "$S/refuse.rerun" && \$opts == *"isolated rerun"* ) ]] \
+  && { echo "bench-lock gave up \$mode\$opts" >>"$S/events"; exit 75; }
 trap 'echo "bench-lock released" >>"$S/events"' EXIT
 echo "bench-lock holding \$mode nested=\${STUB_LOCK_HELD:-0}\$opts" >>"$S/events"
 STUB_LOCK_HELD=1 "\$@"

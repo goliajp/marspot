@@ -101,12 +101,15 @@ excluded_reason() {
   return 1
 }
 
-# The suites that are measurements.  Their exit codes are the four of
-# bin/measure-idle-marspot.sh: 1 is over budget, 2 the instrument
-# failing, 3 a host too busy to read.
+# The suites that are measurements, run on the bench host under bench.
+# Their exit codes are the four of bin/measure-idle-marspot.sh: 1 is over
+# budget, 2 the instrument failing, 3 a host too busy to read; the
+# measure-*.sh tools after the first line never exit 3.
 is_measurement() {
   [[ $1 == test-idle-wakeups.sh || $1 == test-remote-idle.sh || $1 == measure-idle-marspot.sh || $1 == test-awake-cost.sh \
-    || $1 == measure-active.sh || $1 == test-presenting-footprint.sh ]]
+    || $1 == measure-active.sh || $1 == test-presenting-footprint.sh ]] && return 0
+  [[ $1 == measure-app-footprint.sh || $1 == measure-latency.sh || $1 == measure-pane-control.sh \
+    || $1 == measure-shader-warm.sh || $1 == measure-startup.sh ]]
 }
 
 # Exit 3 from these means a measurement in them was read on a busy host

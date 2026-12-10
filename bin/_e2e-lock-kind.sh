@@ -5,15 +5,18 @@
 # Sourced after bin/_e2e-suites.sh and bin/_lock-mark.sh, with MAX_WAIT,
 # BUILD_TIMEOUT and SUITE_TIMEOUT set.
 #
-#   gui   : every window suite, the ones named in E2E_EXCLUSIVE too.  One
-#           gui job per host at a time, beside heavy jobs (builds, tests);
-#           a bench waits for it as for a heavy one.  A suite named in
-#           E2E_EXCLUSIVE still needs a Dock nobody else opens windows
-#           on: when its in-hold check could not be read (clean=2) it is
-#           run once more alone, under bench (rerun_lock)
-#   bench : a measuring suite, only in the bench host's measuring run
-#           (refused anywhere else), the solo rerun, and every suite
-#           under E2E_LOCK=bench (built inside that hold)
+#   gui   : every window suite, the ones named in E2E_EXCLUSIVE too, and
+#           the solo rerun (rerun_lock).  One gui job per host at a time,
+#           beside heavy jobs (builds, tests); a bench waits for it as for
+#           a heavy one.  A suite named in E2E_EXCLUSIVE still needs a Dock
+#           nobody else opens windows on: when its in-hold check could not
+#           be read (clean=2) it is run once more in a gui hold of its own
+#   bench : a measuring suite, only in the bench host's measuring run,
+#           which sets E2E_LOCK=bench and builds every suite inside that
+#           hold.  Refused anywhere else: the runners grant bench only to
+#           the bench host (/usr/local/etc/bench-lock.roles; the window
+#           hosts refuse it from 2026-12-17), and the window hosts are
+#           never held whole, other projects' simulators run there too
 #   heavy : only the build, which test-e2e-remote.sh takes itself
 #
 # Every hold is taken by its own ssh login, never inside another: bench
@@ -109,11 +112,16 @@ suite_until() {
 # suite's, marspot:e2e:SUITE, or marspot:e2e:bench-SUITE for a hold that
 # builds before it runs the suite.  A measuring suite outside the bench
 # host's measuring run (bin/_e2e-measure-host.sh) is refused, exit 2: it
-# would hold bench on a window host for the length of its reading
+# would hold bench on a window host for the length of its reading; so is
+# E2E_LOCK=bench outside that run
 suite_lock() {
   run="bin/_bounded.sh $SUITE_TIMEOUT bin/$1"
   if is_measurement "$1" && ((!${measure_run:-0})); then
     echo "refusing to run $1 outside the bench host's measuring run" >&2
+    return 2
+  fi
+  if [[ ${E2E_LOCK:-} == bench ]] && ((!${measure_run:-0})); then
+    echo "refusing E2E_LOCK=bench outside the bench host's measuring run" >&2
     return 2
   fi
   if [[ ${E2E_LOCK:-} == bench ]]; then
@@ -125,10 +133,13 @@ suite_lock() {
 }
 
 # rerun_lock SUITE: sets lock and run for the one solo rerun of a suite
-# whose check in its gui hold could not be read
+# whose check in its gui hold could not be read.  What makes that check
+# unreadable is another job's windows and Dock tiles, and a gui hold is
+# the one window job a host runs at a time; the host's load is written
+# into the record of reruns (rerun_alone) to tell a busy machine apart
 rerun_lock() {
   run="bin/_bounded.sh $SUITE_TIMEOUT bin/$1"
-  lock="bench --max-wait 1800 $(suite_until "$1" 0 "isolated rerun") $(lock_key e2e "isolated-${1%.sh}")"
+  lock="gui --max-wait 1800 $(suite_until "$1" 0 "isolated rerun") $(lock_key e2e "isolated-${1%.sh}")"
 }
 
 # wants_rerun SUITE LOCK SUITE_RC LEFT_RC LEFT_LS: the first run was
