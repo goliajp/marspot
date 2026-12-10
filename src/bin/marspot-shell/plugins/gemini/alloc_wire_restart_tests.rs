@@ -105,6 +105,18 @@ fn gemini_dialog_keeps_its_time_across_a_failed_read_but_not_across_a_screen_wit
     assert_eq!(p.read(SID, 1, STARTED, written, SEEN + 120).dialog.map(|d| d.at), Some(SEEN + 120));
 }
 
+/// gemini writes nothing while its dialog waits: the same gemini with
+/// the dialog of the same models up after its session file was written
+/// again answered the first and met a second, timed when it is seen.
+#[test]
+fn gemini_dialog_after_a_write_is_a_refusal_of_its_own() {
+    let mut p = AllocPass { screen: |_| Some(NO_RESET.into()), ..AllocPass::default() };
+    assert_eq!(p.read(SID, 1, STARTED, at_unix(SEEN - 60), SEEN).dialog.map(|d| d.at), Some(SEEN));
+    assert_eq!(p.read(SID, 1, STARTED, at_unix(SEEN - 60), SEEN + 60).dialog.map(|d| d.at), Some(SEEN), "no write: the same dialog");
+    assert_eq!(p.read(SID, 1, STARTED, at_unix(SEEN + 300), SEEN + 600).dialog.map(|d| d.at), Some(SEEN + 600), "written since: another refusal");
+    assert_eq!(p.read(SID, 1, STARTED, at_unix(SEEN + 300), SEEN + 900).dialog.map(|d| d.at), Some(SEEN + 600));
+}
+
 /// A refusal in the feed whose stated reset has passed by the time its
 /// dialog is read again no longer stands: the dialog then is another
 /// refusal, timed when it is seen.

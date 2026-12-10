@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1575"  # a gemini screen that cannot be read is not kept and holds the pane
+shell   = "0.7.1576"  # a gemini dialog seen after a write to the session file is a new refusal
 core    = "0.12.990"  # an unnamed shadow pane is named by its directory, never by ?
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock
