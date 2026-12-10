@@ -52,7 +52,7 @@ fn render_inner_body() -> String {
     assert!(body.lines().count() > 50, "render_inner came out {} lines long", body.lines().count());
     body.push('\n');
     body.push_str(&fn_body("src/bin/marspot-core/draw.rs", "fn publish_overlays("));
-    for head in ["pub(super) fn pane_labels(", "pub(super) fn sidebar_texts(", "fn label_of<"] {
+    for head in ["pub(super) fn pane_labels(", "pub(super) fn sidebar_texts(", "pub(super) fn label_of<", "pub(crate) fn is_name("] {
         body.push('\n');
         body.push_str(&fn_body("src/bin/marspot-core/draw_labels.rs", head));
     }
