@@ -19,7 +19,10 @@ use std::time::Duration;
 use super::super::front::Front;
 use super::super::{LogLevel, OpOutcome, OpRunner, PaneSessionHost, Step, StepKind, Typed};
 
-/// Kills the line in zsh's and bash's line editors, either keymap.
+/// Kills from the cursor back to the start of the line in zsh's and
+/// bash's emacs keymaps and in vi insert mode (zsh's emacs keymap takes
+/// the whole line); vi command mode has no binding for it.  The line
+/// here is fresh, its cursor at the end, so that is all of it.
 const KILL_LINE: &[u8] = b"\x15";
 
 impl Step {
