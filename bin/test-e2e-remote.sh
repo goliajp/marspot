@@ -40,11 +40,11 @@
 #                           every suite and builds inside that hold (the
 #                           window hosts grant no bench).  A passing
 #                           suite whose check in its gui hold could not
-#                           be read runs once more in a gui hold of its
-#                           own, its result and the host's load1 added to
+#                           be read runs once more alone, under gui on the
+#                           same host or, for a slow host, bench on the
+#                           bench host (rerun_alone), its result added to
 #                           the local record of isolated reruns; one that
-#                           gets no such hold
-#                           in time is UNDECIDED, and needing a fourth in
+#                           gets no such hold in time is UNDECIDED, and needing a fourth in
 #                           one run fails it (bin/_e2e-lock-kind.sh)
 #   - not beside our own  : a suite starts only while no other job of
 #                           ours holds the host's lock (run_held), waited
@@ -158,7 +158,14 @@ if ((measure_run)); then
   lock_wait=$MAX_WAIT
   sync_wait=(--max-wait "$MAX_WAIT")
 fi
-copy_lock_take "$LOCK_LOCAL" test-e2e-remote "$lock_wait" || exit 1
+# the bench host's run of a solo rerun that gets the copy's lock or its
+# sync in no time has got no bench hold in time: no verdict (3), which
+# the run that started it records as undecided.  bench-lock giving up
+# behind a measurement reaches the local rsync as the receiver dropping
+# (12); remote-sync's own failures exit 2 and stay failures
+no_hold_rc=1
+[[ ${E2E_RERUN_ON_BENCH:-} != 1 ]] || no_hold_rc=3
+copy_lock_take "$LOCK_LOCAL" test-e2e-remote "$lock_wait" || exit "$no_hold_rc"
 run_group_note "$LOCK_LOCAL"
 # each suite's hold's output, its in-hold check's result among it
 HELD_OUT="$LOCK_LOCAL/held.out"
@@ -209,7 +216,9 @@ trap 'copy_lock_drop "$LOCK_LOCAL"' EXIT
 # records readings name the commit by this, read before and after the sync
 commit="$("$ROOT/bin/_git-sha.sh")"
 check_console || exit 1
-remote_sync "$HOST" --name "$REMOTE_NAME" ${sync_wait[@]+"${sync_wait[@]}"}
+sync_rc=0
+remote_sync "$HOST" --name "$REMOTE_NAME" ${sync_wait[@]+"${sync_wait[@]}"} || sync_rc=$?
+((sync_rc == 0)) || exit "$((no_hold_rc == 3 && sync_rc == 12 ? 3 : sync_rc))"
 commit="$("$ROOT/bin/_git-sha.sh" "$commit")"
 copy_lock_held "$LOCK_LOCAL" || {
   echo "FAIL: $LOCK_LOCAL is no longer this run's ($(cat "$LOCK_LOCAL/who" 2>/dev/null || echo gone)); the copy may have been synced over" >&2
@@ -277,8 +286,8 @@ for suite in "${SUITES[@]}"; do
   rerun_if_wanted "$suite" "/tmp/msp-e2e-$RUN_ID-${i}r" "${MOST[i - 1]}" || break
   (( suite_rc != OWN_JOB_RC )) || { not_started "$suite"; break; }
   secs=$(( $(date +%s) - start ))
-  if (( rerun )) && never_held "$suite_rc" "$left_ls"; then
-    undecided "$suite"
+  if (( rerun == 2 )) || rerun_unheld; then
+    rerun_settle "$suite" || break
     continue
   fi
   fetch_readings "$suite"

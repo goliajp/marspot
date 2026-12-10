@@ -45,7 +45,8 @@ drive() {
   setup "$(basename "$S")"
   cp "$ROOT/bin/_lib.sh" "$ROOT/bin/_lib-live.sh" "$ROOT/bin/_host.sh" "$S/root/bin/"
   printf 'clean=0\n' >"$S/clean.1"
-  printf 'clean=0\n' >"$S/clean.2"
+  # the second hold, a measurement after a window suite, fails on its own
+  printf 'suite_rc=1\nclean=0\n' >"$S/clean.2"
   local envs=()
   while [[ $1 != -- ]]; do envs+=("$1"); shift; done
   shift

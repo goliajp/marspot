@@ -130,7 +130,7 @@ case "\$cmd" in
     echo '1) "Dock" ASN:0x0-0x1:'
     echo '    bundle path="/System/Library/CoreServices/Dock.app"'
     exit 0 ;;
-  *bench-lock*bin/test-*.sh*)
+  *bench-lock*bin/test-*.sh*|*bench-lock*bin/_build_then.sh*)
     held=(env HOME="$S/home" E2E_BENCH_LOCK="$S/stubs/bench-lock" E2E_LOCK_LOG="$S/lock.log" perl -e 'setpgrp(0, 0); exec @ARGV or die' bash -c "\$cmd")
     [[ -e "$S/gone-after" ]] || exec "\${held[@]}"
     n=\$(( \$(cat "$S/hold.n" 2>/dev/null || echo 0) + 1 ))
