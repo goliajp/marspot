@@ -121,3 +121,20 @@ fn a_frame_the_shell_relayed_keeps_reply_tracking_as_rs_own() {
     let Some(Ev::Accepted { kind: Kind::Question, expect_reply: false, in_reply_to: Some(r), .. }) = out.events.first().map(|e| &e.ev) else { panic!("{out:?}") };
     assert_eq!(r, "r-1");
 }
+
+/// A shell-relayed frame stays one across a restart: its mark is in the
+/// record's accepted line and in the snapshot, and read back from both.
+#[test]
+fn a_shell_relayed_frame_keeps_its_mark_across_the_record_and_the_snapshot() {
+    let mut t = T::new();
+    let out = t.go(relayed_frame("r-1"));
+    let line = out.events.iter().find(|e| matches!(e.ev, Ev::Accepted { .. })).expect("accepted").to_line();
+    assert!(matches!(super::event::Event::parse(&line).unwrap().ev, Ev::Accepted { shell_relay: true, relay: false, .. }), "{line}");
+    let d = std::env::temp_dir().join(format!("mail-shell-relay-{}", crate::rand::hex(6)));
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(d.join("20261210.log"), "").unwrap();
+    super::snapshot::save(&d, &t.mail, "20261210", 0).unwrap();
+    let (taken, ..) = super::snapshot::load(&d, &["20261210".to_string()]).expect("loads");
+    assert!(taken.open["r-1"].shell_relay && !taken.open["r-1"].relay);
+    std::fs::remove_dir_all(&d).unwrap();
+}
