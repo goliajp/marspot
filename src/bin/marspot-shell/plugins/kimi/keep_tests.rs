@@ -34,7 +34,7 @@ fn a_cold_restore_resumes_kimi_in_the_mode_its_session_was_in_or_not_at_all() {
         // a session that set manual resumes in it, whatever the file says
         (auto, Some(set("manual")), Ok(resumed(""))),
         // one that set none takes the file's default: manual only
-        (auto, Some(String::new()), Err("in auto mode")),
+        (auto, Some(String::new()), Err("in auto mode, which asks less than this pane's mode, manual (none recorded)")),
         ("", Some(String::new()), Ok(resumed(""))),
         (auto, None, Err("cannot be read")),
     ];
@@ -73,8 +73,8 @@ fn a_kept_pane_starts_kimi_in_the_mode_its_last_session_was_in_or_not_at_all() {
         (auto, 40, "auto", Ok(" kimi --auto\r")),
         (auto, 40, "manual", Err("in auto mode")),
         ("", 40, "manual", Ok(" kimi\r")),
-        // a pane with no session known is taken to be in manual
-        (auto, 41, "auto", Err("in auto mode")),
+        // a pane with no session known starts only where kimi starts in manual
+        (auto, 41, "auto", Err("no earlier kimi session of this pane is known, so its permission mode is not; kimi here would start in auto mode")),
         ("", 41, "auto", Ok(" kimi\r")),
     ];
     for (config, sid, mode, want) in cases {

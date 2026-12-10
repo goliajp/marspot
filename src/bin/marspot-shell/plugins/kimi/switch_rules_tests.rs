@@ -143,6 +143,91 @@ fn a_move_goes_only_where_the_pane_keeps_its_mode() {
     std::fs::remove_dir_all(&home).unwrap();
 }
 
+/// The answer for a pane is weighed again once its own record changed:
+/// a `permission.set_mode` written later in the same session moves it
+/// where its earlier mode held it.
+#[test]
+fn a_mode_set_later_in_the_session_is_weighed_again() {
+    crate::plugins::claudecode::countdown::count_in_this_test();
+    let manual: String = crate::plugins::kimi::fixture::TOOL_CALL.lines().filter(|l| !l.contains("permission.set_mode")).map(|l| format!("{l}\n")).collect();
+    let host = Host::default();
+    let mut k = plugin(Status::Idle);
+    let (home, _env) = out_of_quota("kimi-keep-mode-later", &[(2, "default_permission_mode = \"auto\"\n")], &manual, &mut k);
+    k.keep_on_usable_accounts(&host);
+    assert_eq!(k.guard.running_row(SID), None, "held in manual");
+    let one = home.join(".kimi-code-profile-1");
+    crate::plugins::kimi::fixture::session(&one, crate::plugins::kimi::fixture::ID, crate::plugins::kimi::fixture::TOOL_CALL, None);
+    k.keep_on_usable_accounts(&host);
+    assert_eq!(k.guard.running_row(SID), Some(Row::D1), "in auto it keeps its mode there");
+    assert!(host.said("svc.switch.countdown.shown").iter().any(|l| l.contains("to=P2")));
+    std::fs::remove_dir_all(&home).unwrap();
+}
+
+/// A move let through and then refused when it was made is not counted,
+/// and the pane is weighed afresh: on the next pass it holds.
+#[test]
+fn a_refused_move_is_not_counted() {
+    let manual: String = crate::plugins::kimi::fixture::TOOL_CALL.lines().filter(|l| !l.contains("permission.set_mode")).map(|l| format!("{l}\n")).collect();
+    let host = Host::default();
+    let mut k = plugin(Status::Idle);
+    let (home, _env) = out_of_quota("kimi-keep-mode-refused", &[(2, "default_permission_mode = \"manual\"\n")], &manual, &mut k);
+    // the first pass weighs P2 as keeping the mode, and the guard holds it
+    k.guard.picked(&host, SID, 1);
+    k.keep_on_usable_accounts(&host);
+    assert!(host.said("quota.move").is_empty() && host.said("quota.mode_kept").is_empty());
+    auto_unseen(&home, &mut k);
+    k.keep_on_usable_accounts(&host);
+    assert_eq!(host.said("quota.move").len(), 1, "the move was tried");
+    assert_eq!(host.said("handoff.mode_kept").len(), 1, "and refused when made");
+    assert_eq!(k.balance.tally_of(SID), Some((0, None)), "not counted");
+    k.keep_on_usable_accounts(&host);
+    assert_eq!(host.said("handoff.mode_kept").len(), 1, "not tried again");
+    assert!(host.said("quota.mode_kept").iter().any(|l| l.contains("profile 2") && l.contains("in auto mode")));
+    assert!(host.said("quota.stay").iter().any(|l| l.contains(super::super::keep::HOLD)), "{:?}", host.said("quota.stay"));
+    std::fs::remove_dir_all(&home).unwrap();
+}
+
+/// P2 starting in auto, its config.toml looking as it did when it was
+/// weighed as starting in manual; the guard forgets the pick that held
+/// the pane.
+fn auto_unseen(home: &std::path::Path, k: &mut KimiPlugin) {
+    let config = home.join(".kimi-code-profile-2/config.toml");
+    let was = std::fs::metadata(&config).unwrap().modified().unwrap();
+    std::fs::write(&config, "default_permission_mode = \"auto\"  \n[providers.\"own\"]\napi_key = \"k\"\n").unwrap();
+    std::fs::File::options().write(true).open(&config).unwrap().set_modified(was).unwrap();
+    k.guard = crate::plugins::switch_guard::Guard::new("kimi");
+    k.guard.screen = |_| None;
+}
+
+/// A resting move the allocation decided, refused when it was made, is
+/// not noted to the allocation as made.
+#[test]
+fn a_refused_resting_move_is_not_noted() {
+    use crate::plugins::allocation::replay::{Inputs, Kind, Why};
+    let manual: String = crate::plugins::kimi::fixture::TOOL_CALL.lines().filter(|l| !l.contains("permission.set_mode")).map(|l| format!("{l}\n")).collect();
+    let host = Host::default();
+    let mut k = plugin(Status::Idle);
+    let (home, _env) = out_of_quota("kimi-keep-mode-resting", &[(2, "default_permission_mode = \"manual\"\n")], &manual, &mut k);
+    k.guard.picked(&host, SID, 1);
+    k.keep_on_usable_accounts(&host);
+    auto_unseen(&home, &mut k);
+    let events = home.join("alloc-events");
+    k.balance.alloc = Some(super::super::alloc::KimiAlloc::new(events.clone(), true));
+    let mover = crate::plugins::allocation::choose::Mover { class: crate::plugins::allocation::Class::Plain, rate: 0.0, tokens: None, fable: None };
+    let inputs = Inputs { accounts: Vec::new(), b_f: 0.0, b_n: 0.0, kappa: None, loads: Vec::new(), mover, here: 1, kind: Kind::Out { horizon_h: 6.0 } };
+    let d = super::super::alloc::Decision { sid: SID, to: 2, why: Why::Plan, inputs };
+    let pane = k.panes[&SID].clone();
+    k.move_resting(&host, &pane, unix_now(), 1, &d);
+    assert_eq!(host.said("kimi.alloc.moving").len(), 1, "the move was tried");
+    assert_eq!(host.said("handoff.mode_kept").len(), 1, "and refused when made");
+    let a = k.balance.alloc.as_ref().unwrap();
+    assert_eq!(a.last.get(&SID).and_then(|l| l.moved_at), None, "not noted as moved");
+    let files = std::fs::read_dir(&events).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_file());
+    let text: String = files.map(|p| String::from_utf8_lossy(&std::fs::read(p).unwrap()).into_owned()).collect();
+    assert!(!text.lines().any(|l| l.split('\t').nth(3) == Some("moved")), "{text}");
+    std::fs::remove_dir_all(&home).unwrap();
+}
+
 #[test]
 fn a_kimi_move_counts_down_first() {
     crate::plugins::claudecode::countdown::count_in_this_test();

@@ -50,7 +50,7 @@ impl KimiPlugin {
         // another kimi starts in this session's mode or not at all
         let asked = matches!(leave, Leave::Asked);
         let mode = match to {
-            handoff::Agent::Kimi => match super::keep::source_of(pane) {
+            handoff::Agent::Kimi => match self.balance.keeps.mode_of(sid, pane) {
                 Ok(m) => Some(m),
                 Err(why) => return refuse(host, sid, pane, (n, asked), why),
             },

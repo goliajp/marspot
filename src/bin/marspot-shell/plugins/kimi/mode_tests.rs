@@ -60,8 +60,8 @@ fn a_home_starts_in_its_configured_mode_or_manual() {
 /// Every source mode against every mode the target starts in.
 #[test]
 fn the_mode_is_kept_or_the_move_refused() {
-    let src = |ask: Option<Ask>, plan: bool| Recorded { ask, strange: false, plan };
-    let strange = Recorded { ask: None, strange: true, plan: false };
+    let src = |ask: Option<Ask>, plan: bool| Recorded { ask, strange: false, plan, unknown: None };
+    let strange = Recorded { ask: None, strange: true, plan: false, unknown: None };
     let all = [Some(Ask::Manual), Some(Ask::Yolo), Some(Ask::Auto), None];
     for there in all {
         assert_eq!(flags(src(Some(Ask::Auto), false), there), Ok(vec!["--auto"]), "{there:?}");
@@ -74,11 +74,15 @@ fn the_mode_is_kept_or_the_move_refused() {
             assert_eq!(manual, Ok(vec![]));
             assert_eq!(never_set, Ok(vec![]));
             assert_eq!(odd, Ok(vec![]), "an unknown mode goes only as manual");
+            assert_eq!(flags(Recorded { unknown: Some("x"), ..Recorded::default() }, there), Ok(vec![]), "so does a mode never read");
             assert_eq!(flags(src(Some(Ask::Manual), true), there), Ok(vec!["--plan"]));
         } else {
             assert!(manual.as_ref().is_err_and(|e| e.contains("no flag to start in manual")), "{there:?}: {manual:?}");
-            assert_eq!(never_set, manual);
-            assert_eq!(odd, manual);
+            assert!(manual.as_ref().is_err_and(|e| e.contains("this pane's mode, manual,") || e.contains("this pane's mode, manual:")), "{there:?}: {manual:?}");
+            assert!(never_set.as_ref().is_err_and(|e| e.contains("manual (none recorded)")), "{there:?}: {never_set:?}");
+            assert!(odd.as_ref().is_err_and(|e| e.contains("one not known here (taken as manual)")), "{there:?}: {odd:?}");
+            let gone = flags(Recorded { unknown: Some("no earlier kimi session of this pane is known"), ..Recorded::default() }, there);
+            assert!(gone.as_ref().is_err_and(|e| e.starts_with("no earlier kimi session of this pane is known, so its permission mode is not;")), "{there:?}: {gone:?}");
             assert!(flags(src(Some(Ask::Manual), true), there).is_err());
         }
     }
@@ -111,7 +115,7 @@ fn a_move_starts_kimi_in_the_mode_it_left_or_not_at_all() {
         let (cmd, refused) = with_carry(carry, || launch_in(&target, &user, resume));
         (cmd.map(|c| String::from_utf8(c.to_bytes().unwrap()).unwrap()), refused)
     };
-    let src = |ask: Ask, plan: bool| Recorded { ask: Some(ask), strange: false, plan };
+    let src = |ask: Ask, plan: bool| Recorded { ask: Some(ask), strange: false, plan, unknown: None };
     let rows: [(&str, Recorded, Option<&str>); 6] = [
         ("", src(Ask::Manual, false), Some(" kimi -m kimi-code/k3\r")),
         ("", src(Ask::Auto, true), Some(" kimi -m kimi-code/k3 --auto --plan\r")),

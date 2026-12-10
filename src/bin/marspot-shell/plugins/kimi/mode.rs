@@ -60,6 +60,8 @@ pub(super) struct Recorded {
     /// The last mode it set is not one this knows.
     pub strange: bool,
     pub plan: bool,
+    /// No record was read, and why: the mode is not known at all.
+    pub unknown: Option<&'static str>,
 }
 
 /// A record larger than this is not read: its mode is not known.
@@ -70,7 +72,7 @@ const LINE_CAP: usize = 64 << 10;
 
 /// Read every line of a record: the mode is set once, near the start,
 /// and the tail the badge reads has long lost it.  Done once per pane
-/// and target (`keep.rs`), and a line is parsed only when its type is
+/// and change of the file (`keep.rs`), and a line is parsed only when its type is
 /// one of these.  None when it cannot be read or is past the bounds.
 pub(super) fn recorded(wire: &Path) -> Option<Recorded> {
     recorded_within(wire, RECORD_CAP, LINE_CAP)
@@ -166,16 +168,27 @@ pub(super) fn flags(source: Recorded, there: Option<Ask>) -> Result<Vec<&'static
     match source.ask.unwrap_or(Ask::Manual) {
         Ask::Auto => out.push("--auto"),
         Ask::Yolo => out.push("--yolo"),
-        Ask::Manual => match there {
-            Some(Ask::Manual) => {}
-            Some(m) => return Err(format!("kimi would start there in {} mode, which asks less than this pane's manual mode, and kimi has no flag to start in manual", m.word())),
-            None => return Err("kimi there may start in a mode asking less than this pane's manual mode: which one could not be read, and kimi has no flag to start in manual".to_string()),
+        Ask::Manual => match (there, source.unknown) {
+            (Some(Ask::Manual), _) => {}
+            (Some(m), Some(why)) => return Err(format!("{why}, so its permission mode is not; kimi here would start in {} mode, and kimi has no flag to start in manual", m.word())),
+            (None, Some(why)) => return Err(format!("{why}, so its permission mode is not; which mode kimi here would start in could not be read either")),
+            (Some(m), None) => return Err(format!("kimi would start there in {} mode, which asks less than this pane's mode, {}, and kimi has no flag to start in manual", m.word(), source_word(source))),
+            (None, None) => return Err(format!("kimi there may start in a mode asking less than this pane's mode, {}: which one could not be read, and kimi has no flag to start in manual", source_word(source))),
         },
     }
     if source.plan {
         out.push("--plan");
     }
     Ok(out)
+}
+
+/// How a source taken as manual is named on the card.
+fn source_word(source: Recorded) -> &'static str {
+    match source {
+        Recorded { ask: Some(_), .. } => "manual",
+        Recorded { strange: true, .. } => "one not known here (taken as manual)",
+        _ => "manual (none recorded)",
+    }
 }
 
 /// What a kimi started in `home` on session `resume`, or on a new one,
