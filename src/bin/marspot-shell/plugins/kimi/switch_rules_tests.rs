@@ -238,6 +238,41 @@ fn a_mode_set_later_in_the_session_a_move_resumes_is_weighed_again() {
     std::fs::remove_dir_all(&home).unwrap();
 }
 
+/// A remembered answer with nothing changed does not look up again the
+/// session a move would resume (the handoff ledger and the session
+/// index read on every pass while a pane is held); a ledger written
+/// since is looked at again.
+#[test]
+fn a_remembered_answer_does_not_look_up_the_resumed_session_again() {
+    let manual: String = crate::plugins::kimi::fixture::TOOL_CALL.lines().filter(|l| !l.contains("permission.set_mode")).map(|l| format!("{l}\n")).collect();
+    let host = Host::default();
+    let mut k = plugin(Status::Idle);
+    let (home, _env) = out_of_quota("kimi-keep-target-cached", &[(2, "default_permission_mode = \"auto\"\n")], &manual, &mut k);
+    // held: the session a move to P2 resumes is in auto
+    resumes_on_two(&home, &set_mode("auto"));
+    let again = |k: &mut KimiPlugin| {
+        k.guard = crate::plugins::switch_guard::Guard::new("kimi");
+        k.guard.screen = |_| None;
+        k.keep_on_usable_accounts(&host);
+    };
+    again(&mut k);
+    let first = k.balance.keeps.resolutions;
+    assert!(first > 0, "looked up on the first pass");
+    again(&mut k);
+    again(&mut k);
+    assert_eq!(k.balance.keeps.resolutions, first, "not again while nothing changed");
+    let ledger_file = crate::plugins::handoff::kimi_resume_ledger(SID);
+    assert_eq!(host.said("quota.mode_kept").len(), 1, "the remembered answer is used: {:?}", host.said("quota.mode_kept"));
+    let ledger = std::fs::read_to_string(&ledger_file).unwrap();
+    std::fs::remove_file(&ledger_file).unwrap();
+    std::fs::write(&ledger_file, ledger).unwrap();
+    again(&mut k);
+    assert_eq!(k.balance.keeps.resolutions, first + 1, "looked up again once the ledger changed");
+    assert!(host.said("quota.move").is_empty(), "{:?}", host.said("quota.move"));
+    assert!(host.said("quota.stay").iter().any(|l| l.contains(super::super::keep::HOLD)), "{:?}", host.said("quota.stay"));
+    std::fs::remove_dir_all(&home).unwrap();
+}
+
 /// A record with no `permission.set_mode` line resumes in its home's
 /// default (kimi sets the configured default on a session that never
 /// recorded a mode), so a manual pane does not go back to such a session

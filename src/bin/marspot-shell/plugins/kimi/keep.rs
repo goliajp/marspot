@@ -36,12 +36,23 @@ struct Source {
     read: Result<Recorded, String>,
 }
 
+/// The session a move of a pane to an account would resume and its
+/// record, as found from the pane's handoff ledger and the home's
+/// `session_index.jsonl` when they were as stamped.
+#[derive(Clone, PartialEq)]
+struct Resolved {
+    ledger: Stamp,
+    index: Stamp,
+    resume: Option<String>,
+    wire: Option<PathBuf>,
+}
+
 /// What decides the mode a kimi moved to an account starts in: the
 /// session the move would resume and that session's record, and the
 /// home's `config.toml`.
 #[derive(Clone, PartialEq)]
 struct Target {
-    resume: Option<String>,
+    resolved: Resolved,
     config: Stamp,
     record: Stamp,
 }
@@ -70,12 +81,17 @@ struct Weighed {
 /// until the pane's kimi, its session or its record, or the account's
 /// `config.toml`, the session a move there would resume or that
 /// session's record, changes.  A record is read whole, so it is read
-/// again only once its file changed.
+/// again only once its file changed; the session a move would resume is
+/// looked up again only once the ledger or the session index changed,
+/// so a remembered answer costs a few stats.
 #[derive(Default)]
 pub(super) struct Keeps {
     sources: HashMap<u64, Source>,
     there: HashMap<(u64, u8), There>,
     memo: HashMap<(u64, u8), Memo>,
+    /// How many times the session a move would resume was looked up.
+    #[cfg(test)]
+    pub(super) resolutions: u32,
 }
 
 impl Keeps {
@@ -127,7 +143,7 @@ impl Keeps {
     /// would start on account `to`, under `to_home`, in a mode asking
     /// less.  Said in the log once per answer.
     fn check(&mut self, host: &dyn PluginHost, sid: u64, pane: &PaneKimi, source: &Weighed, (to, to_home): (u8, &Path)) -> Result<(), String> {
-        let target = target(sid, to_home);
+        let target = self.target(sid, (to, to_home));
         let fresh = |m: &&Memo| m.proc == pane.proc && m.session == pane.session && m.record == source.record && m.target == target;
         if let Some(m) = self.memo.get(&(sid, to)).filter(fresh) {
             return m.verdict.clone();
@@ -149,9 +165,35 @@ impl Keeps {
         if let Some(t) = self.there.get(&(sid, to)).filter(|t| t.target == *target) {
             return t.ask;
         }
-        let ask = mode::there(home, target.resume.as_deref());
+        let ask = mode::there(home, target.resolved.resume.as_deref());
         self.there.insert((sid, to), There { target: target.clone(), ask });
         ask
+    }
+
+    /// What a move of pane `sid` to account `to`, the kimi home `home`,
+    /// would start from, as it stands now.  The session it resumes is
+    /// taken from the last answer while the ledger and the session index
+    /// are as they were and that session's record is still there.
+    fn target(&mut self, sid: u64, (to, home): (u8, &Path)) -> Target {
+        let ledger = stamp(&handoff::kimi_resume_ledger(sid));
+        let index = stamp(&home.join("session_index.jsonl"));
+        let config = stamp(&home.join("config.toml"));
+        let known = self.memo.get(&(sid, to)).map(|m| &m.target.resolved).filter(|r| r.ledger == ledger && r.index == index);
+        if let Some(r) = known {
+            let record = r.wire.as_deref().and_then(stamp);
+            // a record gone since means the session is no longer resumed
+            if r.wire.is_none() || record.is_some() {
+                return Target { resolved: r.clone(), config, record };
+            }
+        }
+        #[cfg(test)]
+        {
+            self.resolutions += 1;
+        }
+        let resume = handoff::kimi_resume(sid, home);
+        let wire = resume.as_deref().and_then(|id| super::session::wire_of(home, id));
+        let record = wire.as_deref().and_then(stamp);
+        Target { resolved: Resolved { ledger, index, resume, wire }, config, record }
     }
 
     /// Weigh pane `sid` afresh on its next pass: a move these answers
@@ -167,14 +209,6 @@ impl Keeps {
         self.there.retain(|(sid, _), _| live(*sid));
         self.memo.retain(|(sid, _), _| live(*sid));
     }
-}
-
-/// What a move of pane `sid` to the kimi home `home` would start from,
-/// as it stands now.
-fn target(sid: u64, home: &Path) -> Target {
-    let resume = handoff::kimi_resume(sid, home);
-    let record = resume.as_deref().and_then(|id| super::session::wire_of(home, id)).as_deref().and_then(stamp);
-    Target { resume, config: stamp(&home.join("config.toml")), record }
 }
 
 fn unreadable() -> String {
