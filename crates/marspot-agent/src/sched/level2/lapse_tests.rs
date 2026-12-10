@@ -2,9 +2,13 @@
 //! takes the panes its five-hour windows can carry until then; a pane
 //! that waits on a spent five-hour window costs the plan its work.
 
+use super::ctx::Ctx;
 use super::lapse_fill::carries;
+use super::search::Eval;
+use super::sim::Sim;
 use super::sim_rules_tests::{account, input, pane, w};
-use super::{Account, Grid, Input, Pane, Plan, Sched, evaluate, plan};
+use super::tally::Tally;
+use super::{Account, Grid, Input, Pane, Plan, Sched, evaluate, exact, moves, plan};
 use crate::quota::{FIVE_FULL, FIVE_H, FiveHour};
 
 const FLEET: &str = include_str!("../../../tests/fixtures/sched_lapse_20261210_07z.tsv");
@@ -108,4 +112,63 @@ fn sched_level2_a_window_read_renewing_past_five_hours_is_carried_from_five() {
     let after = (0..r).find(|&c| g.cuts[c] >= FIVE_H - 1e-9).expect("a cut between five hours and the week's renewal");
     assert!(carries(&i, &g, &[Sched::one(1, after)], 1), "cuts {:?}", g.cuts);
     assert!(!carries(&i, &g, &[Sched::one(1, 0)], 1));
+}
+
+/// Account index 1 renews its week in four hours with `week` points
+/// left, its five-hour window, renewing after that, with `left`; account
+/// index 0 is `other`.
+fn lapsing(other: Account, week: f64, left: f64) -> Vec<Account> {
+    let mut a = vec![other, account(2, 1.0 - w(week), 1.0, 4.0, w(20.0))];
+    a[1].q.five = Some(FiveHour { left: w(left), renews_h: 4.5, full: FIVE_FULL });
+    a
+}
+
+fn eval<'a, 'b>(i: &'a Input<'b>, g: &'a Grid) -> Eval<'a, 'b> {
+    let ctx = Ctx::new(i, g);
+    let sim = Sim::new(&ctx);
+    Eval { ctx, sim, charge: 0.0, tally: Tally::default() }
+}
+
+/// Panes whose schedule takes them to account index 1 first.
+fn onto_l(s: &[Sched]) -> usize {
+    s.iter().filter(|x| x.hops().first().is_some_and(|h| h.to == 1)).count()
+}
+
+/// Exact mode: two panes at a point an hour, four hours to the renewal.
+/// A window of 9 points carries both and the pass moves both; one of 6
+/// carries one, and the pass moves one, not both.
+#[test]
+fn sched_level2_exact_mode_fills_a_lapsing_account_only_as_far_as_its_window_carries() {
+    let p = vec![pane(1, 1, 0.0, 1.0), pane(2, 1, 0.0, 1.0)];
+    for (left, want) in [(9.0, 2), (6.0, 1)] {
+        let a = lapsing(account(1, 0.5, 0.0, 100.0, w(50.0)), 20.0, left);
+        let i = input(&a, &p);
+        let g = Grid::new(&i);
+        let found = exact::run(&mut eval(&i, &g), &[Sched::STAY; 2], &[0, 1]).expect("exact mode applies");
+        assert!(carries(&i, &g, &found, 1), "window {left}: {found:?}");
+        assert_eq!(onto_l(&found), want, "window {left}: {found:?}");
+    }
+}
+
+/// A pair swap: a pane at a point an hour cannot go to the lapsing
+/// account alone (with the two panes there, at half a point and a tenth,
+/// it would not last three hours at the high band), only in exchange for
+/// the faster of them.  A window of 5 points carries the pane and the
+/// slow one to the renewal and the swap is kept; one of 3 carries only
+/// the two there now, and it is not.
+#[test]
+fn sched_level2_a_pair_swap_onto_a_lapsing_account_holds_to_its_window() {
+    let p = vec![pane(1, 1, 0.0, 1.0), pane(2, 2, 0.0, 0.5), pane(3, 2, 0.0, 0.1)];
+    for (left, swapped) in [(5.0, true), (3.0, false)] {
+        let a = lapsing(account(1, 0.0, 1.0, 100.0, w(50.0)), 10.0, left);
+        let i = input(&a, &p);
+        let g = Grid::new(&i);
+        assert!(!g.target(&i, 0, 1), "the pane may go alone");
+        let mut e = eval(&i, &g);
+        let mut cur = vec![Sched::STAY; 3];
+        let mut cost = e.cost(&cur);
+        moves::pairs_and_chains(&mut e, &mut cur, &mut cost, &[0, 1]);
+        assert!(carries(&i, &g, &cur, 1), "window {left}: {cur:?}");
+        assert_eq!(cur[0].hops().first().map(|h| h.to), swapped.then_some(1), "window {left}: {cur:?}");
+    }
 }
