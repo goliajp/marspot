@@ -106,7 +106,6 @@ fn helpers_mode_flags_pass_only_when_known() {
     let refused = [
         (Claude, "--allowedTools Bash", "--allowedTools"),
         (Claude, "--allowed-tools=Bash", "--allowed-tools=Bash"),
-        (Claude, "--settings /x.json", "--settings"),
         (Claude, "--mcp-config /x.json", "--mcp-config"),
         (Claude, "--permission-mode yolo", "--permission-mode yolo"),
         (Codex, "-c approval_policy=never", "-c approval_policy=…"),
@@ -126,6 +125,16 @@ fn helpers_mode_flags_pass_only_when_known() {
             assert!(why.contains(named) && why.contains("is not allowed in a helper's mode"), "{agent:?} {mode}: {why}");
         }
     }
+    // a settings file is given as a role, which reads it against the class;
+    // leaving MCP servers out is neutral
+    for parent in [Some(Bypass), Some(Prompting)] {
+        for mode in ["--settings /x.json", "--setting-sources project", "--settings={}"] {
+            let why = own(Claude, mode, parent).unwrap_err();
+            assert!(why.contains("give the helper a role instead"), "{mode}: {why}");
+        }
+    }
+    assert!(own(Claude, "--strict-mcp-config", Some(Prompting)).is_ok());
+    assert!(own(Claude, "--strict-mcp-config=1", Some(Prompting)).is_err());
     // codex without approvals only without its sandbox
     for mode in ["-a never -s workspace-write", "-a never --sandbox read-only", "-s workspace-write -a never"] {
         assert!(own(Codex, mode, Some(Bypass)).unwrap_err().contains("-a never with sandbox"), "{mode}");

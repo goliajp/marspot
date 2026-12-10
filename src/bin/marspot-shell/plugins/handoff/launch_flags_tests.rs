@@ -23,9 +23,10 @@ fn typed(op: &PtyOp) -> Vec<String> {
     }).collect()
 }
 
-/// The prompt, MCP and directory flags are read off an agent's argv;
-/// permission flags, tool lists, settings, codex's `-c` and anything
-/// else are not, whatever their spelling, and are refused when given.
+/// The prompt, MCP, settings and directory flags are read off an
+/// agent's argv; permission flags, tool lists, codex's `-c` and anything
+/// else are not, whatever their spelling, and are refused when given,
+/// as are the settings flags: only a helper's role starts a claude on them.
 #[test]
 fn only_the_listed_flags_are_carried_and_never_a_permission_flag() {
     let claude = w(
@@ -34,8 +35,11 @@ fn only_the_listed_flags_are_carried_and_never_a_permission_flag() {
     );
     assert_eq!(
         allow::carried(AgentKind::Claude, &claude),
-        w("--mcp-config /s/a.json --mcp-config /s/b.json --append-system-prompt-file /p/role.md --add-dir /w/lib --system-prompt-file /p/sys.md"),
+        w("--mcp-config /s/a.json --mcp-config /s/b.json --settings /s/x.json --append-system-prompt-file /p/role.md --add-dir /w/lib --system-prompt-file /p/sys.md"),
     );
+    // none of claude's settings files is a value; --strict-mcp-config is not carried
+    let none = vec!["--setting-sources".to_string(), String::new(), "--strict-mcp-config".to_string(), "--append-system-prompt".to_string(), String::new()];
+    assert_eq!(allow::carried(AgentKind::Claude, &none), none[..2].to_vec());
     let one = vec!["--append-system-prompt".to_string(), "be brief; -- say little".to_string()];
     assert_eq!(allow::carried(AgentKind::Claude, &one), one, "a value is taken whole, whatever it holds");
     let codex = w("resume t-1 -a never -s danger-full-access --yolo -c model_instructions_file=/p/x.md --config developer_instructions=y -p work --add-dir /w/lib");
@@ -48,6 +52,8 @@ fn only_the_listed_flags_are_carried_and_never_a_permission_flag() {
         (AgentKind::Claude, "--permission-mode bypassPermissions"),
         (AgentKind::Claude, "--dangerously-skip-permissions"),
         (AgentKind::Claude, "--allowedTools Bash"),
+        (AgentKind::Claude, "--settings /s/x.json"),
+        (AgentKind::Claude, "--setting-sources project"),
         (AgentKind::Codex, "-c model_instructions_file=/p/x.md"),
         (AgentKind::Codex, "--config model=gpt-5.5"),
         (AgentKind::Codex, "-s danger-full-access"),

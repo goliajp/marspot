@@ -89,6 +89,18 @@ pub(super) fn reconcile() -> Vec<String> {
     notes
 }
 
+/// What marspot's hooks run, None while marspot-peer is not installed.
+pub(crate) fn our_command() -> Option<String> {
+    super::inbox::peer_bin().map(|bin| command_of(&bin))
+}
+
+/// marspot's hook entries, running `command`, added to the settings
+/// `v`, for a file a Claude session reads in place of the account's
+/// own.  `v` is an object whose `hooks`, if any, is an object of arrays.
+pub(crate) fn add_ours(v: &mut Value, command: &str) {
+    with_hooks(v, HOOKS, command);
+}
+
 /// What the hooks run.
 pub(super) fn command_of(bin: &Path) -> String {
     format!("{} claude-hook", crate::plugins::claudecode::sh_quote(&bin.to_string_lossy()))
@@ -199,7 +211,7 @@ fn is_ours(entry: &Value) -> bool {
 /// The text `JSON.stringify(value, null, 2)` gives, which is how
 /// Claude Code writes its settings: a file in that form reads back
 /// byte for byte after an edit made through this.
-pub(super) fn pretty(v: &Value) -> String {
+pub(crate) fn pretty(v: &Value) -> String {
     let mut out = String::new();
     write_pretty(v, &mut out, 0);
     out

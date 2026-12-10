@@ -27,17 +27,20 @@ pub(super) fn early(a: &HelperStartArgs, parent: u64, plain: bool) -> Option<Hel
 
 /// Once the account under `home` and whether it goes on with the last
 /// conversation in `cwd` are known: the model for a call that still
-/// names none.
-pub(super) fn late(a: &HelperStartArgs, parent: u64, home: &Path, cwd: &str, resume: bool, plain: bool) -> Option<HelperStartArgs> {
+/// names none, and where it came from.
+pub(super) fn late(a: &HelperStartArgs, parent: u64, home: &Path, cwd: &str, resume: bool, plain: bool) -> Option<(HelperStartArgs, &'static str)> {
     if a.model.is_some() {
         return None;
     }
-    let model = match a.agent {
-        AgentKind::Claude => Some(claude(parent, home, cwd, resume, plain)),
-        AgentKind::Codex => codex(home, cwd, resume),
+    let (model, from) = match a.agent {
+        AgentKind::Claude => {
+            let (m, from) = claude(parent, home, cwd, resume, plain);
+            Some((m, if from == Source::Session { "conversation" } else { from.as_str() }))
+        }
+        AgentKind::Codex => codex(home, cwd, resume).map(|m| (m, "observed")),
         AgentKind::Gemini | AgentKind::Kimi => None,
     }?;
-    Some(HelperStartArgs { model: Some(model), ..a.clone() })
+    Some((HelperStartArgs { model: Some(model), ..a.clone() }, from))
 }
 
 /// A model taken over from another session (the parent pane, the
@@ -54,7 +57,7 @@ pub(super) fn inherited(model: Option<String>, plain: bool) -> Option<String> {
     Some(m.strip_suffix("[1m]").map(str::to_string).unwrap_or(m))
 }
 
-fn claude(parent: u64, home: &Path, cwd: &str, resume: bool, plain: bool) -> String {
+fn claude(parent: u64, home: &Path, cwd: &str, resume: bool, plain: bool) -> (String, Source) {
     let last = || {
         let p = resume.then(|| newest_transcript(home, cwd)).flatten()?;
         launch_model::session_model(p.file_stem()?.to_str()?, Some(&p))
@@ -66,7 +69,7 @@ fn claude(parent: u64, home: &Path, cwd: &str, resume: bool, plain: bool) -> Str
     ]);
     let why = if from == Source::Default { "; nothing about this helper's model was ever observed" } else { "" };
     marspot::lx_info!("helpers.model_from", &format!("parent={parent} {model} ({}){why}", from.as_str()));
-    model
+    (model, from)
 }
 
 fn codex(home: &Path, cwd: &str, resume: bool) -> Option<String> {
@@ -112,11 +115,13 @@ mod tests {
             name: None,
             title: None,
             stop_at: None,
+            effort: None,
+            role: Default::default(),
         }
     }
 
     fn filled(a: &HelperStartArgs, home: &Path, resume: bool) -> Option<String> {
-        late(a, 999_999, home, "/w/proj", resume, false).and_then(|a| a.model)
+        late(a, 999_999, home, "/w/proj", resume, false).and_then(|(a, _)| a.model)
     }
 
     /// A helper's model is named whatever was asked: the conversation it
@@ -149,7 +154,8 @@ mod tests {
         assert_eq!(filled(&again, home.path(), true).as_deref(), Some("claude-fable-5-1[1m]"), "the record before the transcript");
 
         std::fs::write(push.join("u-2"), format!("x\n{}\nhigh\npids=1\nid=claude-opus-5-5\n", t2.display())).unwrap();
-        let a = late(&fresh, 999_999, home.path(), "/w/proj", false, false).unwrap();
+        let (a, from) = late(&fresh, 999_999, home.path(), "/w/proj", false, false).unwrap();
+        assert_eq!(from, "account");
         let acct = super::super::launch::test_account(&home.path().to_string_lossy());
         let task = home.path().join("task.md");
         let line = super::super::launch::run_script(AgentKind::Claude, &acct, a.model.as_deref(), &[], crate::plugins::handoff::launch_line::Resume::New, Some(&task)).unwrap();
@@ -176,7 +182,7 @@ mod tests {
         let t = home.path().join("projects/-w/u-9.jsonl");
         std::fs::write(push.join("u-9"), format!("x\n{}\nhigh\npids=1\nid=claude-fable-5-1[1m]\n", t.display())).unwrap();
         let fresh = args(AgentKind::Claude, None, false);
-        let pick = |plain| late(&fresh, 999_999, home.path(), "/w", false, plain).and_then(|a| a.model);
+        let pick = |plain| late(&fresh, 999_999, home.path(), "/w", false, plain).and_then(|(a, _)| a.model);
         assert_eq!(pick(false).as_deref(), Some("claude-fable-5-1[1m]"), "no cost decision: the account's");
         assert_eq!(pick(true).as_deref(), Some(launch_model::DEFAULT_MODEL), "a plain pick passes the Fable over");
     }

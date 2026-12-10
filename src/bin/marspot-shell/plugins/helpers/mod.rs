@@ -20,9 +20,8 @@
 
 use marspot_term::id_hash::{IdMap, IdSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64};
 use marspot_chan::SyncSender;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, atomic::{AtomicBool, AtomicU64}};
 use std::time::Duration;
 
 use crate::host::published::Published;
@@ -52,6 +51,7 @@ mod notify;
 mod pair;
 mod passing;
 mod pending;
+mod plan;
 mod plugin;
 mod queue;
 mod rebuild;

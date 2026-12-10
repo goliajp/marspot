@@ -290,7 +290,7 @@ pub use pane::{KeepArgs, MAX_FLAG_BYTES, MAX_FLAG_WORDS, NONE, OpenArgs, flags_o
 
 #[path = "request_helper.rs"]
 pub mod helper;
-pub use helper::{AgentKind, HelperExtend, HelperStartArgs, HelperStop, Isolation, Resume};
+pub use helper::{AgentKind, HelperExtend, HelperStartArgs, HelperStop, Isolation, Resume, Role};
 
 #[path = "request_proc.rs"]
 pub mod proc;

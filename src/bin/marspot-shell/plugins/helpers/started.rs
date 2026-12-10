@@ -39,6 +39,49 @@ pub(super) struct Started {
     pub cwd: Option<String>,
     /// Its pane's full name when it started; empty: not known.
     pub pane: String,
+    /// What was asked of its model and effort, and where what it
+    /// started on came from.
+    pub choice: Choice,
+}
+
+/// A helper's model and effort as asked and as started.  An older build
+/// recorded none of it: every field empty.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Choice {
+    pub model_asked: Option<String>,
+    /// Where [`Started::model`] came from: `asked`, `allocation`,
+    /// `conversation`, `pane`, `account`, `default`, `observed`;
+    /// empty: not known.
+    pub model_from: String,
+    pub effort_asked: Option<String>,
+    /// The effort on its command line; none: it was left to the agent.
+    pub effort: Option<String>,
+    /// Where `effort` came from: `asked`, `pane`, `default`, `flags`.
+    pub effort_from: String,
+    /// The role's flags, as one line; empty: none.
+    pub role: String,
+}
+
+impl Choice {
+    fn kv(&self, v: &mut Vec<(&'static str, String)>) {
+        v.extend(self.model_asked.clone().map(|m| ("model_asked", m)));
+        v.extend(Some(self.model_from.clone()).filter(|t| !t.is_empty()).map(|t| ("model_from", t)));
+        v.extend(self.effort_asked.clone().map(|m| ("effort_asked", m)));
+        v.extend(self.effort.clone().map(|m| ("effort", m)));
+        v.extend(Some(self.effort_from.clone()).filter(|t| !t.is_empty()).map(|t| ("effort_from", t)));
+        v.extend(Some(self.role.clone()).filter(|t| !t.is_empty()).map(|t| ("role", t)));
+    }
+
+    fn of(get: &dyn Fn(&str) -> Option<String>) -> Choice {
+        Choice {
+            model_asked: get("model_asked"),
+            model_from: get("model_from").unwrap_or_default(),
+            effort_asked: get("effort_asked"),
+            effort: get("effort"),
+            effort_from: get("effort_from").unwrap_or_default(),
+            role: get("role").unwrap_or_default(),
+        }
+    }
 }
 
 impl Started {
@@ -70,6 +113,7 @@ impl Started {
         v.extend(self.class.map(|c| ("class", c.as_str().to_string())));
         v.extend(self.cwd.clone().map(|c| ("cwd", c)));
         v.extend(Some(self.pane.clone()).filter(|p| !p.is_empty()).map(|p| ("pane", p)));
+        self.choice.kv(&mut v);
         v
     }
 
@@ -94,6 +138,7 @@ impl Started {
             class: get("class").as_deref().and_then(Mode::parse),
             cwd: get("cwd"),
             pane: get("pane").unwrap_or_default(),
+            choice: Choice::of(get),
         })
     }
 }

@@ -35,6 +35,10 @@ fn flag(agent: AgentKind, name: &str) -> Option<Flag> {
     Some(match (agent, name) {
         (AgentKind::Claude, "--append-system-prompt" | "--append-system-prompt-file" | "--system-prompt-file") => Carried { many: false },
         (AgentKind::Claude, "--add-dir" | "--mcp-config") => Carried { many: true },
+        // a role's (see `role`): given as one, never as mode words
+        (AgentKind::Claude, "--settings" | "--setting-sources") => Carried { many: false },
+        // leaves out MCP servers; marspot's own come by --mcp-config
+        (AgentKind::Claude, "--strict-mcp-config") => Neutral { takes: false },
         (AgentKind::Claude, "--model" | "--fallback-model") => value,
         (AgentKind::Claude, "--verbose") => Neutral { takes: false },
         (AgentKind::Claude, "--permission-mode") => Choice { asks: &["default", "plan"], fewer: &["acceptEdits", "dontAsk", "bypassPermissions"] },
@@ -76,6 +80,14 @@ pub(super) fn check(agent: AgentKind, words: &[String], parent: Option<Mode>, co
             // a helper's MCP servers are marspot's: a config of the caller's
             // could bring in tools whose effect on its class is not known
             Flag::Carried { .. } if name == "--mcp-config" => return Err(not_allowed(agent, w)),
+            // a settings file can hold permission rules and hooks: what it
+            // does to the class is read from the file, by `role`
+            Flag::Carried { .. } if matches!(name, "--settings" | "--setting-sources") => {
+                return Err(bad(format!(
+                    "the claude flag {name} is not given in a helper's mode: give the helper a role instead (settings, setting_sources, strict_mcp), \
+                     which marspot reads against the parent's permission class and merges with its own hooks"
+                )));
+            }
             Flag::Neutral { takes: true } | Flag::Carried { .. } => {
                 value()?;
             }
@@ -166,7 +178,8 @@ pub(crate) fn carried(agent: AgentKind, words: &[String]) -> Vec<String> {
             }
             None => {}
         }
-        for v in values.into_iter().filter(|v| !v.is_empty()) {
+        // no setting sources at all is a value, the others' empty one is not
+        for v in values.into_iter().filter(|v| !v.is_empty() || name == "--setting-sources") {
             out.extend([name.to_string(), v.to_string()]);
         }
     }
@@ -181,7 +194,7 @@ pub(crate) fn carried_given(agent: AgentKind, words: &[String]) -> Result<Vec<St
     let mut i = 0;
     while i < words.len() {
         let (name, inline) = split(&words[i]);
-        let Some(Flag::Carried { many }) = flag(agent, name) else {
+        let Some(Flag::Carried { many }) = flag(agent, name).filter(|_| !matches!(name, "--settings" | "--setting-sources")) else {
             return Err(format!("{:?} is not a flag marspot keeps for {}: only {} are", words[i], agent.as_str(), carried_names(agent)));
         };
         i += 1;
@@ -241,7 +254,7 @@ fn not_allowed(agent: AgentKind, what: &str) -> Reject {
     let known = match agent {
         AgentKind::Claude => {
             "--model, --add-dir, --append-system-prompt, --append-system-prompt-file, --system-prompt-file, --fallback-model, --verbose, \
-             --permission-mode default|plan"
+             --strict-mcp-config, --permission-mode default|plan"
         }
         AgentKind::Codex => "-m, --add-dir, -i, --search, --full-auto, -a untrusted|on-request|on-failure, -s read-only|workspace-write, -c model*=…",
         AgentKind::Gemini => "-m, --include-directories, -s, --approval-mode default|plan",

@@ -4,7 +4,7 @@
 
 use super::cli::{ask, number, text_or_stdin};
 use super::cli_args::{self, Args, Spec, Stop};
-use super::request::helper::{AgentKind, DEFAULT_BUDGET_MIN, HelperExtend, HelperStartArgs, HelperStop, Isolation, MAX_BUDGET_MIN, Resume};
+use super::request::helper::{self, AgentKind, DEFAULT_BUDGET_MIN, HelperExtend, HelperStartArgs, HelperStop, Isolation, MAX_BUDGET_MIN, Resume, Role};
 use super::Op;
 use crate::json::Value;
 
@@ -12,7 +12,11 @@ pub const USAGE: &str = "usage:
   marspot-peer helper start --agent claude|codex|gemini|kimi [--parent PANE] [--model M] [--cwd DIR]
                             [--profile N] [--mode auto|ask|FLAGS] [--resume[=NAME|ID]] [--budget MINUTES]
                             [--name LABEL] [--title WORDS] [--stop-at PERCENT] [--container]
+                            [--effort LEVEL] [--settings FILE] [--setting-sources LIST] [--strict-mcp-config]
                             <task... | - | -- TASK...>
+                            (--effort: low|medium|high|xhigh|max for claude, minimal…xhigh for codex;
+                             --settings, --setting-sources user,project,local or \"\", --strict-mcp-config:
+                             claude only, a role's settings; marspot's own hooks and tools stay)
                             (--stop-at: stopped once its model's reading on its account gets there;
                              95 at most, by default what the account's other panes leave;
                              --resume=NAME|ID: the conversation of that helper, or that conversation id)
@@ -42,9 +46,12 @@ pub fn parse_cmd(args: &[String]) -> Result<(Op, bool), Stop> {
         "list" | "stop" => Spec::flags(&["--json", "--all"]),
         "extend" => Spec { flags: &["--json"], values: &["--minutes"], whole_after: None, text_after: None },
         "start" => Spec {
-            flags: &["--json", "--container", "--resume"],
+            flags: &["--json", "--container", "--resume", "--strict-mcp-config"],
             // `--resume` takes a value only as `--resume=NAME`
-            values: &["--agent", "--parent", "--model", "--cwd", "--mode", "--name", "--title", "--profile", "--budget", "--stop-at", "--resume"],
+            values: &[
+                "--agent", "--parent", "--model", "--cwd", "--mode", "--name", "--title", "--profile", "--budget", "--stop-at", "--resume", "--effort", "--settings",
+                "--setting-sources",
+            ],
             // options stop at the task's first word
             whole_after: Some(1),
             text_after: None,
@@ -85,6 +92,14 @@ fn start(a: &Args) -> Result<HelperStartArgs, Stop> {
         return Err("the task is missing".into());
     }
     let task = text_or_stdin(a)?;
+    let effort = helper::effort_of(a.value("--effort")).map_err(|e| e.replace("`effort`", "--effort"))?;
+    let settings = match a.value("--settings") {
+        // a relative path is the caller's, not the app's, working directory
+        Some(p) if !p.starts_with('/') => Some(std::env::current_dir().map_err(|e| e.to_string())?.join(p).to_string_lossy().into_owned()),
+        p => p,
+    };
+    let setting_sources = a.value("--setting-sources").map(|s| helper::setting_sources_of(&s)).transpose()?;
+    let role = Role { settings: helper::settings_path_of(settings).map_err(|e| e.replace("`settings`", "--settings"))?, setting_sources, strict_mcp: a.flag("--strict-mcp-config") };
     Ok(HelperStartArgs {
         agent,
         task,
@@ -103,6 +118,8 @@ fn start(a: &Args) -> Result<HelperStartArgs, Stop> {
         name: a.value("--name"),
         title: a.value("--title"),
         stop_at,
+        effort,
+        role,
     })
 }
 
@@ -130,6 +147,8 @@ fn start_lines(v: &Value) -> Vec<String> {
     out.extend(v.get("stop_at").and_then(Value::i64).map(|p| format!("stops at {p}% of its model on that account")));
     out.extend(v.str_at("thread_id").map(|id| format!("thread {id}")));
     out.extend(v.str_at("resumed").map(|c| format!("goes on with conversation {c}")));
+    out.extend(v.get("launched").and_then(|l| Some(format!("effort {} ({})", l.str_at("effort")?, l.str_at("effort_from").unwrap_or("-")))));
+    out.extend(v.str_at("role").map(|r| format!("role: {r}")));
     out.extend(v.str_at("placement").map(str::to_string));
     out.extend(v.str_at("note").map(|n| format!("note: {n}")));
     let others: Vec<&str> = v.get("others_in_cwd").map(Value::arr).unwrap_or(&[]).iter().filter_map(Value::str).collect();
@@ -139,18 +158,32 @@ fn start_lines(v: &Value) -> Vec<String> {
     out
 }
 
+/// The effort a helper runs at as its agent reports it, else the one
+/// it was started at with `?`; `!` after one that differs from it.
+fn effort_cell(h: &Value) -> String {
+    let seen = h.get("effective").and_then(|e| e.str_at("effort"));
+    let launched = h.get("launched").and_then(|l| l.str_at("effort"));
+    match (seen, launched) {
+        (Some(e), _) if h.get("effective_differs").and_then(Value::bool) == Some(true) => format!("{e}!"),
+        (Some(e), _) => e.to_string(),
+        (None, Some(l)) => format!("{l}?"),
+        (None, None) => "-".into(),
+    }
+}
+
 pub(super) fn print(op: &Op, v: &Value) {
     match op {
         Op::HelperStart(_) => start_lines(v).iter().for_each(|l| println!("{l}")),
         Op::HelperList { .. } => {
-            println!("{:<20}  {:<7}  {:<9}  {:<8}  {:>5}  {:>5}  {:>5}  task", "name", "agent", "state", "account", "up", "left", "quiet");
+            println!("{:<20}  {:<7}  {:<9}  {:<8}  {:<7}  {:>5}  {:>5}  {:>5}  task", "name", "agent", "state", "account", "effort", "up", "left", "quiet");
             for h in v.get("helpers").map(Value::arr).unwrap_or(&[]) {
                 println!(
-                    "{:<20}  {:<7}  {:<9}  {:<8}  {:>5}  {:>5}  {:>5}  {}",
+                    "{:<20}  {:<7}  {:<9}  {:<8}  {:<7}  {:>5}  {:>5}  {:>5}  {}",
                     s(h, "name"),
                     s(h, "agent"),
                     s(h, "state"),
                     s(h, "account"),
+                    effort_cell(h),
                     span(h, "running_s"),
                     span(h, "budget_left_s"),
                     span(h, "quiet_s"),
@@ -233,6 +266,30 @@ mod helpers_cli_tests {
         assert_eq!((a.resume, a.task.as_str()), (Some(Resume::Last), "design-a"));
         let Op::HelperStart(a) = parse(&words("start --agent claude fix --resume=x")).unwrap() else { panic!() };
         assert_eq!((a.resume, a.task.as_str()), (None, "fix --resume=x"), "past the task's first word it is the task");
+    }
+
+    /// --effort, --settings (made absolute against the caller's
+    /// directory), --setting-sources and --strict-mcp-config reach the
+    /// request; the start and list lines say the effort.
+    #[test]
+    fn helpers_cli_effort_and_role() {
+        let Op::HelperStart(a) = parse(&words("start --agent claude --effort High --settings role.json --setting-sources project,local --strict-mcp-config go")).unwrap() else { panic!() };
+        assert_eq!(a.effort.as_deref(), Some("high"));
+        let cwd = std::env::current_dir().unwrap().join("role.json");
+        assert_eq!(a.role, Role { settings: Some(cwd.to_string_lossy().into_owned()), setting_sources: Some(vec!["project".into(), "local".into()]), strict_mcp: true });
+        let Op::HelperStart(a) = parse(&["start".into(), "--agent".into(), "claude".into(), "--setting-sources".into(), String::new(), "go".into()]).unwrap() else { panic!() };
+        assert_eq!((a.effort, a.role.setting_sources), (None, Some(Vec::new())));
+        assert!(parse(&words("start --agent claude --effort turbo go")).is_err());
+        assert!(parse(&words("start --agent claude --setting-sources policy go")).is_err());
+
+        let v = crate::json::parse(r#"{"name":"h","launched":{"effort":"medium","effort_from":"default"},"role":"strict_mcp"}"#).unwrap();
+        let lines = start_lines(&v);
+        assert!(lines.contains(&"effort medium (default)".to_string()) && lines.contains(&"role: strict_mcp".to_string()), "{lines:?}");
+        let row = |j: &str| effort_cell(&crate::json::parse(j).unwrap());
+        assert_eq!(row(r#"{"launched":{"effort":"high"},"effective":null}"#), "high?");
+        assert_eq!(row(r#"{"launched":{"effort":"high"},"effective":{"effort":"high"},"effective_differs":false}"#), "high");
+        assert_eq!(row(r#"{"launched":{"effort":"high"},"effective":{"effort":"low"},"effective_differs":true}"#), "low!");
+        assert_eq!(row(r#"{}"#), "-");
     }
 
     #[test]
