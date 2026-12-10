@@ -43,7 +43,7 @@ pub(super) struct World {
 /// A stand-in Claude session: a live process with a registry record
 /// and a socket whose lines arrive on the receiver.
 pub(super) struct Claude {
-    proc: Child,
+    pub(super) proc: Child,
     pub(super) socket: PathBuf,
     got: Receiver<String>,
 }
@@ -109,6 +109,11 @@ fn mail_dir() -> PathBuf {
 }
 
 pub(super) fn world() -> World {
+    world_with(&[])
+}
+
+/// [`world`], with `env` set for the message process it starts.
+pub(super) fn world_with(env_for_mail: &[(&str, &str)]) -> World {
     let turn = super::moving::test_turn();
     let root = PathBuf::from(format!("/tmp/pbc-{}", marspot_peer::rand::hex(6)));
     std::fs::create_dir_all(root.join(".claude").join("sessions")).unwrap();
@@ -119,6 +124,9 @@ pub(super) fn world() -> World {
     std::fs::create_dir_all(&cwd).unwrap();
     let mut env = EnvGuard::new();
     env.set("HOME", &root).set("MARSPOT_STATE_DIR", root.join("s")).set("MARSPOT_PEER_BIN", marspot_term::test_env::built_binary("marspot-peer")).remove("CLAUDE_CONFIG_DIR");
+    for (k, v) in env_for_mail {
+        env.set(k, v);
+    }
     let err = std::fs::File::create(root.join("mail.err")).unwrap();
     let mail = Command::new(marspot_term::test_env::built_binary("marspot-mail")).arg(mail_dir()).arg(std::process::id().to_string()).stdout(std::process::Stdio::null()).stderr(err).spawn().unwrap();
     wait(|| UnixStream::connect(marspot_peer::mail::run::ctl_path(&mail_dir())).ok()).expect("the message process answers");

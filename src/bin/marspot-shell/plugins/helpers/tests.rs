@@ -94,6 +94,14 @@ fn helpers_every_event_reads_back_from_its_line() {
     assert_eq!(records::parse("1\t2\t3\tsomething_later\tx=1"), None);
 }
 
+/// Close codex helper `sid` as the plugin does, on a state of its own
+/// under `dir`; true when it closed.
+pub(in crate::plugins) fn close_helper(dir: &Path, sid: u64) -> bool {
+    let (s, _rx) = shared_at(dir);
+    feed(&s, sid, vec![Event::started(started(10, "shell", AgentKind::Codex)), Event::TaskDelivered]);
+    super::close::close_then(&s, sid, || {})
+}
+
 /// Append events through the log, as the plugin does.
 pub(super) fn feed(s: &Shared, sid: u64, evs: Vec<Event>) {
     for ev in evs {
