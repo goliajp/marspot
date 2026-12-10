@@ -4,7 +4,7 @@ use super::*;
 /// every machine.  It changes with the policies and is then recorded
 /// again; a machine that reads another has a decision resting on its
 /// platform.
-const RECORDED: [(&str, Kind, u64, i64, u64); 2] = [("short", Kind::Today, 7, 7, 0x5dc7_11b0_b5c1_454c), ("short", Kind::Planner, 7, 1, 0x875b_47ab_4250_d7a3)];
+const RECORDED: [(&str, Kind, u64, i64, u64); 2] = [("short", Kind::Today, 7, 7, 0x5dc7_11b0_b5c1_454c), ("short", Kind::Planner, 7, 1, 0xd1c9_419d_074d_015a)];
 
 fn short_script(hours: i64) -> Script {
     let mut s = synth::generate(&synth::SHORT, 3, (hours as usize).div_ceil(168));
@@ -67,6 +67,26 @@ fn sched_sim_digest_is_the_same_on_every_machine() {
         read.push((a.digest, want));
     }
     assert!(read.iter().all(|(a, w)| a == w), "{read:x?}");
+}
+
+/// The planner over a day of five seeds of the short world, where no pane
+/// has live background work: a notice-switch still cuts the turn in
+/// flight, and the simulator charges that turn's use, so the planner
+/// that prices the cut minute pays less for its switches across the
+/// seeds, at the run's own prices and at the measured costs alike.  A single
+/// seed can take a switch more (seed 7 does), so the sums are what the
+/// price is judged by.  Pricing the cut at nothing (the planner
+/// before) summed 65.528 and 5.090 points here.
+#[test]
+fn sched_sim_planner_pricing_the_turn_in_flight_pays_less_over_seeds() {
+    let (mut total, mut measured) = (0.0, 0.0);
+    for seed in 1..=5 {
+        let o = short_run("short", Kind::Planner, seed, 24, false);
+        total += 100.0 * o.sum.total;
+        measured += 100.0 * o.sum.total_measured();
+    }
+    println!("planner over five seeds: total {total:.3} points, measured {measured:.3} points");
+    assert!(total <= 59.5 && measured <= 4.25, "total {total:.3} measured {measured:.3}");
 }
 
 #[test]
