@@ -12,8 +12,10 @@
 //!
 //! The week's total: rewrites of switches and refusals, the week lapse
 //! charged, `beta` times the Fable lapse charged, `eta` times the use
-//! attended panes waited for, `gamma` times the credits paid.  The
-//! old measure (`Week::money`) is kept beside it.
+//! attended panes waited for, `gamma` times the credits paid
+//! (`Week::total_bare`), and the week left at the counted renewals at
+//! level 1's price (`Week::lapse_priced`).  The old measure
+//! (`Week::money`) is kept beside it.
 
 use super::loop_match::{Lapse, matched};
 use super::loop_world::Week;
@@ -74,6 +76,7 @@ impl Gauge {
         let p = Params::STEADY;
         w.lapse_w_charged = matched(&self.short, &self.week);
         w.lapse_f_charged = matched(&self.short, &self.fable);
-        w.total = w.switch_rw + w.refusal_rw + w.lapse_w_charged + p.beta * w.lapse_f_charged + p.eta * w.unmet_att + p.gamma * w.credits;
+        w.total_bare = w.switch_rw + w.refusal_rw + w.lapse_w_charged + p.beta * w.lapse_f_charged + p.eta * w.unmet_att + p.gamma * w.credits;
+        w.total = w.total_bare + w.lapse_priced;
     }
 }
