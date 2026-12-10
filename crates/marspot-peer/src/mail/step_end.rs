@@ -117,7 +117,7 @@ impl Mail {
             let ids = qs.iter().map(|q| short(&q.id)).collect::<Vec<_>>().join(", ");
             // a turn's text marspot relayed to an asker that has closed is
             // nobody's loss: the answerer sent nothing, the asker is gone
-            if m.relay && closed == Some(m.to.as_str()) {
+            if (m.relay || m.shell_relay) && closed == Some(m.to.as_str()) {
                 eprintln!("marspot-mail: relayed turn text {} for {ids} dropped: {reason}", short(id));
                 return;
             }
@@ -134,7 +134,7 @@ impl Mail {
             // another notice
             return;
         }
-        if m.relay && closed == Some(m.to.as_str()) {
+        if m.shell_relay && closed == Some(m.to.as_str()) {
             // the shell relayed it around the record: as above, nobody sent it
             eprintln!("marspot-mail: relayed turn text {} dropped: {reason}", short(id));
             return;
@@ -159,7 +159,7 @@ impl Mail {
 
     pub(super) fn notice(&mut self, cx: &mut Cx<'_>, to: &str, text: String) {
         let id = (cx.new_id)();
-        let ev = Ev::Accepted { kind: Kind::Notice, from: MARSPOT.to_string(), to: to.to_string(), in_reply_to: None, expect_reply: false, len: text.len() as u64, relay: false };
+        let ev = Ev::Accepted { kind: Kind::Notice, from: MARSPOT.to_string(), to: to.to_string(), in_reply_to: None, expect_reply: false, len: text.len() as u64, relay: false, shell_relay: false };
         self.accept(cx, &id, ev, text);
     }
 }

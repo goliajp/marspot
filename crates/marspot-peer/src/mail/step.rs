@@ -214,8 +214,8 @@ impl Mail {
         let c = self.classify(&s);
         let held = Mail::holds(&s, c.kind);
         let len = s.body.len() as u64;
-        // a turn's text the shell relays itself, around the record's own relay
-        let ev = Ev::Accepted { kind: c.kind, from: s.from, to: s.to, in_reply_to: c.in_reply_to, expect_reply: c.expect_reply, len, relay: super::hold::relayed(&s.body) };
+        let shell_relay = super::hold::relayed(&s.body);
+        let ev = Ev::Accepted { kind: c.kind, from: s.from, to: s.to, in_reply_to: c.in_reply_to, expect_reply: c.expect_reply, len, relay: false, shell_relay };
         cx.out.bodies.push((s.id.clone(), s.body));
         self.emit(cx, &s.id, ev);
         for q in c.answers {

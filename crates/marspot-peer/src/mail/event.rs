@@ -80,8 +80,11 @@ impl How {
 pub enum Ev {
     /// `relay`: a turn's text marspot relays for the pane it names as
     /// sender, not something that pane wrote; a record from before the
-    /// field reads as false.
-    Accepted { kind: Kind, from: String, to: String, in_reply_to: Option<String>, expect_reply: bool, len: u64, relay: bool },
+    /// field reads as false.  `shell_relay`: a turn's text the shell
+    /// relayed itself in a frame from the pane it names; replies count it
+    /// as that pane's (not a `relay`), but nobody is told when it fails
+    /// for a recipient that closed.  A record without it reads as false.
+    Accepted { kind: Kind, from: String, to: String, in_reply_to: Option<String>, expect_reply: bool, len: u64, relay: bool, shell_relay: bool },
     /// It asks for no answer and waits for a turn of its pane, until
     /// `until` at the latest.  A reader that skips this sees a message
     /// accepted and never tried, and hands it over at once.
@@ -151,7 +154,7 @@ impl Event {
     pub fn to_line(&self) -> String {
         let mut v = obj([("v", VERSION.into()), ("at", self.at.into()), ("id", self.id.as_str().into()), ("ev", self.name().into())]);
         match &self.ev {
-            Ev::Accepted { kind, from, to, in_reply_to, expect_reply, len, relay } => {
+            Ev::Accepted { kind, from, to, in_reply_to, expect_reply, len, relay, shell_relay } => {
                 v.set("kind", kind.name().into());
                 v.set("from", from.as_str().into());
                 v.set("to", to.as_str().into());
@@ -162,6 +165,9 @@ impl Event {
                 v.set("len", (*len as i64).into());
                 if *relay {
                     v.set("relay", true.into());
+                }
+                if *shell_relay {
+                    v.set("shell_relay", true.into());
                 }
             }
             Ev::Held { until } => v.set("until", (*until).into()),
@@ -212,6 +218,7 @@ impl Event {
                 expect_reply: v.get("expect_reply").and_then(Value::bool).unwrap_or(true),
                 len: v.get("len").and_then(Value::i64).unwrap_or(0).max(0) as u64,
                 relay: v.get("relay").and_then(Value::bool) == Some(true),
+                shell_relay: v.get("shell_relay").and_then(Value::bool) == Some(true),
             },
             "held" => Ev::Held { until: v.get("until")?.i64()? },
             "attempt" => Ev::Attempt,

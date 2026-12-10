@@ -129,7 +129,7 @@ impl Mail {
             }
             let a = (cx.new_id)();
             let body = letter::relay(pane, who, &qs, &a, how, text.unwrap_or_default(), opened);
-            let ev = Ev::Accepted { kind: Kind::Answer, from: pane.to_string(), to: asker, in_reply_to: Some(qs[0].clone()), expect_reply: false, len: body.len() as u64, relay: true };
+            let ev = Ev::Accepted { kind: Kind::Answer, from: pane.to_string(), to: asker, in_reply_to: Some(qs[0].clone()), expect_reply: false, len: body.len() as u64, relay: true, shell_relay: false };
             cx.out.bodies.push((a.clone(), body));
             self.emit(cx, &a, ev);
             for q in &qs {

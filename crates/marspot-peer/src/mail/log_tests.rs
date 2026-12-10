@@ -30,7 +30,7 @@ impl Drop for Dir {
 }
 
 fn all_kinds() -> Vec<Event> {
-    let accepted = |relay| Ev::Accepted { kind: Kind::Question, from: "a#1".into(), to: "b#2".into(), in_reply_to: Some("p".into()), expect_reply: false, len: 9, relay };
+    let accepted = |relay| Ev::Accepted { kind: Kind::Question, from: "a#1".into(), to: "b#2".into(), in_reply_to: Some("p".into()), expect_reply: false, len: 9, relay, shell_relay: false };
     [
         accepted(false),
         accepted(true),

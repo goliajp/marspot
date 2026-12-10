@@ -96,12 +96,28 @@ fn a_frame_the_shell_relayed_to_a_pane_that_closed_is_dropped_untold() {
         let out = t.go(relayed_frame("r-1"));
         let kind = if asked { Kind::Answer } else { Kind::Question };
         assert_eq!(accepted(&out), [("r-1".to_string(), kind)], "asked={asked}");
-        assert!(t.mail.open["r-1"].relay, "asked={asked}");
+        let m = &t.mail.open["r-1"];
+        assert!(m.shell_relay && !m.relay, "asked={asked}");
         let out = t.go(Input::PaneClosed { pane: A.into() });
         assert!(failed(&out, "r-1"), "asked={asked}: {out:?}");
         assert!(accepted(&out).is_empty() && delivers(&out).is_empty() && !shown(&out), "asked={asked}: {out:?}");
     }
     let mut t = T::new();
     t.send("p", R, A, None);
-    assert!(!t.mail.open["p"].relay, "what R sent itself is no relay");
+    assert!(!t.mail.open["p"].relay && !t.mail.open["p"].shell_relay, "what R sent itself is no relay");
+}
+
+/// The shell's relayed frame counts as R's for replies: what A writes
+/// R in the turn that took it up is a reply that owes nothing, as after
+/// any answer R sent itself.
+#[test]
+fn a_frame_the_shell_relayed_keeps_reply_tracking_as_rs_own() {
+    let mut t = T::started();
+    let out = t.go(relayed_frame("r-1"));
+    assert_eq!(accepted(&out), [("r-1".to_string(), Kind::Answer)]);
+    t.handed("r-1", "a1");
+    t.turn(A, "u1", &["r-1"]);
+    let out = t.send("thanks", A, R, None);
+    let Some(Ev::Accepted { kind: Kind::Question, expect_reply: false, in_reply_to: Some(r), .. }) = out.events.first().map(|e| &e.ev) else { panic!("{out:?}") };
+    assert_eq!(r, "r-1");
 }
