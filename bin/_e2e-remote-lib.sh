@@ -295,7 +295,7 @@ record_result() {
       75) never_held 75 "$left_ls" && why="could not get the host's lock within ${MAX_WAIT}s" || why="exit 75" ;;
       *) why="exit $suite_rc" ;;
     esac
-    if is_measurement "$suite"; then
+    if has_budget "$suite"; then
       case $suite_rc in
         1) why="over budget, measured on a quiet host" ;;
         2) why="no reading: the sandbox app did not come up as asked, or the instrument failed" ;;

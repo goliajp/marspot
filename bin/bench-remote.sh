@@ -64,6 +64,7 @@ REMOTE_NAME="${REMOTE_NAME:-bench-marspot}"
 # picked before TIMEOUT starts, which counts only the run on the runner
 # (bin/_host.sh)
 HOST="${HOST:-$(marspot_host bench "$REMOTE_NAME")}"
+bench_host_check "$HOST" "the bench"
 # remote-sync always lands in ~/work/<name>, so that is where the
 # run has to look.
 REMOTE_DIR="work/$REMOTE_NAME"

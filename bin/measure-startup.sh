@@ -22,7 +22,7 @@
 # Prints `startup cold <ms>` and `startup warm <ms>`.  Opens a window
 # and is a measurement, so it runs on the runner, in the console
 # session, alone:
-#   E2E_LOCK=bench REMOTE_NAME=<own name> bin/test-e2e-remote.sh measure-startup.sh
+#   bin/test-e2e-remote.sh measure-startup.sh
 # On the bench host it runs only inside bin/bench.sh --full, from the
 # run dir bin/_lib.sh describes.
 set -uo pipefail

@@ -4,7 +4,7 @@
 # hand it to bin/measure-idle.sh.
 #
 # Opens a real window, so it runs on the runner:
-#   E2E_LOCK=bench bin/test-e2e-remote.sh measure-idle-marspot.sh
+#   bin/test-e2e-remote.sh measure-idle-marspot.sh
 #
 # The panes run IDLE_SHELL (default /bin/sh): a prompt that never redraws
 # itself, so what is measured is the terminal and not somebody's zsh

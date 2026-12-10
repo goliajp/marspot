@@ -31,6 +31,7 @@ cd "$ROOT"
 # shellcheck source=/dev/null
 source "$ROOT/bin/_lib.sh"
 HOST="${HOST:-$(marspot_host bench bench-marspot)}"
+bench_host_check "$HOST" "the terminal refresh"
 DO_GATE=1
 for arg in "$@"; do
   case "$arg" in

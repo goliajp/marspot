@@ -10,7 +10,7 @@
 #
 # Prints `pane-control <name> p95 <ms>`.  Opens a window and is a
 # measurement, so it runs on the runner, in the console session:
-#   E2E_LOCK=bench REMOTE_NAME=<own name> bin/test-e2e-remote.sh measure-pane-control.sh
+#   bin/test-e2e-remote.sh measure-pane-control.sh
 # bin/bench.sh --full runs it and bin/_bench_gate.py judges it.
 set -uo pipefail
 trap 'exit 1' HUP INT TERM

@@ -6,7 +6,7 @@
 #
 # Opens real windows, so it runs on the runner, holding the host's lock
 # exclusively for the whole run (four readings take up to ~2200 s):
-#   E2E_LOCK=bench E2E_SUITE_TIMEOUT=2700 bin/test-e2e-remote.sh measure-active.sh
+#   E2E_SUITE_TIMEOUT=2700 bin/test-e2e-remote.sh measure-active.sh
 #
 # Each reading: one window of N + 1 panes, 1000 x 1400 pt at the same
 # place on screen for both terminals, laid out in rows of four (N = 4:

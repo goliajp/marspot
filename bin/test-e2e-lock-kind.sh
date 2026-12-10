@@ -5,7 +5,8 @@
 #   kind      : a window suite takes gui, the ones named in E2E_EXCLUSIVE
 #               and the solo rerun too; E2E_LOCK=bench takes bench, and it
 #               and a measurement only in the bench host's measuring run
-#               (refused elsewhere); the
+#               (refused elsewhere), the measure-*.sh tools too, with
+#               no budget; bench is taken only on a host granting it; the
 #               --until reads "+Nm marspot-job e2e SUITE", N the suite's
 #               expected minutes (its limit when it has no reading), or
 #               E2E_UNTIL; every default suite has a reading; the key is
@@ -83,6 +84,14 @@ kind test-idle-wakeups.sh 'bench --max-wait 3600 --until +44m\ marspot-job\ e2e\
 check "a measurement outside the bench host's measuring run is refused" \
   bash -c "! (source '$ROOT/bin/_e2e-suites.sh'; source '$ROOT/bin/_lock-mark.sh'; source '$ROOT/bin/_e2e-lock-kind.sh'
     MAX_WAIT=1 BUILD_TIMEOUT=1 SUITE_TIMEOUT=1 E2E_LOCK=bench; suite_lock test-awake-cost.sh) 2>/dev/null"
+for t in measure-app-footprint.sh measure-latency.sh measure-pane-control.sh measure-shader-warm.sh measure-startup.sh; do
+  check "$t is a measurement, refused outside the measuring run, with no budget" \
+    bash -c "source '$ROOT/bin/_e2e-suites.sh'; source '$ROOT/bin/_lock-mark.sh'; source '$ROOT/bin/_e2e-lock-kind.sh'
+      MAX_WAIT=1 BUILD_TIMEOUT=1 SUITE_TIMEOUT=1; ! suite_lock $t 2>/dev/null && ! has_budget $t"
+done
+check "a budgeted measurement keeps its budget" bash -c "source '$ROOT/bin/_e2e-suites.sh'; has_budget test-idle-wakeups.sh"
+check "bench is taken only where the runner grants it" \
+  bash -c "source '$ROOT/bin/_e2e-hosts.sh'; (bench_host_check mini3 x) && ! (bench_host_check mini2 x 2>/dev/null) && ! (bench_host_check mini x 2>/dev/null)"
 kind test-first.sh 'gui --max-wait 3600 --until +15m\ marspot-job\ e2e\ test-first.sh --key marspot:e2e:test-first' 'bin/_bounded.sh 900'
 kind test-shell-core.sh 'bench --max-wait 3600 --until +33m\ marspot-job\ e2e\ test-shell-core.sh --key marspot:e2e:bench-test-shell-core' \
   'bin/_build_then.sh 1800 900 - test-shell-core.sh' E2E_LOCK=bench measure_run=1

@@ -23,7 +23,7 @@
 # core then logged for its shader library.
 #
 # Opens windows and is a measurement:
-#   E2E_LOCK=bench bin/test-e2e-remote.sh measure-shader-warm.sh
+#   bin/test-e2e-remote.sh measure-shader-warm.sh
 set -uo pipefail
 trap 'exit 1' HUP INT TERM
 
