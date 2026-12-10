@@ -10,12 +10,15 @@
 //! Inside a segment every rate is constant; where an account's week or
 //! restricted window empties the segment is split there.  A pane on an
 //! account that can no longer serve it is refused: it pays its rewrite
-//! and a quarter of a stall hour, and the refusal path places it on the
-//! account that lasts longest with it added; with none left its demand
-//! goes unserved.  A plain pane's restricted use on an account whose
+//! and a quarter of a stall hour, and the refusal path places it as the
+//! live rule does (`refuse`); with none left its demand goes unserved.  A plain pane's restricted use on an account whose
 //! window is spent falls to the other models.  Demand below pane level
 //! sits on the account with the most room for its class and is not
 //! moved.
+//!
+//! An account with a five-hour window serves no more than the window
+//! holds (`five`): its panes wait while it is spent, their demand not
+//! served.
 
 use super::ctx::Ctx;
 use super::objective::{Run, speeds_at};
@@ -24,7 +27,10 @@ use super::window::kind;
 use super::{H2, Sched, Totals};
 use crate::quota::EPS;
 
+mod five;
 mod refuse;
+
+use five::Window;
 
 /// A renewal this soon after the horizon is near enough for the loads
 /// at its end to say what lapses there, hours.
@@ -38,7 +44,11 @@ pub(super) struct Sim {
     f: Vec<f64>,
     pub plain: Vec<f64>,
     renewed: Vec<bool>,
+    /// Per account, its restricted window renewed inside the run.
+    renewed_f: Vec<bool>,
     load: Vec<[f64; 2]>,
+    /// Per account, its five-hour window.
+    five: Vec<Window>,
     /// Per account, what its load was last worked out from besides the
     /// panes on it (`key`), `DIRTY` once a pane moved on or off it.
     known: Vec<u8>,
@@ -62,7 +72,7 @@ pub(super) struct Sim {
 impl Sim {
     pub fn new(c: &Ctx) -> Sim {
         let n = c.input.accounts.len();
-        Sim { r: vec![0.0; n], f: vec![0.0; n], plain: vec![0.0; n], renewed: vec![false; n], load: vec![[0.0; 2]; n], known: vec![DIRTY; n], at: Placed::new(n), due: Vec::new(), open_to: [Vec::new(), Vec::new()], empty: vec![None; n], refused: Vec::new(), trace: Vec::new(), runs: 0, j: Run::default() }
+        Sim { r: vec![0.0; n], f: vec![0.0; n], plain: vec![0.0; n], renewed: vec![false; n], renewed_f: vec![false; n], load: vec![[0.0; 2]; n], five: vec![Window::NONE; n], known: vec![DIRTY; n], at: Placed::new(n), due: Vec::new(), open_to: [Vec::new(), Vec::new()], empty: vec![None; n], refused: Vec::new(), trace: Vec::new(), runs: 0, j: Run::default() }
     }
 
     fn reset(&mut self, c: &Ctx, scheds: &[Sched], band: usize) {
@@ -71,7 +81,9 @@ impl Sim {
             self.f[j] = a.q.f.max(0.0);
             self.plain[j] = 0.0;
             self.renewed[j] = false;
+            self.renewed_f[j] = false;
             self.empty[j] = None;
+            self.five[j] = Window::of(a.q.five);
         }
         self.at.reset(c.input, &c.grid.on, scheds, band);
         self.known.iter_mut().for_each(|k| *k = DIRTY);
@@ -161,8 +173,9 @@ impl Sim {
                 if at >= end - 1e-12 {
                     break;
                 }
+                self.five_renew(at);
                 self.loads(c);
-                let mut dt = end - at;
+                let mut dt = self.five_step(at, end - at);
                 for ((&[a, b], &r), &f) in self.load.iter().zip(&self.r).zip(&self.f) {
                     let phi = phi_of(f, r);
                     if a > 0.0 && phi > EPS {
@@ -173,8 +186,8 @@ impl Sim {
                     }
                 }
                 self.price_use(c, at, dt);
-                self.consume(dt);
-                t.unserved += self.unserved(c) * dt;
+                let waited = self.consume(dt);
+                t.unserved += self.unserved(c) * dt + waited;
                 self.j.waited_att += self.at.lost_attended(c.input) * dt;
                 at += dt;
             }
@@ -210,6 +223,7 @@ impl Sim {
                 self.j.lapsed_v += self.f[j].max(0.0);
                 t.lapsed_window += self.phi(j);
                 self.f[j] = c.input.window_full;
+                self.renewed_f[j] = true;
             }
         }
     }
@@ -240,14 +254,25 @@ impl Sim {
     fn price_use(&mut self, c: &Ctx, at: f64, dt: f64) {
         let Some(p) = c.prices else { return };
         for (j, &[a, b]) in self.load.iter().enumerate() {
+            if self.five[j].spent() {
+                continue;
+            }
             let [pf, pp] = p.at(j, at);
             self.j.class_cost += (a * pf + b * pp) * dt;
         }
     }
 
-    fn consume(&mut self, dt: f64) {
-        let accounts = self.r.iter_mut().zip(&mut self.f).zip(&mut self.plain).zip(&self.load).zip(&self.renewed);
-        for ((((r, f), plain), &[a, b]), &renewed) in accounts {
+    /// The loads drawn for `dt`; returns what waits on a spent
+    /// five-hour window meanwhile, weeks.
+    fn consume(&mut self, dt: f64) -> f64 {
+        let mut waited = 0.0;
+        let accounts = self.r.iter_mut().zip(&mut self.f).zip(&mut self.plain).zip(&self.load).zip(&self.renewed).zip(&mut self.five);
+        for (((((r, f), plain), &[a, b]), &renewed), w) in accounts {
+            if w.spent() {
+                waited += (a + b) * dt;
+                continue;
+            }
+            w.left -= (a + b) * dt;
             *r -= (a + b) * dt;
             *f -= a * dt;
             if !renewed {
@@ -257,6 +282,7 @@ impl Sim {
                 *r = 0.0;
             }
         }
+        waited
     }
 
     fn unserved(&mut self, c: &Ctx) -> f64 {
@@ -270,7 +296,9 @@ impl Sim {
         for (j, a) in c.input.accounts.iter().enumerate() {
             if !self.renewed[j] && a.q.t > H2 && a.q.t <= LAPSE_AFTER_H && a.q.open {
                 let [x, y] = self.load[j];
-                t.lapse_after += (self.r[j] - (x + y) * (a.q.t - H2)).max(0.0);
+                // no faster than its five-hour window refills
+                let rate = a.q.five.map_or(x + y, |w| (x + y).min(w.fill()));
+                t.lapse_after += (self.r[j] - rate * (a.q.t - H2)).max(0.0);
             }
             let phi = self.phi(j);
             t.left_value += phi * a.price[0] + (self.r[j] - phi).max(0.0) * a.price[1];
