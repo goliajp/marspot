@@ -285,6 +285,7 @@ impl Sched {
 #[cfg(test)] mod loop_price;
 #[cfg(test)] mod loop_profile_tests;
 #[cfg(test)] mod loop_rest;
+#[cfg(test)] mod loop_run;
 #[cfg(test)] mod loop_serve;
 #[cfg(test)] mod loop_terms_tests;
 #[cfg(test)] mod loop_tests;

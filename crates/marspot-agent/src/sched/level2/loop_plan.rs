@@ -98,6 +98,7 @@ const OUT_S: [f64; 2] = [20.0 * 60.0, 180.0 * 60.0];
 
 /// The usage feed as the shell sees it, outages drawn from a stream of
 /// their own so that both policies meet the same ones.
+#[derive(Clone)]
 pub(super) struct Feed {
     rng: super::oracle_tests::Rng,
     /// The last fresh reading, and when it was read.
@@ -269,14 +270,4 @@ fn class_plan(q: &[Quant], sp: &[[f64; 2]]) -> level1::Level1 {
     let b = buckets();
     let a_hi = b.iter().copied().fold(0.0, f64::max);
     level1::plan(&World { accounts: q, window_full: KAPPA, demand, prudent: a_hi.max(demand[0]), buckets: &b, offers: &[], closures: &[], last_pi: None })
-}
-
-/// Level 1's price of a point on each account, `[usable by every class,
-/// plain only]`, on the accounts as they are at `now` and the panes'
-/// measured speeds: what the planner reads a point there to be worth,
-/// worked out the same whichever policy drives the run.
-pub(super) fn lapse_prices(acc: &[(Quant, i64)], panes: &[P], now: i64) -> Vec<[f64; 2]> {
-    let q: Vec<Quant> = acc.iter().map(|(x, renew)| Quant { t: (*renew - now) as f64 / 3600.0, tf: (*renew - now) as f64 / 3600.0, ..x.clone() }).collect();
-    let l1 = class_plan(&q, &handed(panes, now, [1.0, 1.0]));
-    l1.price.into_iter().map(|p| p.unwrap_or([0.0; 2])).collect()
 }

@@ -9,11 +9,8 @@ use crate::quota::{Class, Quant};
 
 /// Accounts whose renewal is due renew; the old measure counts a lapse
 /// when demand went unmet in the week before it.  Renewals from `from`
-/// on are counted, the week left at each at `price`, level 1's price of
-/// a point on each account (`loop_plan::lapse_prices`): the part the
-/// Fable window could have used at the price of a point every class
-/// uses, the rest at the plain class's.
-pub(super) fn renewals(acc: &mut [(Quant, i64)], now: i64, (last_unmet, from): (Option<i64>, i64), price: &[[f64; 2]], gauge: &mut Gauge, w: &mut Week) {
+/// on are counted.
+pub(super) fn renewals(acc: &mut [(Quant, i64)], now: i64, (last_unmet, from): (Option<i64>, i64), gauge: &mut Gauge, w: &mut Week) {
     for (j, (q, renew)) in acc.iter_mut().enumerate() {
         q.t = (*renew - now) as f64 / 3600.0;
         q.tf = q.t;
@@ -25,9 +22,7 @@ pub(super) fn renewals(acc: &mut [(Quant, i64)], now: i64, (last_unmet, from): (
             }
             w.fable_lapsed += q.f.max(0.0).min(q.r.max(0.0));
             if now >= from {
-                let (r, phi) = (q.r.max(0.0), q.f.min(q.r).max(0.0));
-                w.lapse_w += r;
-                w.lapse_priced += phi * price[j][0] + (r - phi) * price[j][1];
+                w.lapse_w += q.r.max(0.0);
             }
             gauge.renew(j, q, now >= from);
             q.r = 1.0;

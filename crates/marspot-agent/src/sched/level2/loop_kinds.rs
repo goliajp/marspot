@@ -50,6 +50,7 @@ impl World {
 /// rests draw what they drew before, and both policies meet the same
 /// hours.  Both are assumptions: the shell's attended state (focus, a
 /// key in the last ten minutes) is not recorded.
+#[derive(Clone)]
 pub(super) struct Desk(Rng);
 
 const AT_DESK: f64 = 0.5;
