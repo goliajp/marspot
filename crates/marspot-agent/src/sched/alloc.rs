@@ -8,7 +8,9 @@
 //! rest, accounts left less than six hours ago, accounts where the
 //! restricted model is spent for a pane that uses it, stale readings
 //! while a fresh one takes the pane, accounts that would refuse it
-//! while one would not, and a resting move that does not save more
+//! while one would not, a resting move onto an account whose five-hour
+//! windows until its renewal would not carry it, and a resting move
+//! that does not save more
 //! than the margin.  Money is the objective's cost of each candidate,
 //! in points: the quota lapsing at the renewals with the pane there,
 //! plus the prompt cache a move rewrites.  Efficiency is the stall a
@@ -24,7 +26,7 @@ use super::choose::{Choice, Policy, Terms, choose};
 use crate::quota::choose::MUST_LAST_H;
 use crate::quota::replay::{Inputs, Kind, Rule};
 use crate::quota::rest::{BAND_COOLDOWN_H, BAND_PER_HOUR, MOVES_PER_WEEK, NO_RETURN_H};
-use crate::quota::waste::{Params, added, keeps_the_rest, switch_cost};
+use crate::quota::waste::{Params, added, carried, keeps_the_rest, switch_cost};
 use crate::quota::{Class, EPS, Load, Quant, fill, lasts_of};
 
 /// Points in a week of quota.
@@ -121,7 +123,7 @@ fn resting(i: &Inputs, rule: Rule, p: &Params, allow: &dyn Fn(&Quant) -> bool) -
     let mut to: Vec<(usize, Terms)> = Vec::new();
     for (j, q) in i.accounts.iter().enumerate() {
         let spent_for_it = *keeps_restricted && m.class == Class::Plain && q.phi() <= EPS;
-        if j == hi || !q.accepts(m.class) || q.stale || returning(q.id) || spent_for_it || (capped && !fill::filling(q, &i.loads[j])) || !allow(q) {
+        if j == hi || !q.accepts(m.class) || q.stale || returning(q.id) || spent_for_it || (capped && !fill::filling(q, &i.loads[j])) || !allow(q) || !carried(q, &others[j], m) {
             continue;
         }
         let a = added(q, &others[j], m, i.kappa, MUST_LAST_H, p);

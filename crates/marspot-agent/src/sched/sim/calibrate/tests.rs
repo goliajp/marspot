@@ -115,3 +115,30 @@ fn sched_sim_use_no_pane_accounts_for_is_estimated_as_use_from_outside() {
     let same = whole.c1_ext.rows.iter().zip(&whole.c1.rows).all(|(a, b)| (0..2).all(|k| (a.sim[k] - b.sim[k]).abs() < 1e-6));
     assert!(same && whole.c1_ext.pass, "use the panes account for whole adds nothing: {:?}", whole.c1_ext.rows);
 }
+
+/// A look the simulation logs as `lapse` is the move the shell logged as
+/// `waste` onto the same account, and the other way round; another
+/// account or another reason is not.
+#[test]
+fn sched_sim_beside_waste_and_lapse_onto_one_account_are_one_move() {
+    let look = |to: &str| format!("sid=7 to={to} from=P2");
+    assert!(super::beside::same_move(&look("P11(lapse)"), 11, "waste"));
+    assert!(super::beside::same_move(&look("P11(waste)"), 11, "lapse"));
+    assert!(super::beside::same_move(&look("P11(out)"), 11, "out"));
+    assert!(!super::beside::same_move(&look("P5(lapse)"), 11, "waste"));
+    assert!(!super::beside::same_move(&look("P11(out)"), 11, "waste"));
+    assert!(!super::beside::same_move(&look("-"), 11, "waste"));
+}
+
+/// The cascade's rebuilt decision counts a logged waste move as followed
+/// when it comes out as lapse onto the same account, and the reverse.
+#[test]
+fn sched_sim_cascade_waste_and_lapse_onto_one_account_are_followed() {
+    use crate::quota::replay::Why;
+    use super::cascade::decides;
+    assert!(decides(Some((11, Why::Lapse)), (11, "waste")));
+    assert!(decides(Some((11, Why::Waste)), (11, "lapse")));
+    assert!(!decides(Some((5, Why::Lapse)), (11, "waste")));
+    assert!(!decides(Some((11, Why::Out)), (11, "waste")));
+    assert!(!decides(None, (11, "waste")));
+}

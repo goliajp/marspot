@@ -45,7 +45,7 @@ pub fn report(text: &str, span: (i64, i64)) -> String {
             e[2] += 1;
             continue;
         };
-        if now.map(|x| x.0) == rec && now.map(|x| x.1.word()) == Some(why) {
+        if now.map(|x| x.0) == rec && now.is_some_and(|x| x.1.agrees(why)) {
             e[0] += 1;
         } else {
             e[1] += 1;
@@ -96,5 +96,18 @@ mod tests {
         assert!(r.contains("moved leave_early: same=0 differs=0 not_replayed=1"), "{r}");
         assert!(r.contains(&format!("differs at=200 sid=7 moved logged=P{other}")), "{r}");
         assert_eq!(report(&events, (150, 250)).lines().filter(|l| l.contains("same=")).count(), 1, "only the span");
+    }
+
+    /// A resting move onto P7, whose week lapses at its renewal unless the
+    /// pane joins it: logged as `waste` before the lapse word existed.
+    const LAPSE: &str = "here=4 class=plain rate=0.0165 kappa=0.5 bf=0 bn=0 acc=4:0.2:0.225:40:40:1:0;7:1:0:160:160:1:0 loads=0.006:0.0165;0:0 kind=rest keeper=0 since=5 left= band=0 demand=0 stale_feed=0 known=1 keeps=0 week=0 rule=waste day=0 lambda=1 margin=0.01 per_day=8 stay=12";
+
+    #[test]
+    fn sched_sim_rules_a_logged_waste_move_replayed_as_lapse_is_the_same() {
+        assert_eq!(replay::replay(LAPSE).expect("inputs read back").map(|x| x.1.word()), Some("lapse"));
+        let events = format!("100\tclaude\t7\twould_move\t4\tplain\tto=P7 why=waste {LAPSE}\n200\tclaude\t8\twould_move\t4\tplain\tto=P7 why=out {LAPSE}\n");
+        let r = report(&events, (i64::MIN, i64::MAX));
+        assert!(r.contains("would_move waste: same=1 differs=0 not_replayed=0"), "{r}");
+        assert!(r.contains("would_move out: same=0 differs=1 not_replayed=0"), "{r}");
     }
 }

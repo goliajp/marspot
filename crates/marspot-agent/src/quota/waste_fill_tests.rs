@@ -32,9 +32,9 @@ fn alloc_waste_a_surplus_on_a_full_p11_goes_to_the_stock_that_lapses() {
     assert!(keeps.r < keeps_load.total() * keeps.t, "P4's panes use its stock before it renews");
     let decide_in = |accounts: Vec<Quant>, loads: Vec<Load>| decide(&accounts, &loads, m, 11, Some(KAPPA_FABLE), &rest_kind(), 0, &PARAMS);
     let all = decide_in(vec![lapsing.clone(), keeps.clone(), full.clone()], vec![Load::default(), keeps_load, on_p11]);
-    assert_eq!(all, Some((3, Why::Waste)));
+    assert_eq!(all, Some((3, Why::Lapse)));
     let reversed = decide_in(vec![full.clone(), keeps.clone(), lapsing], vec![on_p11, keeps_load, Load::default()]);
-    assert_eq!(reversed, Some((3, Why::Waste)));
+    assert_eq!(reversed, Some((3, Why::Lapse)));
     // the stock that keeps is no place for it: the surplus stays
     assert_eq!(decide_in(vec![keeps, full], vec![keeps_load, on_p11]), None);
 }
@@ -89,18 +89,18 @@ fn passes(target: Quant, caps: (Kind, usize)) -> Vec<(usize, u8)> {
 
 /// P11's shape (its week lapsing in 13.6 h behind a five-hour window,
 /// empty) is filled from the first pass where panes rest, the day's and
-/// the hour's caps already spent: a move a pass until its panes use a
-/// window's fill, and no move past that.  A stock without a window, or
+/// the hour's caps already spent: a move a pass while its windows carry
+/// one pane more, and no move past that.  A stock without a window, or
 /// with one and hours to spare before its renewal, stays under the caps,
 /// though without them it would take a pane at once.
 #[test]
 fn alloc_waste_a_rationed_lapsing_stock_is_filled_past_the_caps_up_to_its_window() {
     let rationed = p11(Some(P11_FIVE));
     assert!(fill::filling(&rationed, &Load::default()));
-    let need = (FILL / RESTING).ceil() as usize;
+    let need = (FILL / RESTING).floor() as usize;
     let moved = passes(rationed, capped(PARAMS.per_day));
-    assert_eq!(moved, (0..need).map(|k| (k, 11)).collect::<Vec<_>>(), "a pane a pass to P11 until it is at a window's fill");
-    assert!(need as f64 * RESTING >= FILL && (need - 1) as f64 * RESTING < FILL);
+    assert_eq!(moved, (0..need).map(|k| (k, 11)).collect::<Vec<_>>(), "a pane a pass to P11 while its windows carry one more");
+    assert!(need as f64 * RESTING <= FILL && (need + 1) as f64 * RESTING > FILL);
 
     let unlimited = p11(None);
     let late = Quant { t: 150.0, tf: 150.0, ..p11(Some(P11_FIVE)) };

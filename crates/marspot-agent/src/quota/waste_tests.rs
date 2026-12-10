@@ -180,7 +180,7 @@ fn alloc_waste_resting_plain_pane_leaves_the_fable_panes_week() {
     let a = vec![acct(4, 0.2, 0.55, 40.0), acct(7, 0.44, 1.0, 120.0)];
     let l = vec![load(0.006, 0.0165), Load::default()];
     let i = resting(a.clone(), l.clone(), PLAIN, 4, 5.0, 0);
-    assert_eq!(rest_with(&i, 0, &PARAMS), Some((7, Why::Waste)));
+    assert_eq!(rest_with(&i, 0, &PARAMS), Some((7, Why::Lapse)));
     // within its cooldown, past the week's or the day's moves: it stays
     assert_eq!(rest_with(&resting(a.clone(), l.clone(), PLAIN, 4, 1.0, 0), 0, &PARAMS), None);
     assert_eq!(rest_with(&resting(a.clone(), l.clone(), PLAIN, 4, 5.0, 6), 0, &PARAMS), None);
@@ -190,6 +190,25 @@ fn alloc_waste_resting_plain_pane_leaves_the_fable_panes_week() {
     // nothing to save: a pane alone on an account with more to lapse stays
     let calm = vec![acct(4, 0.9, 0.0, 120.0), acct(7, 0.44, 1.0, 40.0)];
     assert_eq!(rest_with(&resting(calm, vec![load(0.0, 0.005), Load::default()], Mover { class: Class::Plain, rate: 0.005, tokens: None, fable: None }, 4, 5.0, 0), 0, &PARAMS), None);
+}
+
+/// The same move onto an account whose own panes use up its week before
+/// it renews saves the week the pane strands where it is, not week that
+/// lapses there: `waste`, not `lapse`.  A logged `waste` agrees with
+/// either; any other word only with itself.
+#[test]
+fn alloc_waste_a_move_onto_a_week_used_up_before_its_renewal_is_waste() {
+    let a = vec![acct(4, 0.2, 0.55, 40.0), acct(7, 1.0, 1.0, 160.0)];
+    let busy = load(0.0, 0.0065);
+    assert!(forecast(&a[1], &busy, None, Some(KAPPA_FABLE), 160.0).w7 <= super::EPS, "P7's panes use its week before it renews");
+    let i = resting(a.clone(), vec![load(0.006, 0.0165), busy], PLAIN, 4, 5.0, 0);
+    assert_eq!(rest_with(&i, 0, &PARAMS), Some((7, Why::Waste)));
+    let idle = resting(a, vec![load(0.006, 0.0165), Load::default()], PLAIN, 4, 5.0, 0);
+    assert_eq!(rest_with(&idle, 0, &PARAMS), Some((7, Why::Lapse)));
+    assert!(Why::Waste.agrees("waste") && Why::Lapse.agrees("waste") && Why::Lapse.agrees("lapse"));
+    assert!(!Why::Waste.agrees("lapse") && !Why::Plan.agrees("waste") && !Why::Out.agrees("waste"));
+    assert!(Why::Waste.same_move("lapse") && Why::Lapse.same_move("waste") && Why::Waste.same_move("waste"));
+    assert!(!Why::Plan.same_move("waste") && !Why::Waste.same_move("out") && !Why::Out.same_move("lapse"));
 }
 
 /// The same work on Fable costs about four times the week.

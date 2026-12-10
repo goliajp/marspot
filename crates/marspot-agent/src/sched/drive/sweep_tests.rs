@@ -38,6 +38,10 @@ fn sched_drive_sweep_carries_out_one_resting_move_a_pass_past_the_pane_s_own_vet
     let desk = Desk { panes: vec![facts(10), facts(600), facts(600)], feed: vec![usage("a", 0.5), usage("b", 0.9)], rooms: vec![(1, room(0.5)), (2, room(0.9))], profiles: vec![(1, Some("a".into())), (2, Some("b".into()))], now: NOW, busy: 20.0, waste: true, ..Desk::default() };
     let decided = vec![Some((2, Why::Waste)); 3];
     assert_eq!(carry_out(&scene, &decided, &desk, OPEN), vec![(2, 2, Why::Waste)]);
+    // a move onto week that lapses at its renewal is carried out alike
+    let lapse = vec![Some((2, Why::Lapse)); 3];
+    assert_eq!(carry_out(&scene, &lapse, &desk, OPEN), vec![(2, 2, Why::Lapse)]);
+    assert!(carry_out(&scene, &lapse, &Desk { waste: false, ..desk.clone() }, OPEN).is_empty());
     assert!(carry_out(&scene, &decided, &Desk { dry: true, ..desk.clone() }, OPEN).is_empty(), "a dry run moves nothing");
     assert!(carry_out(&scene, &decided, &Desk { waste: false, ..desk.clone() }, OPEN).is_empty(), "the executor saves lapsing quota once it acts");
     let refused = Desk { rooms: vec![(1, room(0.5)), (2, room(0.0))], ..desk };
@@ -52,9 +56,9 @@ fn sched_drive_sweep_a_resting_move_waits_once_the_day_s_cap_is_used_up() {
     let out = today::Pane { out: true, ..pane(1) };
     let scene = today::Scene::new(NOW, accounts, (0.0, 0.003), vec![out, pane(2), pane(3)], false, 0);
     let desk = Desk { panes: vec![facts(600); 3], feed: vec![usage("a", 0.5), usage("b", 0.9)], rooms: vec![(1, room(0.5)), (2, room(0.9))], profiles: vec![(1, Some("a".into())), (2, Some("b".into()))], now: NOW, busy: 20.0, waste: true, ..Desk::default() };
-    let decided = vec![Some((2, Why::Out)), Some((2, Why::Waste)), Some((2, Why::Waste))];
+    let decided = vec![Some((2, Why::Out)), Some((2, Why::Lapse)), Some((2, Why::Waste))];
     let sids = |left| carry_out(&scene, &decided, &desk, left).iter().map(|m| m.0).collect::<Vec<_>>();
-    assert_eq!(sids(DayLeft { fleet: 16, rest: 2 }), vec![1, 2], "the refused pane and one resting");
+    assert_eq!(sids(DayLeft { fleet: 16, rest: 2 }), vec![1, 2], "the refused pane and one resting, a lapse move like a waste one");
     assert_eq!(sids(DayLeft { fleet: 16, rest: 1 }), vec![1], "the last slot went to the refused pane");
     assert_eq!(sids(DayLeft { fleet: 1, rest: 8 }), vec![1], "the fleet's cap holds a resting move too");
     assert_eq!(sids(DayLeft::NONE), vec![1], "a refused pane moves on a full day");

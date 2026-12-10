@@ -110,7 +110,7 @@ impl ClaudecodePlugin {
         let from = p.meta.profile_num;
         // once the planner's executor acts, it alone moves panes to save lapsing quota
         let waste = super::alloc_order::waste_is_today_s(result.plan_live, p.mode);
-        let decided = view.rest.get(&sid).filter(|(_, why, _)| matches!(why, Why::Plan | Why::UOut | Why::Rescue) || (*why == Why::Waste && waste)).cloned();
+        let decided = view.rest.get(&sid).filter(|(_, why, _)| matches!(why, Why::Plan | Why::UOut | Why::Rescue) || (why.by_waste() && waste)).cloned();
         let transcript_rests = matches!(result.new_activity.get(&sid), Some(CcActivity::AwaitingUser));
         let status = host.pane_status(sid).ok().flatten();
         let rest = status.as_ref().filter(|v| matches!(v.status, marspot_agent::state::PaneStatus::AwaitingUser)).map(|v| v.held);
@@ -144,7 +144,7 @@ impl ClaudecodePlugin {
         // day's and the hour's caps, one at a time: a pane on its way
         // there is not yet in the loads the scan read, and the next waits
         // until it is, whichever cap it passes
-        let fills = why == Why::Waste && crate::plugins::allocation::fill::fills(&inputs.accounts, &inputs.loads, target);
+        let fills = why.by_waste() && crate::plugins::allocation::fill::fills(&inputs.accounts, &inputs.loads, target);
         let landing = (!dry && fills && self.landing_on(target)).then_some(Veto::Landing);
         let day_full = (!dry && !self.day_left.rest_ok() && !fills).then_some(Veto::DayFull);
         let back = view.left.get(&sid).is_some_and(|(was, at)| *was == target && ((rooms::unix_now() - at) as f64) < marspot_agent::sched::level2::value::DWELL_H * 3600.0);
