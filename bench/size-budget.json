@@ -75,5 +75,27 @@
       "budget": 1048576,
       "measured": 960032
     }
+  },
+  "0.25": {
+    "marspot-mail": {
+      "budget": 1245184,
+      "measured": 1185680
+    },
+    "marspot-shell": {
+      "budget": 8388608,
+      "measured": 8121968
+    },
+    "marspot-core": {
+      "budget": 3211264,
+      "measured": 3179152
+    },
+    "marspot-session": {
+      "budget": 1835008,
+      "measured": 1633232
+    },
+    "marspot-peer": {
+      "budget": 1048576,
+      "measured": 1010928
+    }
   }
 }

@@ -1,0 +1,43 @@
+# binary	marspot-mail
+# version	0.25.0
+# commit	363b613c221ac009d8f6453b094cfe6a844879b4
+# file_bytes	1185680
+# budget	1245184
+# previous_budget	1179648
+# previous	0.23 1130432
+# checksum	sha256:dffcfacee63bbeb2bf78cc5548bd9cb95425a601584dbebd69cb84f349bf4bb3
+module	bytes	previous	delta
+(__LINKEDIT: symbols, strings, signature)	366480	344000	+22480
+core	146177	144155	+2022
+marspot_peer::mail	112320	103332	+8988
+std	106268	105920	+348
+(__TEXT,__eh_frame)	56496	54904	+1592
+(unmapped: headers, padding)	51550	40553	+10997
+(__TEXT,__gcc_except_tab)	37120	34896	+2224
+alloc	33048	38084	-5036
+gimli	30464	30464	+0
+(__TEXT,__text)	22344	20964	+1380
+(__TEXT,__const)	21982	21459	+523
+core <- marspot_peer	17716	14296	+3420
+rustc_demangle	16924	16924	+0
+(__DATA_CONST,__const)	16824	16640	+184
+(__TEXT,__cstring)	15543	14489	+1054
+(__TEXT,__unwind_info)	15064	15376	-312
+miniz_oxide	15012	15012	+0
+(other small)	14888	15404	-516
+marspot_term::logx	12380	12464	-84
+alloc <- marspot_peer	12088	9860	+2228
+addr2line	10000	10000	+0
+marspot_json	8580	8584	-4
+marspot_peer::(small)	7284	6372	+912
+marspot_term::(small)	6120	3496	+2624
+marspot_peer::registry	4496	4640	-144
+hashbrown	4484	4568	-84
+marspot_peer::envelope	4280	4308	-28
+marspot_peer::relay	4216	4236	-20
+marspot_mail	3120	3152	-32
+hashbrown <- marspot_peer	2888	2316	+572
+core <- marspot_term	2776	2364	+412
+std <- marspot_peer	2336	2780	-444
+object	2260	2260	+0
+marspot_peer::frame	2152	2160	-8
