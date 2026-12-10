@@ -7,10 +7,12 @@
 //! session whose agents run on another model) goes only where both its
 //! classes last it the stay at their own speeds.  A mixed pane no
 //! account takes so is treated as a Fable pane: its other-model use
-//! there is accepted, not a reason to move it.  Under `Price` nothing is
-//! forbidden and the reserve is only priced.
+//! there is accepted, not a reason to move it.  While Fable is not
+//! short an other-model pane still goes to no account level 1 leaves
+//! the other models no spare on.  Under `Price` nothing is forbidden
+//! and the reserve is only priced.
 
-use super::{FableGuard, Input, Pane};
+use super::{Account, FableGuard, Input, Pane};
 use crate::quota::{EPS, Quant};
 
 /// A class over this share of a pane's speed makes it use both.
@@ -26,11 +28,17 @@ fn holds_both(input: &Input, p: &Pane, q: &Quant) -> bool {
     q.n() >= p.speed[1] * stay - EPS && q.phi() >= p.speed[0] * stay - EPS
 }
 
-/// Pane `p` may be put on the account of `q` as far as the protection goes.
-pub(super) fn admits(input: &Input, p: &Pane, q: &Quant) -> bool {
-    if input.limits.fable == FableGuard::Price || input.pi <= 0.0 {
+/// Pane `p` may be put on account `a` as far as the protection goes.
+pub(super) fn admits(input: &Input, p: &Pane, a: &Account) -> bool {
+    if input.limits.fable == FableGuard::Price {
         return true;
     }
+    if input.pi <= 0.0 {
+        // a renewal passed since the reading leaves the account full, though
+        // level 1, reading it spent, gave it no spare
+        return p.restricted || a.renewed || a.spare > EPS;
+    }
+    let q = &a.q;
     if !p.restricted {
         return q.n() > EPS;
     }

@@ -16,9 +16,16 @@ fn sched_guard_keeps_other_models_off_what_only_fable_can_use() {
     assert!(g.admits(&i, 0, 2));
     let plan = plan(&i, None);
     assert!(plan.switches.iter().all(|s| s.to != 3), "{:?}", plan.switches);
-    // with Fable not short the reserve is open to every model
+    // with Fable not short P3 is open as far as level 1 leaves the
+    // other models a spare there
     i.pi = 0.0;
-    assert!(Grid::new(&i).admits(&i, 0, 1));
+    assert!(!Grid::new(&i).admits(&i, 0, 1));
+    let mut spare = a.clone();
+    spare[1].spare = 0.1;
+    let mut o = input(&spare, &p);
+    o.limits = Limits::BALANCED;
+    o.pi = 0.0;
+    assert!(Grid::new(&o).admits(&o, 0, 1));
     let mut s = input(&a, &p);
     s.limits = Limits::STEADY;
     assert!(Grid::new(&s).admits(&s, 0, 1), "steady only prices it");
@@ -61,4 +68,44 @@ fn sched_guard_strict_waits_other_models_once_nothing_else_is_left() {
     let mut j = input(&room, &p);
     j.limits = Limits::FULL;
     assert!(guard::waits(&j).is_empty(), "p8 has other-model room");
+}
+
+/// Level 1 finds Fable not short (`pi` 0), yet P2 has nothing but
+/// Fable-usable quota left (spare 0) and P3 has other-model room.
+/// Under balanced and full an Opus pane leaving a spent account does
+/// not go to P2; a Fable pane still may.
+#[test]
+fn sched_guard_holds_while_pi_is_zero_on_an_account_without_spare() {
+    let a = [acct(6, 0.002, 0.0, 100.0), acct(2, 0.9, 0.9, 150.0), acct(3, 0.5, 0.1, 150.0)];
+    let p = [pane(482, 6, false, 0.0, 0.009), pane(442, 6, true, 0.002, 0.0)];
+    for lim in [Limits::BALANCED, Limits::FULL] {
+        let mut i = input(&a, &p);
+        i.limits = lim;
+        i.pi = 0.0;
+        let g = Grid::new(&i);
+        assert!(!g.admits(&i, 0, 1) && g.admits(&i, 0, 2), "{:?}", lim.profile);
+        assert!(g.admits(&i, 1, 1), "a Fable pane uses what only Fable can use");
+        let plan = plan(&i, None);
+        assert!(plan.switches.iter().all(|x| x.sid != 482 || x.to != 2), "{:?}", plan.switches);
+    }
+}
+
+/// An account whose renewal passed after its reading is full again
+/// though level 1, reading it spent, gave it no spare: with pi at 0 an
+/// other-model pane may still go there, as it may while pi is above 0.
+#[test]
+fn sched_guard_admits_a_renewed_account_while_pi_is_zero() {
+    let p = [pane(482, 6, false, 0.0, 0.009)];
+    for renewed in [true, false] {
+        let mut b = acct(2, 0.5, 0.1, 0.0);
+        b.spare = 0.0;
+        b.renewed = renewed;
+        let a = [acct(6, 0.002, 0.0, 100.0), b];
+        for lim in [Limits::BALANCED, Limits::FULL] {
+            let mut i = input(&a, &p);
+            i.limits = lim;
+            i.pi = 0.0;
+            assert_eq!(guard::admits(&i, &p[0], &a[1]), renewed, "{:?}", lim.profile);
+        }
+    }
 }

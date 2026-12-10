@@ -208,7 +208,7 @@ impl Grid {
         if pane.left.is_some_and(|(id, h)| id == q.id && h > 0.0) {
             return false;
         }
-        super::guard::admits(input, pane, q)
+        super::guard::admits(input, pane, a)
     }
 
     /// Account `k` may take pane `p` once it renews: open, fresh, not
