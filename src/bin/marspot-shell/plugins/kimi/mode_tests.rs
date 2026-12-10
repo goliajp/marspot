@@ -141,3 +141,21 @@ fn a_move_starts_kimi_in_the_mode_it_left_or_not_at_all() {
     let (cmd, refused) = with_carry(Carry::default(), || launch_in(&target, &user, None));
     assert!(cmd.is_some() && refused.is_none());
 }
+
+/// A record is read within a bound: past it, or with a mode line past
+/// the line bound, the mode is not known; a long line of another kind
+/// is skipped without being held.
+#[test]
+fn a_record_past_its_bounds_is_not_known() {
+    let home = tmp("kimi-mode-bounds");
+    let long = format!("{{\"type\":\"tool.result\",\"output\":\"{}\"}}\n", "x".repeat(300));
+    let text = format!("{long}{}{long}", set("yolo"));
+    let wire = fixture::session(&home, fixture::ID, &text, None);
+    let size = text.len() as u64;
+    assert_eq!(recorded_within(&wire, size, 200).map(|r| r.ask), Some(Some(Ask::Yolo)), "long lines of another kind skipped");
+    assert_eq!(recorded_within(&wire, size - 1, 200), None, "a file past the bound");
+    let padded = format!("{{\"type\":\"permission.set_mode\",\"agentId\":\"main\",\"mode\":\"auto\",\"pad\":\"{}\"}}\n", "x".repeat(300));
+    let wire = fixture::session(&home, fixture::ID, &format!("{}{padded}", set("manual")), None);
+    assert_eq!(recorded_within(&wire, 1 << 20, 200), None, "a mode line past the bound");
+    assert_eq!(recorded_within(&wire, 1 << 20, 400).map(|r| r.ask), Some(Some(Ask::Auto)));
+}

@@ -86,10 +86,14 @@ fn a_new_shell_gets_its_gemini_session_back_on_its_model_under_its_home() {
 fn a_kimi_session_comes_back_by_its_id_and_keeps_its_own_model() {
     let dir = TempDir::new("kimi-cold");
     let host = host(&dir);
-    let mut c = cold(kimi(), vec![row(32, "session_7", "/Users/x/.kimi-code-profile-3", None)]);
+    // its mode is read off its record: one that set none, under a home
+    // that starts in manual
+    let home = dir.path().join(".kimi-code-profile-3");
+    crate::plugins::kimi::fixture::session(&home, "session_7", "", None);
+    let mut c = cold(kimi(), vec![row(32, "session_7", home.to_str().unwrap(), None)]);
     c.restore(&host, &obs(&[32]), &[], &IdSet::default(), new_shell);
     let line = host.sent.lock().unwrap()[0].1.clone();
-    assert!(line.contains("KIMI_CODE_HOME='/Users/x/.kimi-code-profile-3'") && line.contains("kimi --session session_7"), "{line}");
+    assert!(line.contains(&format!("KIMI_CODE_HOME='{}'", home.display())) && line.contains("kimi --session session_7"), "{line}");
     assert!(!line.contains(" -m "), "a resumed kimi session restores its own model: {line}");
 }
 

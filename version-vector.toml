@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1572"  # a carried codex mode reads joined -c keys, and an environment it cannot read as no home
+shell   = "0.7.1573"  # a kimi pane is never moved or restarted into a wider mode
 core    = "0.12.990"  # an unnamed shadow pane is named by its directory, never by ?
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock

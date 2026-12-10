@@ -21,9 +21,9 @@ use crate::observe::{Observation, Session};
 use crate::plugins::cold_restore::{self as cold, ColdRow, Held, Pace, PaneNow, Unbound, CAP};
 use crate::plugins::handoff::launch_line::{self, Launch, Resume};
 use crate::plugins::handoff::Agent;
-use crate::plugins::{handoff, launches, pty_op, LogLevel, PluginHost};
+use crate::plugins::{handoff, kimi, launches, pty_op, LogLevel, PluginHost};
 
-const FILE: &str = "last_bound.tsv";
+pub(crate) const FILE: &str = "last_bound.tsv";
 /// Most rows kept; the oldest goes.  One per pane.
 pub(crate) const ROWS_CAP: usize = 128;
 
@@ -243,7 +243,23 @@ pub(crate) fn restore_op(kind: Kind, row: &LastSession, shell: ProcId) -> Option
     let flags = handoff::launch_flags::for_start(Some(row.sid), kind.agent, row.cwd.as_deref());
     let words = flags.words();
     let launch = Launch { resume: Resume::Id(&row.session), model: row.model.as_deref(), flags: &words };
-    let line = launch_line::agent_command(kind.agent, Path::new(&row.home), &launch)?.in_dir(row.cwd.clone()).clear_screen_first(true).to_bytes()?;
+    let home = Path::new(&row.home);
+    let command = || launch_line::agent_command(kind.agent, home, &launch);
+    let command = match kind.agent {
+        // a kimi resumed on a session that set no mode takes its home's
+        // default, which may ask less than the pane did
+        Agent::Kimi => match kimi::restart(kimi::Restart::Session { home, id: &row.session }, command) {
+            Ok(c) => c,
+            Err(why) => {
+                let card = pty_op::card::Card::new(marspot::shell_proto::BusyVerb::Restoring)
+                    .why(marspot::shell_proto::BusyWhy::MachineRestarted, "", "")
+                    .of(kind.agent.key(), row.model.as_deref(), row.cwd.as_deref());
+                return Some(kimi::refused_op(kind.op_name, card, kind.agent.key(), why));
+            }
+        },
+        _ => command()?,
+    };
+    let line = command.in_dir(row.cwd.clone()).clear_screen_first(true).to_bytes()?;
     let (pid, looks) = (shell.pid, kind.looks_like);
     let from = cold::started(shell);
     flags.op(

@@ -20,7 +20,7 @@
 //! picking from its menu could not be checked to have taken before the
 //! handoff is typed, and a handoff read in auto runs unasked.
 
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 
 use super::config::{string, table, value};
@@ -62,21 +62,61 @@ pub(super) struct Recorded {
     pub plan: bool,
 }
 
+/// A record larger than this is not read: its mode is not known.
+const RECORD_CAP: u64 = 256 << 20;
+/// A mode line is a hundred bytes; a longer line is skipped unread,
+/// unless it starts as one, which leaves the mode not known.
+const LINE_CAP: usize = 64 << 10;
+
 /// Read every line of a record: the mode is set once, near the start,
-/// and the tail the badge reads has long lost it.  Done once per move,
-/// and a line is parsed only when its type is one of these.
+/// and the tail the badge reads has long lost it.  Done once per pane
+/// and target (`keep.rs`), and a line is parsed only when its type is
+/// one of these.  None when it cannot be read or is past the bounds.
 pub(super) fn recorded(wire: &Path) -> Option<Recorded> {
+    recorded_within(wire, RECORD_CAP, LINE_CAP)
+}
+
+pub(super) fn recorded_within(wire: &Path, file_cap: u64, line_cap: usize) -> Option<Recorded> {
     let f = std::fs::File::open(wire).ok()?;
-    let mut out = Recorded::default();
-    let mut line = Vec::new();
+    if f.metadata().ok()?.len() > file_cap {
+        return None;
+    }
     let mut r = BufReader::new(f);
+    let (mut out, mut line, mut total) = (Recorded::default(), Vec::new(), 0u64);
+    let ours = |l: &[u8]| l.starts_with(br#"{"type":"permission.set_mode""#) || l.starts_with(br#"{"type":"plan_mode."#);
     loop {
         line.clear();
-        if r.read_until(b'\n', &mut line).ok()? == 0 {
+        let n = (&mut r).take(line_cap as u64 + 1).read_until(b'\n', &mut line).ok()?;
+        if n == 0 {
             return Some(out);
         }
-        if line.starts_with(br#"{"type":"permission.set_mode""#) || line.starts_with(br#"{"type":"plan_mode."#) {
+        total += n as u64;
+        if line.len() > line_cap && line.last() != Some(&b'\n') {
+            if ours(&line) {
+                return None;
+            }
+            // the rest of the line, never held
+            loop {
+                let buf = r.fill_buf().ok()?;
+                if buf.is_empty() {
+                    return Some(out);
+                }
+                let (used, end) = match buf.iter().position(|b| *b == b'\n') {
+                    Some(i) => (i + 1, true),
+                    None => (buf.len(), false),
+                };
+                r.consume(used);
+                total += used as u64;
+                if end {
+                    break;
+                }
+            }
+        } else if ours(&line) {
             take(&mut out, &String::from_utf8_lossy(&line));
+        }
+        // the file grew while it was read
+        if total > file_cap {
+            return None;
         }
     }
 }
