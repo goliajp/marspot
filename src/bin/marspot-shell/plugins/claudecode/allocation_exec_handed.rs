@@ -99,6 +99,14 @@ pub(in crate::plugins::claudecode) fn tell(t: Told) {
     s.told.push(t);
 }
 
+/// The inbox took `sid`'s published notice (a test pane has no inbox).
+#[cfg(test)]
+pub(in crate::plugins::claudecode) fn deliver_told(sid: u64) {
+    for t in shared().told.iter().filter(|t| t.sid == sid) {
+        t.delivered.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 /// The refusal path took `sid`'s notice over and the executor has not
 /// heard yet: it neither orders nor tells the pane.
 pub(super) fn is_handed(sid: u64) -> bool {

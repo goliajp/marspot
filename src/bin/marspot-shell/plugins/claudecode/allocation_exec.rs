@@ -82,7 +82,7 @@ pub(in crate::plugins::claudecode) use follow::{counting, started};
 pub(in crate::plugins::claudecode) use handed::{picked, picked_now, picked_sids, refusal_told, refusing, take_over};
 pub(in crate::plugins::claudecode) use person::Person;
 #[cfg(test)]
-pub(in crate::plugins::claudecode) use handed::{Told, tell};
+pub(in crate::plugins::claudecode) use handed::{Told, deliver_told, tell};
 #[cfg(test)]
 pub(in crate::plugins::claudecode) use follow::take_counting;
 pub(in crate::plugins::claudecode) use timed::{open_at, open_word, publish_open};

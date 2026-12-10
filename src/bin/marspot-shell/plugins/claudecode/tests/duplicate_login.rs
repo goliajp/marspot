@@ -6,6 +6,7 @@
 use marspot_term::id_hash::IdMap;
 use super::*;
 use crate::plugins::claudecode::allocation_adapter::{Allocation, events_dir};
+use crate::plugins::claudecode::allocation_exec::Order;
 use crate::plugins::claudecode::allocation_inputs::snapshot;
 
 /// 2026-11-05 00:00 UTC, when the feed below was written.
@@ -135,15 +136,50 @@ fn lines(host: &FakeHost, tag: &str) -> Vec<String> {
     host.logged.lock().unwrap().iter().filter(|(e, _)| e == tag).map(|(_, l)| l.clone()).collect()
 }
 
+/// The planner's executor, live at C, watching pane 80's switch from the
+/// account P3 to P5 over the worker's snapshot of `result`: it tells the
+/// pane at `now`, the inbox takes the notice, and a minute later it
+/// orders the switch.  The orders and what it logged.
+fn executor_orders(result: &ScanResult, now: i64) -> (Vec<Order>, Vec<(&'static str, String)>) {
+    use crate::plugins::claudecode::allocation_exec::{Exec, Person, Scan, Watch, deliver_told};
+    use crate::plugins::claudecode::worker_loop::holds;
+    use marspot_agent::sched::level2::Limits;
+    use marspot_agent::sched::level2::exec::{NOTICE_S, Watched};
+    use marspot_agent::sched::level2::ladder::{Ladder, Step};
+    let state = marspot::paths::state_root();
+    let mut a = Allocation::new(events_dir(&state));
+    let mut x = Exec::load(&state, now);
+    x.ladder = Ladder { step: Step::C, ..Ladder::default() };
+    let w = Watched { open_at: now, dead_at: now + 4 * 3600, exempt: false, clean_per_h: 0.09, long_background: false, lost_work: 0.0, gain: 0.01, noticed_at: None };
+    let watches = [Watch { sid: 80, from: 3, to: 5, w }];
+    let sc = Scan { watches: &watches, lim: &Limits::BALANCED, unforeseen: 0, refused: &[], waits: &[], setting_live: true, person: Person::default(), full: 0 };
+    let held = holds(result, None);
+    let at = |t: i64| snapshot(result, &HashMap::new(), &IdMap::default(), t);
+    let mut log = Vec::new();
+    assert!(x.step(&mut a, &at(now), &held, &sc, &mut log).is_empty(), "the notice comes first: {log:?}");
+    deliver_told(80);
+    let orders = x.step(&mut a, &at(now + NOTICE_S), &held, &sc, &mut log);
+    (orders, log)
+}
+
 #[test]
 fn rebalance_a_pane_on_the_second_number_leaves_the_short_account_by_the_plan_s_order() {
+    use crate::plugins::claudecode::allocation_exec::say::SAID;
     let (_home, host, mut plugin, mut result) = on_second_number();
-    result.plan_orders = vec![crate::plugins::claudecode::allocation_exec::Order { sid: 80, from: 3, to: 5, noticed_at: None }];
+    SAID.with(|s| s.borrow_mut().clear());
+    let now = crate::plugins::claudecode::rooms::unix_now();
+    let (orders, log) = executor_orders(&result, now);
+    assert_eq!(orders, [Order { sid: 80, from: 3, to: 5, noticed_at: Some(now) }], "{log:?}");
+    let said = SAID.with(|s| s.borrow().clone());
+    assert!(said.len() == 1 && (said[0].0, said[0].1) == (80, 7) && said[0].2.contains("从账号 P7 切换到 P5"), "{said:?}");
+    let ordered: Vec<&String> = log.iter().filter(|(t, _)| *t == "sched.switch.order").map(|(_, l)| l).collect();
+    assert!(ordered.len() == 1 && ordered[0].starts_with("sid=80 P7 → P5 account=P3 "), "{log:?}");
+    result.plan_orders = orders;
     marspot::settings::set_for_test(marspot::settings::Settings { cc_rebalance: marspot::settings::Rebalance::Live, ..Default::default() });
     plugin.sweep_unusable_profiles(&host, &result);
     assert_eq!(host.submitted.lock().unwrap().len(), 1, "{:?}", host.logged.lock().unwrap());
     assert!(host.sent.lock().unwrap()[0].1.contains(".claude-profile-5"));
-    assert_eq!(lines(&host, "sched.switch.done"), ["sid=80 P7 → P5 timed"]);
+    assert_eq!(lines(&host, "sched.switch.done"), ["sid=80 P7 → P5 account=P3 timed"]);
 }
 
 #[test]
