@@ -21,7 +21,7 @@ fn told(out: &Out, pane: &str) -> Vec<String> {
 }
 
 #[test]
-fn what_a_closed_pane_never_started_fails_at_once_and_its_sender_hears_once() {
+fn what_a_closed_pane_never_started_fails_after_the_grace_and_its_sender_hears_once() {
     let mut t = T::new();
     t.send("q1", A, R, None);
     t.send("q2", A, R, None);
