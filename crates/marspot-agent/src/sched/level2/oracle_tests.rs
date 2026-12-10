@@ -72,9 +72,10 @@ fn exhaustive(i: &Input) -> Option<(Cost, Cost)> {
     if opts.iter().map(Vec::len).product::<usize>() > JOINT {
         return None;
     }
+    let idle_refusals = sim.run(&ctx, &vec![Sched::STAY; i.panes.len()], 0).refusals;
     let mut cost = |s: &[Sched]| {
         let t = sim.run(&ctx, s, 0);
-        Cost { money: t.money, eff: t.eff, totals: t }
+        Cost { money: t.money, eff: t.eff, totals: t, excess: t.excess(idle_refusals) }
     };
     let idle = cost(&vec![Sched::STAY; i.panes.len()]);
     let mut best = idle;
@@ -94,7 +95,7 @@ fn exhaustive(i: &Input) -> Option<(Cost, Cost)> {
         }
         break;
     }
-    let gains = idle.money - best.money >= MIN_GAIN || (best.money <= idle.money + 1e-9 && idle.eff - best.eff >= MIN_GAIN_EFF);
+    let gains = (idle.money - best.money >= MIN_GAIN || (best.money <= idle.money + 1e-9 && idle.eff - best.eff >= MIN_GAIN_EFF)) && best.excess == 0;
     Some((if gains { best } else { idle }, idle))
 }
 

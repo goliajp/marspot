@@ -21,7 +21,8 @@
 //!
 //! With at most six movable panes of at most four targets each, their
 //! joint choices are enumerated instead (`mode=exact`: no schedule of
-//! the planner's is cheaper); else, with at most six active panes, theirs
+//! the planner's has fewer target refusals beyond those it averts
+//! (`Cost::excess`) or, with as few, is cheaper); else, with at most six active panes, theirs
 //! alone (`mode=active`: the other panes stay as they are but for step 6).  The fleet's
 //! daily count and the notices an hour are met by a charge per counted
 //! switch (`fit`).
@@ -50,10 +51,31 @@ pub(super) struct Cost {
     pub money: f64,
     pub eff: f64,
     pub totals: Totals,
+    /// `Totals::excess` against the search's idle plan.
+    pub excess: u16,
 }
 
+/// Fewer target refusals not paid for by refusals averted against doing
+/// nothing (`Cost::excess`) come first, whatever the money.  The plan
+/// foresees such a refusal itself; what the move saves is week lapsing
+/// at the target's renewal, which in the closed loop lapsed on another
+/// account instead, while the refusal was paid in full.  A move that
+/// refuses on its target no more panes than it averts elsewhere is
+/// ranked by money as before.
 pub(super) fn better(a: &Cost, b: &Cost) -> bool {
-    if (a.money - b.money).abs() > NOISE { a.money < b.money } else { a.eff < b.eff - NOISE }
+    if a.excess != b.excess {
+        a.excess < b.excess
+    } else if (a.money - b.money).abs() > NOISE {
+        a.money < b.money
+    } else {
+        a.eff < b.eff - NOISE
+    }
+}
+
+/// Two costs are equal within `TIE` in money and in everything ranked
+/// before it.
+pub(super) fn tie(a: &Cost, b: &Cost) -> bool {
+    a.excess == b.excess && (a.money - b.money).abs() <= TIE && (a.eff - b.eff).abs() <= NOISE
 }
 
 pub(super) struct Eval<'a, 'b> {
@@ -61,6 +83,8 @@ pub(super) struct Eval<'a, 'b> {
     pub sim: Sim,
     pub charge: f64,
     pub tally: Tally,
+    /// Panes refused by doing nothing; 0 until the search costs it.
+    pub idle_refusals: u16,
 }
 
 impl<'a, 'b> Eval<'a, 'b> {
@@ -80,7 +104,7 @@ impl<'a, 'b> Eval<'a, 'b> {
     pub fn cost(&mut self, s: &[Sched]) -> Cost {
         let totals = self.sim.run(&self.ctx, s, 0);
         let past = self.counted(s).saturating_sub(self.input().fleet_left) as f64 * self.input().limits.past_day;
-        Cost { money: totals.money + self.charge * self.counted(s) as f64 + past, eff: totals.eff, totals }
+        Cost { money: totals.money + self.charge * self.counted(s) as f64 + past, eff: totals.eff, totals, excess: totals.excess(self.idle_refusals) }
     }
 
     /// Switch `h` of pane `p` averts a refusal within `EXEMPT_H`.
@@ -128,8 +152,7 @@ impl<'a, 'b> Eval<'a, 'b> {
             return false;
         }
         let c = self.cost(cur);
-        let tie = (c.money - cost.money).abs() <= TIE && (c.eff - cost.eff).abs() <= NOISE;
-        let keep = if tie { key(self.input(), &s) < key(self.input(), &was) } else { better(&c, cost) };
+        let keep = if tie(&c, cost) { key(self.input(), &s) < key(self.input(), &was) } else { better(&c, cost) };
         if keep {
             *cost = c;
         } else {
@@ -143,9 +166,13 @@ pub(super) fn run(input: &Input, start: Option<&[Sched]>) -> Plan {
     let g = Grid::new(input);
     let ctx = Ctx::new(input, &g);
     let sim = Sim::new(&ctx);
-    let mut e = Eval { ctx, sim, charge: 0.0, tally: Tally::default() };
+    let mut e = Eval { ctx, sim, charge: 0.0, tally: Tally::default(), idle_refusals: 0 };
     let n = input.panes.len();
     let idle = vec![Sched::STAY; n];
+    // nothing moves, so nothing is refused on a target: its excess is 0
+    let idle_cost = e.cost(&idle);
+    e.idle_refusals = idle_cost.totals.refusals;
+    e.mark(Stage::Finish);
     let mut start: Vec<Sched> = start.filter(|s| s.len() == n).map(<[Sched]>::to_vec).unwrap_or_else(|| idle.clone());
     for (p, s) in start.iter_mut().enumerate() {
         if !g.in_time(p, s) {
@@ -160,10 +187,10 @@ pub(super) fn run(input: &Input, start: Option<&[Sched]>) -> Plan {
     e.charge = 0.0;
     prune(&mut e, &mut best);
     e.mark(Stage::Prune);
-    let idle_cost = e.cost(&idle);
     let c = e.cost(&best);
     let soon = |p: usize| e.exempt(p, &best[p], 0);
     let gains = idle_cost.money - c.money >= MIN_GAIN || (c.money <= idle_cost.money + NOISE && idle_cost.eff - c.eff >= MIN_GAIN_EFF) || super::averts::averts(input, &g, (&best, &c.totals), (&idle, &idle_cost.totals), soon, false);
+    let gains = gains && c.excess == 0;
     if !gains {
         best = idle;
     }
@@ -297,8 +324,9 @@ pub(super) fn evaluate(input: &Input, scheds: &[Sched]) -> Plan {
 pub(super) fn evaluate_on(input: &Input, g: &Grid, scheds: &[Sched], kept: &[(u64, u8, f64, f64)]) -> Plan {
     let ctx = Ctx::new(input, g);
     let sim = Sim::new(&ctx);
-    let mut e = Eval { ctx, sim, charge: 0.0, tally: Tally::default() };
+    let mut e = Eval { ctx, sim, charge: 0.0, tally: Tally::default(), idle_refusals: 0 };
     let idle = e.cost(&vec![Sched::STAY; input.panes.len()]).totals;
+    e.idle_refusals = idle.refusals;
     super::finish::plan(&mut e, scheds, Mode::Search, 0, 0.0, idle, kept)
 }
 

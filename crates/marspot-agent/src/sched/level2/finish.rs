@@ -115,6 +115,23 @@ fn gain(e: &mut Eval, best: &[Sched], p: usize, h: usize, with: &Totals) -> (f64
     let mut without = best.to_vec();
     without[p].n = h as u8;
     let t = e.sim.run(&e.ctx, &without, 0);
+    #[cfg(test)]
+    {
+        let own = e.sim.refused.iter().find(|r| r.0 == p).map(|r| r.1);
+        let pi = e.input().pi;
+        let d = [
+            t.lapsed - with.lapsed,
+            t.lapse_after - with.lapse_after,
+            with.left_value - t.left_value,
+            pi * (t.reserve_taken - with.reserve_taken),
+            t.rewrites + t.lost_work - with.rewrites - with.lost_work,
+            t.refused - with.refused,
+            t.unserved - with.unserved,
+            t.money - with.money,
+            t.eff - with.eff,
+        ];
+        super::loop_diag::claim(e.input().panes[p].sid, h, own, d);
+    }
     (t.money - with.money, t.eff - with.eff)
 }
 

@@ -23,4 +23,18 @@ pub struct Totals {
     pub eff: f64,
     pub refusals: u16,
     pub switches: u16,
+    /// Refusals of a pane on an account its schedule moved it to, for
+    /// the restricted window while the week still holds, when the
+    /// window is priced (`FableGuard::Price`).
+    pub target_refusals: u16,
+}
+
+impl Totals {
+    /// Target refusals not paid for by refusals the plan averts against
+    /// doing nothing, which refuses `idle_refusals` panes.  It depends on
+    /// the plan alone once the idle plan is fixed, so ranking by it first
+    /// keeps the order transitive.
+    pub fn excess(&self, idle_refusals: u16) -> u16 {
+        self.target_refusals.saturating_sub(idle_refusals.saturating_sub(self.refusals))
+    }
 }

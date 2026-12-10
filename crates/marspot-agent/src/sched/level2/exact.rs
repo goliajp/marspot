@@ -2,16 +2,17 @@
 //! targets each, every joint choice among staying and each pane's
 //! proposals (a switch at its first allowed moment or at the last
 //! moment before its account empties, a return at a renewal, or both)
-//! is simulated and the cheapest kept, at most 1024 of them: twice the
+//! is simulated and the one with the fewest target refusals beyond
+//! those it averts (`Cost::excess`), then the cheapest, kept, at most 1024 of them: twice the
 //! 512 one switch time per target would need, since each target can be
 //! taken at two times.  Panes outside the active set keep their
-//! schedules.  Two choices equal in money within `TIE` go by the order
+//! schedules.  Two choices equal in excess and in money within `TIE` go by the order
 //! among equals, pane by pane: staying first, then the earlier renewal.
 
 use super::propose::{allowed, candidates, key};
 use super::lapse_fill::overfills;
-use super::search::{Cost, Eval, better};
-use super::{Sched, TIE};
+use super::search::{Cost, Eval, better, tie};
+use super::Sched;
 
 pub const PANES: usize = 6;
 pub const TARGETS: usize = 4;
@@ -61,8 +62,7 @@ pub(super) fn run(e: &mut Eval, cur: &[Sched], active: &[usize]) -> Option<Vec<S
         }
         let c = e.cost(&s);
         let wins = best.as_ref().is_none_or(|b| {
-            let tie = (c.money - b.0.money).abs() <= TIE && (c.eff - b.0.eff).abs() <= 1e-9;
-            if tie { keys(e, &s, active) < keys(e, &b.1, active) } else { better(&c, &b.0) }
+            if tie(&c, &b.0) { keys(e, &s, active) < keys(e, &b.1, active) } else { better(&c, &b.0) }
         });
         if wins {
             best = Some((c, s.clone()));

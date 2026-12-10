@@ -52,6 +52,12 @@ impl Sim {
             let p = &c.input.panes[k];
             let Some(j) = self.at.on[k] else { continue };
             t.refusals += 1;
+            // refused for the restricted window on the account its schedule
+            // moved it to, the week still holding; under protection the
+            // window runs out on unattended panes by design
+            if std::mem::take(&mut self.moved[k]) && c.input.limits.fable == FableGuard::Price && self.serves(c, j, false) {
+                t.target_refusals += 1;
+            }
             let attended = p.attended && c.input.limits.fable != FableGuard::Price;
             t.refused += p.rewrite + c.input.limits.refusal_extra + if attended { ATTENDED_REFUSAL } else { 0.0 };
             t.eff += STALL_REFUSAL_H;

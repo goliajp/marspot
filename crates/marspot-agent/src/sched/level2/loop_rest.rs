@@ -85,6 +85,7 @@ pub(super) fn rest(read: &Read, panes: &mut [P], k: usize, now: i64, policy: Pol
             let day = panes.iter().flat_map(|x| x.planned.iter()).filter(|at| now - **at < 86_400).count();
             if let Some((to, _)) = waste::decide(&q, &l, mover(p, now, bias), p.on, Some(KAPPA), &kind, day, &PARAMS) {
                 panes[k].planned.push(now);
+                super::loop_diag::switched(now, k, to, false);
                 switch(panes, k, to, now, pricing, w);
             }
         }
@@ -98,6 +99,7 @@ pub(super) fn rest(read: &Read, panes: &mut [P], k: usize, now: i64, policy: Pol
                 w.short_stay += 1;
             }
             panes[k].planned.push(now);
+            super::loop_diag::switched(now, k, s.to, true);
             switch(panes, k, s.to, now, pricing, w);
         }
     }
