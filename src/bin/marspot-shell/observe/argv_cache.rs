@@ -80,9 +80,15 @@ mod tests {
     #[test]
     fn the_argv_cache_reads_a_child_again_once_it_has_execed() {
         let fifo = std::env::temp_dir().join(format!("mo-argv-exec-{}", std::process::id()));
-        let _ = std::fs::remove_file(&fifo);
-        assert!(std::process::Command::new("/usr/bin/mkfifo").arg(&fifo).status().unwrap().success());
-        let script = format!("(read x < {}; exec /bin/bash -c 'sleep 30; :') & wait", fifo.display());
+        let hold = std::env::temp_dir().join(format!("mo-argv-hold-{}", std::process::id()));
+        for f in [&fifo, &hold] {
+            let _ = std::fs::remove_file(f);
+            assert!(std::process::Command::new("/usr/bin/mkfifo").arg(f).status().unwrap().success());
+        }
+        // after its exec the child blocks in bash itself, opening a fifo
+        // nobody writes, and forks nothing: a fork racing the group kill
+        // at the end can leave a process outside the group
+        let script = format!("(read x < {}; exec /bin/bash -c 'read y < {}') & wait", fifo.display(), hold.display());
         let mut cmd = std::process::Command::new("/bin/bash");
         cmd.arg0("claude").args(["-c", &script]).process_group(0);
         let parent = marspot_term::test_env::ChildGuard::group(cmd.spawn().unwrap());
@@ -96,6 +102,7 @@ mod tests {
         let after = execed.as_ref().and_then(|r| cache.get(r));
         drop(parent);
         let _ = std::fs::remove_file(&fifo);
+        let _ = std::fs::remove_file(&hold);
         assert!(!held.execed, "a fork has not exec'd");
         assert_eq!(before.first().map(String::as_str), Some("claude"), "the fork carries its parent's argv");
         let execed = execed.expect("the child exec'd bash");
