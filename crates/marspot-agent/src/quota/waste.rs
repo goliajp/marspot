@@ -197,6 +197,11 @@ pub fn forecast(q: &Quant, load: &Load, extra: Option<(Mover, f64)>, kappa: Opti
     if let Some((m, _)) = extra {
         mx.add_mover(m, 1.0);
     }
+    // a load that cannot spend a full window within its five hours never
+    // meets the cap once a full window runs: the renewals after the first
+    // change nothing, so the run stops stepping them
+    let most = load.restricted.max(0.0) + load.plain.max(0.0) + mx.restricted.max(0.0) + mx.plain.max(0.0);
+    let never_binds = q.five.is_some_and(|w| w.out_of_reach(most));
     // no week is longer than this; a later renewal is a reading gone wrong
     let mut week = q.t.clamp(0.0, WEEK_H);
     let mut window = q.tf.clamp(0.0, WEEK_H);
@@ -228,8 +233,7 @@ pub fn forecast(q: &Quant, load: &Load, extra: Option<(Mover, f64)>, kappa: Opti
         if let Some(w) = q.five
             && five <= at
         {
-            run.c = w.full;
-            five += FIVE_H;
+            (run.c, five) = if never_binds { (f64::INFINITY, f64::INFINITY) } else { (w.full, five + FIVE_H) };
         }
         if at >= span {
             break;

@@ -156,6 +156,12 @@ impl FiveHour {
     pub fn fill(&self) -> f64 {
         self.full / FIVE_H
     }
+
+    /// Work drawing at most `rate` an hour cannot spend a full window
+    /// within its five hours, so a full window never caps it.
+    pub fn out_of_reach(&self, rate: f64) -> bool {
+        rate * FIVE_H < self.full - EPS
+    }
 }
 
 impl Quant {

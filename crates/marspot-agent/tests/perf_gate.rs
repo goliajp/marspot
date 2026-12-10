@@ -6,7 +6,7 @@
 use marspot_agent::quota::choose::Mover;
 use marspot_agent::quota::replay::{Inputs, Kind, Rule};
 use marspot_agent::quota::waste::forecast;
-use marspot_agent::quota::{Class, KAPPA_FABLE, Quant};
+use marspot_agent::quota::{Class, KAPPA_FABLE, Load, Quant};
 use marspot_agent::sched::price::{Pool, pool};
 use marspot_agent::sched::state::State;
 use marspot_agent::sched::{POLICY, Terms, alloc, choose, level2, price};
@@ -18,7 +18,7 @@ mod on_core;
 use on_core::OnCore;
 
 mod gate;
-use gate::{accounts, five_hour, loads, p95, within};
+use gate::{accounts, binding, five_hour, loads, p95, within};
 
 /// One scan's decisions: 64 panes, 16 accounts priced, 8 candidates
 /// each.  Budget per decision.
@@ -60,17 +60,29 @@ fn sched_decide_perf_gate() {
     within("sched decide", p, DECIDE_BUDGET);
 }
 
-/// The same with four of the 16 accounts behind a five-hour window (each
-/// forecast also steps at every renewal).  Budget per decision.
+/// The same with four of the 16 accounts behind a five-hour window,
+/// their loads too light to spend a full window: a forecast steps the
+/// window's first renewal and no later one.  Budget per decision.
 const ALLOC_FIVE_BUDGET: Duration = Duration::from_nanos(205_002);
 
+/// The same windows with loads on them that spend a full window in under
+/// five hours: each of their forecasts steps every renewal over its span.
+/// Budget per decision.
+const ALLOC_FIVE_BINDS_BUDGET: Duration = Duration::from_nanos(198_000);
+
+/// The windows that bind against the windowless decision timed in the
+/// same rounds: three times the largest ratio measured.
+const ALLOC_FIVE_BINDS_RATIO: f64 = 8.64;
+/// The pane every timed decision places, weeks an hour.
+const MOVER_RATE: f64 = 0.004;
+
 fn alloc_p95(accounts: Vec<Quant>) -> Duration {
-    alloc_p95s(&[accounts])[0]
+    alloc_p95s(&[(accounts, loads(16))])[0]
 }
 
 /// The P95 per decision of each fleet, the fleets timed in turn within
 /// every round so a spell of load on the host falls on all of them.
-fn alloc_p95s(fleets: &[Vec<Quant>]) -> Vec<Duration> {
+fn alloc_p95s(fleets: &[(Vec<Quant>, Vec<Load>)]) -> Vec<Duration> {
     let kind = Kind::Rest {
         keeper: false,
         since_move_h: None,
@@ -82,9 +94,9 @@ fn alloc_p95s(fleets: &[Vec<Quant>]) -> Vec<Duration> {
         keeps_restricted: false,
         moves_week: 0,
     };
-    let mover = Mover { class: Class::Restricted, rate: 0.004, tokens: Some(300_000), fable: None };
+    let mover = Mover { class: Class::Restricted, rate: MOVER_RATE, tokens: Some(300_000), fable: None };
     let inputs: Vec<Inputs> =
-        fleets.iter().map(|a| Inputs { accounts: a.clone(), b_f: 0.02, b_n: 0.08, kappa: Some(KAPPA_FABLE), loads: loads(16), mover, here: 3, kind: kind.clone() }).collect();
+        fleets.iter().map(|(a, l)| Inputs { accounts: a.clone(), b_f: 0.02, b_n: 0.08, kappa: Some(KAPPA_FABLE), loads: l.clone(), mover, here: 3, kind: kind.clone() }).collect();
     let mut times = vec![Vec::new(); inputs.len()];
     for _ in 0..1000 {
         for (i, t) in inputs.iter().zip(&mut times) {
@@ -110,12 +122,21 @@ fn sched_alloc_five_hour_perf_gate() {
     let (q, l) = (&a[0], &loads(1)[0]);
     let bare = Quant { five: None, ..q.clone() };
     assert_ne!(forecast(q, l, None, Some(KAPPA_FABLE), 200.0), forecast(&bare, l, None, Some(KAPPA_FABLE), 200.0));
-    // the windows about double a decision: held also at four times the same decision
-    // without them, timed here, so a slower window path fails whatever the host's speed
-    let [p, bare] = alloc_p95s(&[a, accounts(16)])[..] else { unreachable!() };
-    println!("sched alloc with five-hour windows P95 per decision {p:?} (none {bare:?}), budget {ALLOC_FIVE_BUDGET:?}");
+    // past their first renewal these windows are out of the loads' reach and cost
+    // nothing: held also at four times the same decision without them, timed here,
+    // so a slower window path fails whatever the host's speed
+    assert!(a.iter().zip(loads(16)).all(|(q, l)| q.five.is_none_or(|w| w.out_of_reach(l.total() + MOVER_RATE))));
+    // the third fleet's windowed loads reach a full window, so every forecast
+    // steps each renewal: the path the shortcut skips is timed there
+    let heavy = binding(loads(16));
+    assert!(a.iter().zip(&heavy).all(|(q, l)| q.five.is_none_or(|w| !w.out_of_reach(l.total()))));
+    let fleets = [(a.clone(), loads(16)), (accounts(16), loads(16)), (a, heavy)];
+    let [p, bare, binds] = alloc_p95s(&fleets)[..] else { unreachable!() };
+    println!("sched alloc with five-hour windows P95 per decision {p:?} (none {bare:?}, binding {binds:?}), budgets {ALLOC_FIVE_BUDGET:?}, {ALLOC_FIVE_BINDS_BUDGET:?}");
     within("sched alloc five-hour", p, ALLOC_FIVE_BUDGET);
     within("sched alloc five-hour against none", p, bare * 4);
+    within("sched alloc binding five-hour", binds, ALLOC_FIVE_BINDS_BUDGET);
+    within("sched alloc binding five-hour against none", binds, bare.mul_f64(ALLOC_FIVE_BINDS_RATIO));
 }
 
 #[test]

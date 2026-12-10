@@ -6,7 +6,7 @@
 use super::choose::{MUST_LAST_H, Mover};
 use super::replay::{Inputs, Kind, Why};
 use super::waste::{PARAMS, decide, forecast, pick};
-use super::{Class, FIVE_FULL, FiveHour, KAPPA_FABLE, Load, Quant};
+use super::{Class, EPS, FIVE_FULL, FIVE_H, FiveHour, KAPPA_FABLE, Load, Quant};
 
 /// P11 at its first reading, 2026-12-09 22:24:25Z: nothing used, the week
 /// renewing at 12:00Z (13.59 h on) and the five hours at 03:20Z (4.93 h on).
@@ -121,6 +121,59 @@ fn alloc_waste_five_hour_window_bounds_what_an_account_uses_before_it_renews() {
     let renewed = Quant { five: Some(FiveHour { left: 0.0, renews_h: 0.0, full: FIVE_FULL }), ..p11(None) };
     let o = forecast(&renewed, &Load::default(), Some((plain(0.1), 5.0)), Some(KAPPA_FABLE), 5.0);
     assert!((o.extra_used - FIVE_FULL).abs() < 1e-9 && o.out_plain.is_none(), "{o:?}");
+}
+
+/// A load that cannot spend a full window in five hours never meets the
+/// cap after the window first renews, however long the span; one that can
+/// meets it at every renewal.
+#[test]
+fn alloc_waste_five_hour_window_out_of_a_loads_reach_changes_nothing_after_it_renews() {
+    let light = Load { restricted: 0.01, plain: 0.03 };
+    let span = 3.0 * 168.0;
+    let none = forecast(&p11(None), &light, Some((plain(0.01), 30.0)), Some(KAPPA_FABLE), span);
+    let full = FiveHour { left: FIVE_FULL, renews_h: 2.0, full: FIVE_FULL };
+    let windowed = forecast(&p11(Some(full)), &light, Some((plain(0.01), 30.0)), Some(KAPPA_FABLE), span);
+    for (a, b) in [(none.w7, windowed.w7), (none.wf, windowed.wf), (none.extra_used, windowed.extra_used)] {
+        assert!((a - b).abs() < 1e-9, "{none:?} against {windowed:?}");
+    }
+    assert_eq!((none.out_plain.is_some(), none.out_restricted.is_some()), (windowed.out_plain.is_some(), windowed.out_restricted.is_some()));
+    // 0.07 an hour spends a window in about 4.1 h: each of the two windows
+    // of a ten-hour week serves 0.29, so 1 - 0.58 lapses
+    let q = Quant { t: 10.0, tf: 10.0, five: Some(FiveHour { left: FIVE_FULL, renews_h: 5.0, full: FIVE_FULL }), ..p11(None) };
+    let o = forecast(&q, &Load { restricted: 0.0, plain: 0.05 }, Some((plain(0.02), 10.0)), Some(KAPPA_FABLE), 10.0);
+    assert!((o.w7 - (1.0 - 2.0 * FIVE_FULL)).abs() < 1e-9, "{o:?}");
+}
+
+/// The rate a window is out of reach of counts every class on the
+/// account and the extra pane: 0.05 an hour of the restricted model and
+/// a pane of 0.02 spend a window in about 4.1 h, though the plain part
+/// alone never could.
+#[test]
+fn alloc_waste_five_hour_window_reach_counts_the_restricted_load() {
+    let q = Quant { t: 10.0, tf: 10.0, five: Some(FiveHour { left: FIVE_FULL, renews_h: 5.0, full: FIVE_FULL }), ..p11(None) };
+    let o = forecast(&q, &Load { restricted: 0.05, plain: 0.0 }, Some((plain(0.02), 10.0)), Some(KAPPA_FABLE), 10.0);
+    assert!((o.w7 - (1.0 - 2.0 * FIVE_FULL)).abs() < 1e-9, "{o:?}");
+}
+
+/// Either side of a window's fill: just above it each of the three
+/// windows of a fifteen-hour week serves its 0.29 and the rest lapses;
+/// just below it the windows change nothing.
+#[test]
+fn alloc_waste_five_hour_window_reach_turns_at_a_full_window_in_five_hours() {
+    let window = FiveHour { left: FIVE_FULL, renews_h: 5.0, full: FIVE_FULL };
+    let q = Quant { t: 15.0, tf: 15.0, five: Some(window), ..p11(None) };
+    let fill = FIVE_FULL / FIVE_H;
+    let above = forecast(&q, &Load { restricted: 0.0, plain: fill + 0.002 }, None, Some(KAPPA_FABLE), 15.0);
+    assert!((above.w7 - (1.0 - 3.0 * FIVE_FULL)).abs() < 1e-9, "{above:?}");
+    let below = Load { restricted: 0.0, plain: fill - 0.002 };
+    let (o, none) = (forecast(&q, &below, None, Some(KAPPA_FABLE), 15.0), forecast(&Quant { five: None, ..q.clone() }, &below, None, Some(KAPPA_FABLE), 15.0));
+    assert!((o.w7 - none.w7).abs() < 1e-9 && (o.w7 - (1.0 - 15.0 * below.plain)).abs() < 1e-9, "{o:?} against {none:?}");
+    // the predicate itself, at the margin: a rate that spends a full window
+    // to within `EPS` in five hours still counts as reaching it
+    let edge = (FIVE_FULL - EPS) / FIVE_H;
+    assert_eq!(edge * FIVE_H, FIVE_FULL - EPS);
+    assert!(!window.out_of_reach(edge) && !window.out_of_reach(fill));
+    assert!(window.out_of_reach((FIVE_FULL - 1.5 * EPS) / FIVE_H));
 }
 
 /// P11's shape: renewing in 13.6 h, a five-hour window, empty.  Today's

@@ -21,6 +21,16 @@ pub fn loads(n: usize) -> Vec<Load> {
     (0..n).map(|i| Load { restricted: 0.002 * (i % 3) as f64, plain: 0.004 + 0.001 * (i % 5) as f64 }).collect()
 }
 
+/// `loads` with every fourth account, those `five_hour` puts behind a
+/// window, drawing 0.07 an hour: 0.35 every five hours, past a full
+/// window, so the window caps them at every renewal.
+pub fn binding(mut l: Vec<Load>) -> Vec<Load> {
+    for x in l.iter_mut().step_by(4) {
+        *x = Load { restricted: 0.01, plain: 0.06 };
+    }
+    l
+}
+
 /// A wall-clock budget holds on the machines it was measured against,
 /// which are macOS arm64 ones.  A hosted CI runner (`CI` set) is shared
 /// and of unknown speed, and another platform is another machine: there
