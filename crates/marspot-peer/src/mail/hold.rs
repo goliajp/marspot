@@ -17,7 +17,7 @@ use super::step::{Cx, Submit};
 pub const MAX_HELD: usize = 32;
 
 /// Whether the frame `line` is a turn's text marspot relays as an answer.
-fn relayed(line: &str) -> bool {
+pub(super) fn relayed(line: &str) -> bool {
     let Ok(Inbound::User(f)) = frame::parse_line(line.trim_end()) else { return false };
     envelope::parse(&f.content).and_then(|e| e.from_plugin).as_deref() == Some(super::letter::RELAY_PLUGIN)
 }

@@ -134,6 +134,11 @@ impl Mail {
             // another notice
             return;
         }
+        if m.relay && closed == Some(m.to.as_str()) {
+            // the shell relayed it around the record: as above, nobody sent it
+            eprintln!("marspot-mail: relayed turn text {} dropped: {reason}", short(id));
+            return;
+        }
         if m.from_pane() && closed != Some(m.from.as_str()) {
             self.notice(cx, &m.from, format!("marspot: your message {} to {} failed: {reason}. It was not delivered; send it again if it is still needed", short(id), label(&self.names, &m.to)));
         }

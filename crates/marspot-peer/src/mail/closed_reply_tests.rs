@@ -5,7 +5,7 @@
 use super::event::{Ev, Kind};
 use super::machine::Phase;
 use super::machine_tests::{A, R, T, accepted, delivers};
-use super::step::{Effect, Input, Out};
+use super::step::{Effect, Input, Out, Submit};
 
 fn failed(out: &Out, id: &str) -> bool {
     out.events.iter().any(|e| e.id == id && matches!(e.ev, Ev::Failed { .. }))
@@ -74,4 +74,34 @@ fn a_message_sent_to_a_pane_that_closed_still_fails_to_its_sender() {
     let notices = accepted(&out);
     assert!(notices.len() == 1 && notices[0].1 == Kind::Notice, "{out:?}");
     assert!(delivers(&out).iter().any(|(id, p, _)| p == R && *id == notices[0].0), "{out:?}");
+}
+
+/// A turn's text the shell relays itself (a Codex pane's fallback): a
+/// frame from R's address marked with marspot's relay plugin.
+fn relayed_frame(id: &str) -> Input {
+    use crate::envelope::{self, Header};
+    use crate::frame::{self, Priority};
+    let h = Header { from: "uds:/tmp/cc-socks/mp-abcdef-22.sock".into(), from_name: Some(R.into()), from_mode: None };
+    let content = envelope::encode_from_plugin(&h, Some(super::letter::RELAY_PLUGIN), "marspot-expect-reply: no\n(Relayed by marspot)\n\nthe answer");
+    let body = frame::user_line(&content, "uds:/tmp/cc-socks/mp-abcdef-22.sock", Priority::Next, id);
+    Input::Submit(Submit { id: id.into(), from: R.into(), to: A.into(), body, in_reply_to: None, expect_reply: false, name: None, refuse: None })
+}
+
+/// The shell's relayed frame for A, as a message of its own and as the
+/// answer to A's open question, fails untold when A's pane closes.
+#[test]
+fn a_frame_the_shell_relayed_to_a_pane_that_closed_is_dropped_untold() {
+    for asked in [false, true] {
+        let mut t = if asked { T::started() } else { T::new() };
+        let out = t.go(relayed_frame("r-1"));
+        let kind = if asked { Kind::Answer } else { Kind::Question };
+        assert_eq!(accepted(&out), [("r-1".to_string(), kind)], "asked={asked}");
+        assert!(t.mail.open["r-1"].relay, "asked={asked}");
+        let out = t.go(Input::PaneClosed { pane: A.into() });
+        assert!(failed(&out, "r-1"), "asked={asked}: {out:?}");
+        assert!(accepted(&out).is_empty() && delivers(&out).is_empty() && !shown(&out), "asked={asked}: {out:?}");
+    }
+    let mut t = T::new();
+    t.send("p", R, A, None);
+    assert!(!t.mail.open["p"].relay, "what R sent itself is no relay");
 }
