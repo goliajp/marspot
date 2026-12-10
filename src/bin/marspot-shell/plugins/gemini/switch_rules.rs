@@ -54,6 +54,7 @@ impl GeminiPlugin {
         }
         let files = [config_dir(root).join("oauth_creds.json")];
         let seen = login::seen_now("gemini", s, &mut self.guard.creds, &files, unix_now());
+        // gemini rewrites this file on its hourly token refresh too, so a refresh during a screen login completes that login
         self.guard.creds_written(sid, &files);
         self.guard.login(host, sid, profile, seen);
     }

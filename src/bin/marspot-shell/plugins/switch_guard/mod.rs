@@ -56,6 +56,8 @@ pub(crate) struct Guard {
     events: Option<EventLog>,
     /// What a pane shows; a test gives its own.
     pub(crate) screen: fn(u64) -> Option<String>,
+    /// The time now, in unix seconds; a test gives its own.
+    pub(crate) clock: fn() -> i64,
     /// gemini's and kimi's turn ends, as their hooks reported them.
     pub(crate) turns: turn_ends::HookTurns,
 }
@@ -72,6 +74,7 @@ impl Guard {
             protected: None,
             events: None,
             screen: |sid| marspot::pane_read::screen(sid, 0).ok(),
+            clock: unix_now,
             turns: turn_ends::HookTurns::default(),
         }
     }
@@ -90,7 +93,7 @@ impl Guard {
 
     fn fact(&mut self, host: &dyn PluginHost, sid: u64, kind: &str, profile: Option<u8>, detail: String) {
         let Some(log) = self.events.as_mut() else { return };
-        let ev = Event { at: unix_now(), sid, kind: kind.into(), profile, class: "-".into(), detail };
+        let ev = Event { at: (self.clock)(), sid, kind: kind.into(), profile, class: "-".into(), detail };
         if let Err(e) = log.append(&ev) {
             host.log(LogLevel::Warn, "alloc.events_failed", &format!("{e}"));
         }
@@ -105,7 +108,7 @@ impl Guard {
         }
         let Some(source) = source else { return };
         let started = (id.start_us / 1_000_000) as i64;
-        let at = if started > 0 { started } else { unix_now() };
+        let at = if started > 0 { started } else { (self.clock)() };
         self.holds.note(sid, at, By::Hand(id), profile);
         self.person_moved(host, sid, "started_by_hand");
         let detail = format!("occurred_at={at} pid={} start_us={} source={source}", id.pid, id.start_us);
@@ -117,7 +120,7 @@ impl Guard {
 
     /// The person switched pane `sid` to `profile` from its badge or menu.
     pub(crate) fn picked(&mut self, host: &dyn PluginHost, sid: u64, profile: u8) {
-        let at = unix_now();
+        let at = (self.clock)();
         self.holds.note(sid, at, By::Pick, Some(profile));
         self.person_moved(host, sid, "picked");
         self.fact(host, sid, "picked_by_hand", Some(profile), format!("occurred_at={at}"));
@@ -156,7 +159,7 @@ impl Guard {
     /// `profile`: a start or an end is said and written.  A login seen
     /// on the screen is looked for there again while it lasts.
     pub(crate) fn login(&mut self, host: &dyn PluginHost, sid: u64, profile: Option<u8>, seen: Option<(i64, &'static str)>) {
-        let now = unix_now();
+        let now = (self.clock)();
         let change = match seen {
             None if self.logins.by(sid) == Some("screen") => {
                 let shown = self.shown(sid);
@@ -196,7 +199,7 @@ impl Guard {
     /// Panes in a login flow not seen this pass, their agent gone: a
     /// screen login is over at once, any other ends in its own time.
     pub(crate) fn settle_logins(&mut self, host: &dyn PluginHost, seen: &[u64]) {
-        let now = unix_now();
+        let now = (self.clock)();
         for sid in self.logins.sids().into_iter().filter(|s| !seen.contains(s)) {
             let change = if self.logins.by(sid) == Some("screen") { self.logins.screen(sid, None, now) } else { self.logins.read(sid, None, now) };
             self.say_login(host, sid, None, change, now);
@@ -214,7 +217,7 @@ impl Guard {
             started_by_hand: held.and_then(|(by, at)| matches!(by, By::Hand(_)).then_some(at)),
             picked: held.and_then(|(by, at)| (by == By::Pick).then_some(at)),
             login_lapsed: lapsed,
-            at_work: at_work.then(unix_now),
+            at_work: at_work.then(self.clock),
         }
     }
 
@@ -224,7 +227,7 @@ impl Guard {
     pub(crate) fn judge(&mut self, host: &dyn PluginHost, sid: u64, row: Row, from: Option<u8>, p: &mut PersonState) -> Option<Permit> {
         let mut v = rules::may_move_unasked(row, p);
         if let Some(shown) = (matches!(v, Verdict::Move(_)) && p.logging_in.is_none()).then(|| self.shown(sid)).flatten() {
-            let now = unix_now();
+            let now = (self.clock)();
             self.login(host, sid, from, Some((now, "screen")));
             self.logins.screen(sid, Some(shown), now);
             p.logging_in = Some(now);

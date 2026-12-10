@@ -44,7 +44,7 @@ const ACCOUNTS: [(u8, f64); 3] = [(1, 0.95), (2, 0.96), (3, 0.97)];
 const ROLE: &str = "MARSPOT_TEST_EMBED_APP_SIDE";
 /// How long the app side keeps the lock in an even round after the
 /// host's start went out: long enough for the host's pick to reach it.
-const HOLD: Duration = Duration::from_millis(50);
+const HOLD: Duration = Duration::from_millis(100);
 
 fn readings(used: &[(u8, f64)]) -> Readings {
     let now = marspot_accounts::unix_now();
@@ -207,6 +207,7 @@ fn embed_app_and_host_never_overfill_an_account_and_dead_leases_are_removed() {
     let mut mine: VecDeque<u64> = VecDeque::new();
     let (mut placed, mut refused) = (0, 0);
     let mut host_windows = Vec::with_capacity(PICKS);
+    let mut host_took = Vec::with_capacity(PICKS);
     let app_alive = |app: &mut App| assert!(app.0.try_wait().unwrap().is_none(), "the app side exited");
     for i in 0..PICKS {
         // without this wait a slow-starting app side picks only after the
@@ -224,6 +225,7 @@ fn embed_app_and_host_never_overfill_an_account_and_dead_leases_are_removed() {
             });
         }
         let t0 = nanos();
+        let started = Instant::now();
         if app_first {
             std::fs::write(d.root().join("host-sent"), (i + 1).to_string()).unwrap();
         }
@@ -237,6 +239,7 @@ fn embed_app_and_host_never_overfill_an_account_and_dead_leases_are_removed() {
             None => panic!("{a}"),
         }
         host_windows.push((t0, nanos()));
+        host_took.push(started.elapsed());
         if mine.len() > KEEP || (refused > 0 && i % 2 == 1 && !mine.is_empty()) {
             let id = mine.pop_front().unwrap();
             assert!(h.cmd(&format!("end {id}")).starts_with("ok end"));
@@ -272,7 +275,7 @@ fn embed_app_and_host_never_overfill_an_account_and_dead_leases_are_removed() {
         .filter(|(i, (l, (_, h1)))| i % 2 == 0 && l.split_once(' ').unwrap().1.parse::<u128>().unwrap() > *h1)
         .map(|(i, _)| i)
         .collect();
-    let shortest = host_windows.iter().step_by(2).map(|(h0, h1)| h1 - h0).min().unwrap() / 1_000_000;
+    let shortest = host_took.iter().step_by(2).min().unwrap().as_millis();
     eprintln!("acceptance-7: rooms {rooms:?}, most leases seen {most:?} in {looks} looks; host placed {placed} refused {refused}; app placed {app_placed} refused {app_refused}; in {overlapped} of {PICKS} rounds the app side held the lock while the host's start was in flight; shortest even-round host start {shortest} ms");
     for (i, (m, r)) in most.iter().zip(&rooms).enumerate() {
         assert!(m <= r, "P{} held {m} leases, room for {r}", ACCOUNTS[i].0);
