@@ -27,7 +27,7 @@ pub(super) struct Forecasting {
     helpers_len: Option<u64>,
     /// The hour the forecast was last built in.
     built: Option<i64>,
-    said: String,
+    said: Vec<String>,
     last: Option<forecast::Forecast>,
 }
 
@@ -35,12 +35,12 @@ impl Forecasting {
     pub(super) fn new(state_root: &Path) -> Self {
         let hours_dir = events_dir(state_root).with_file_name("alloc_hours");
         let helpers_log = state_root.join("helpers").join("events.log");
-        Forecasting { facts: Facts::default(), tail: Tail::default(), started: false, hours_dir, helpers_log, helpers_len: None, built: None, said: String::new(), last: None }
+        Forecasting { facts: Facts::default(), tail: Tail::default(), started: false, hours_dir, helpers_log, helpers_len: None, built: None, said: Vec::new(), last: None }
     }
 
     /// One scan: fold the new facts; at the first scan of an hour build
-    /// the forecast for the live panes `live`.  The line when it changed.
-    pub(super) fn scan(&mut self, events: &EventLog, live: &[u64], now: i64) -> Option<String> {
+    /// the forecast for the live panes `live`.  Its parts when it changed.
+    pub(super) fn scan(&mut self, events: &EventLog, live: &[u64], now: i64) -> Option<Vec<String>> {
         if !self.started {
             self.started = true;
             for e in events.read_since(keep_from(now), now) {
@@ -61,11 +61,11 @@ impl Forecasting {
         self.facts.set_hours(allocation_hours::read_rows(&self.hours_dir));
         self.read_helpers();
         let built = forecast::build(&self.facts, now, live);
-        let line = built.line();
+        let lines = built.lines();
         self.last = Some(built);
-        (line != self.said).then(|| {
-            self.said = line.clone();
-            line
+        (lines != self.said).then(|| {
+            self.said = lines.clone();
+            lines
         })
     }
 

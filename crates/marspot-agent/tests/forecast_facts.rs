@@ -80,7 +80,7 @@ fn forecast_facts_band_covers_80_percent_per_class() {
     let k = kept();
     let f = all_at_once(&k);
     let fc = forecast::build(&f, k.now, &live(&f, k.now));
-    eprintln!("sched.forecast {}", fc.line());
+    eprintln!("sched.forecast {:?}", fc.lines());
     for c in 0..2 {
         for (what, b) in [("fleet", fc.fleet[c].band), ("pane", fc.pane_band[c])] {
             assert!(b.pairs >= 10, "{what} class {c}: {b:?}");
@@ -132,5 +132,5 @@ fn forecast_facts_rebuild_equals_hour_by_hour() {
     // deleting the derived forecast and building it again gives the same
     once.prune(k.now);
     assert_eq!(a, forecast::build(&once, k.now, &lv));
-    assert_eq!(a.line(), forecast::build(&once, k.now, &lv).line());
+    assert_eq!(a.lines(), forecast::build(&once, k.now, &lv).lines());
 }

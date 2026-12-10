@@ -28,7 +28,8 @@ pub struct Watched {
     pub exempt: bool,
     pub clean_per_h: f64,
     pub long_background: bool,
-    /// Background work a switch now would throw away, and what it gains, weeks.
+    /// The turn in flight a switch now would throw away beyond its
+    /// rewrite, and what it gains, weeks.
     pub lost_work: f64,
     pub gain: f64,
     /// When a notice for it went out.

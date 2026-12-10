@@ -13,7 +13,7 @@
 pub mod band;
 pub mod facts;
 pub mod level;
-mod line;
+pub mod line;
 pub mod rests;
 
 pub use band::{Band, BandFrom};

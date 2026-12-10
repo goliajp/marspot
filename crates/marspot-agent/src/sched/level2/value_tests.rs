@@ -184,14 +184,16 @@ fn sched_level2_value_measured_switch_is_its_rewrite_and_the_notice() {
     let a = roomy();
     let p = fleet();
     let i = input(&a, &p);
+    // the notice's minute at the pane's speed, once: it is the turn in flight
     let want = p[0].rewrite + RHO0 / 60.0;
+    assert!((p[0].lost_work - RHO0 / 60.0).abs() < 1e-15);
     assert!((switch_measured(&i, 0) - want).abs() < 1e-15);
-    // J's own charge is four times the rewrite and the resume, and a point
-    let charged = 4.0 * (p[0].rewrite + 0.05 * RHO0) + 0.01;
+    // J's own charge is four times the rewrite, the resume and the turn in flight, and a point
+    let charged = 4.0 * (p[0].rewrite + 0.05 * RHO0 + p[0].lost_work) + 0.01;
     assert!(charged > 10.0 * want, "{charged} {want}");
-    // the background work the restart kills is part of it, as at a refusal
+    // no minute is charged besides lost_work
     let mut p = fleet();
     p[0].lost_work = 0.002;
     let i = input(&a, &p);
-    assert!((switch_measured(&i, 0) - (want + 0.002)).abs() < 1e-15);
+    assert!((switch_measured(&i, 0) - (p[0].rewrite + 0.002)).abs() < 1e-15);
 }

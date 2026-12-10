@@ -16,10 +16,11 @@
 //! out under at what leaving costs.  A run-out the reading foresees is
 //! left at a rest before it comes (today's rule leaves an account that
 //! will not last two hours), so it costs a switch as measured: the
-//! rewrite, the notice's minute of the pane's work, the background work
-//! the restart kills.  Only a pane whose account is out now pays a
+//! rewrite and the turn in flight the restart cuts, the notice's minute
+//! of the pane's work.  Only a pane whose account is out now pays a
 //! refusal as measured: the rewrite, 67 seconds of the pane's work, an
-//! attended pane's owner waiting as long, the background work it kills.
+//! attended pane's owner waiting as long.  The refused request wrote
+//! nothing, so no turn in flight is thrown away there.
 //! Charging a foreseen run-out as a refusal would make every move that
 //! puts it off look worth the 7 seconds between the two, however far
 //! ahead it is.
@@ -37,7 +38,6 @@
 //! Helpers are passed as `extra`: counted where they are, never moved.
 //! Nothing here acts: the callers decide whether a move is made.
 
-use super::exec::NOTICE_S;
 use super::objective::{LOW, Q, REFUSAL_STALL_S};
 use super::v5_run;
 pub use super::v5_run::{Bands, FIVE_FULL, FIVE_H, Five, Fives, Spread, switch, waits};
@@ -54,13 +54,13 @@ pub fn scenarios() -> impl Iterator<Item = (Bands, f64)> {
 /// What one refusal of `p` costs as measured, weeks.
 pub fn refusal(p: &Pane) -> f64 {
     let att = if p.attended { 2.0 } else { 1.0 };
-    p.rewrite + REFUSAL_STALL_S / 3600.0 * att * (p.speed[0] + p.speed[1]) + p.lost_work
+    p.rewrite + REFUSAL_STALL_S / 3600.0 * att * (p.speed[0] + p.speed[1])
 }
 
 /// What leaving an account that runs out `at` hours from now costs `p`:
 /// a switch at a rest before, or a refusal when it is out now.
 pub fn exit(p: &Pane, at: f64) -> f64 {
-    if at <= EPS { refusal(p) } else { p.rewrite + (p.speed[0] + p.speed[1]) * NOTICE_S as f64 / 3600.0 + p.lost_work }
+    if at <= EPS { refusal(p) } else { p.rewrite + p.lost_work }
 }
 
 /// The objective of one layout, weeks.

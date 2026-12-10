@@ -9,15 +9,20 @@
 //! idle for three hours is not planned at nothing), and the scan's
 //! measured speed before it has a mean; its high band is the level
 //! times the pane band's high multiplier.  A switch costs what the
-//! caller measured a switch to cost for the pane's context.  Lost
-//! background work is the pane's plain speed times its background-work
-//! length.  The dwell runs from the pane's last change of account,
-//! whoever made it; a pin from the standing plan comes on top.
+//! caller measured a switch to cost for the pane's context: the
+//! conversation read again on the new account.  Lost work is the turn
+//! in flight when the restart comes (`in_flight`), on top of that
+//! re-read and never counted with it.  Background shells and watch loops
+//! run for hours but use no quota, so how long they live is not a loss:
+//! it only marks a pane as unlikely to rest (`long_background`).  The
+//! dwell runs from the pane's last change of account, whoever made it;
+//! a pin from the standing plan comes on top.
 
 use super::clock::{self, DAY_S, WEEK_S};
 use crate::quota::{Class, Quant};
 use crate::sched::forecast::Forecast;
 use crate::sched::level1::{H2, Level1};
+use crate::sched::level2::exec::NOTICE_S;
 use crate::sched::level2::standing::Standing;
 use crate::sched::level2::{Account, Limits, Pane, planned_speed};
 
@@ -76,6 +81,18 @@ pub fn moved<'a>(times: impl Iterator<Item = &'a i64> + Clone, now: i64) -> [usi
     [WEEK_S, DAY_S].map(|span| times.clone().filter(|t| clock::within(now, **t, span)).count())
 }
 
+/// The quota a restart throws away of the turn in flight, weeks: the
+/// reply being written when it comes, which the new account writes
+/// again.  Replies finished before it are in the transcript and only
+/// read again (the rewrite).  The reply cut is taken to have run the
+/// notice's minute the session was given to finish.  A pane busy a
+/// share `b` of the time spends `speed / b` while busy and is cut
+/// mid-reply with chance `b`, so the expectation is a minute at its
+/// planned `speed`, whatever `b` is.
+pub fn in_flight(speed: [f64; 2]) -> f64 {
+    (speed[0] + speed[1]) * NOTICE_S as f64 / 3600.0
+}
+
 pub fn build(s: &Scan, rows: &[Row]) -> Built {
     let (now, lim, l1) = (s.now, s.limits, s.level1);
     // hours to a renewal at or below zero mean it passed after the
@@ -111,7 +128,7 @@ pub fn build(s: &Scan, rows: &[Row]) -> Built {
             low: [speed[0] * lo[0], speed[1] * lo[1]],
             mean: [0, 1].map(|c| if fp.day[c] > 0.0 { fp.day[c] } else { speed[c] }),
             rewrite: r.rewrite,
-            lost_work: speed[1] * f64::from(fp.background_s.unwrap_or(0)) / 3600.0,
+            lost_work: in_flight(speed),
             clean_per_h: fp.clean_per_h,
             long_background: fp.background_s.is_some_and(|s| s >= LONG_BACKGROUND_S),
             earliest_h: (lim.dwell_h - since).max(0.0).max(pinned).min(H2),
@@ -124,3 +141,7 @@ pub fn build(s: &Scan, rows: &[Row]) -> Built {
     }
     Built { accounts, panes, young, pi: lim.pi(l1.pi), fleet_left: lim.fleet_per_day.saturating_sub(s.moved_today), stale_feed: s.stale_feed, outside }
 }
+
+#[cfg(test)]
+#[path = "input_tests.rs"]
+mod tests;

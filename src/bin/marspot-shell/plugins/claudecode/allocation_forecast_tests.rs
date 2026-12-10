@@ -38,10 +38,10 @@ fn allocation_forecast_scans_and_rebuilds_from_the_files() {
 
     let now = t0 + 26 * HOUR + 10;
     let mut f = Forecasting::new(&root);
-    let line = f.scan(&log, &[5], now).expect("the first build is logged");
+    let line = f.scan(&log, &[5], now).expect("the first build is logged").join(" ");
     assert!(line.contains("other=level:0.40 "), "{line}");
-    assert!(line.contains("background_s=700") && line.contains("helpers=claude:1200s/1"), "{line}");
-    assert!(line.contains(" 5=0.00/"), "{line}");
+    assert!(line.contains("background_s=700") && line.contains("helpers=1 helper=claude:1200s/1"), "{line}");
+    assert!(line.contains(" 5=0.0000/"), "{line}");
     assert_eq!(f.scan(&log, &[5], now + 60), None, "built once an hour");
     // a fact after the start is folded from the tail
     log.append(&used(now + 120, 6)).unwrap();

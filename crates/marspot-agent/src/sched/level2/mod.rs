@@ -6,7 +6,7 @@
 //! the pane horizon at the loads the schedules put on it (`sim`): plain
 //! use taken out of the reserve at `pi`, week quota lapsing at a renewal
 //! inside it or just after it, every switch's rewrite (and the
-//! background work a notice-switch throws away), every refusal, less
+//! turn in flight a notice-switch throws away), every refusal, less
 //! what is left on each account at the end at level 1's prices.
 //!
 //! `search` finds the schedules: proposals ranked by linear prices, each
@@ -127,7 +127,8 @@ pub struct Pane {
     pub mean: [f64; 2],
     /// What a switch rewrites, weeks; 0 when the cache has expired.
     pub rewrite: f64,
-    /// What a notice-switch throws away of live background work, weeks.
+    /// What a notice-switch throws away of the turn in flight beyond the
+    /// rewrite, weeks.  Background work uses no quota and is not in it.
     pub lost_work: f64,
     /// Clean rests an hour.
     pub clean_per_h: f64,

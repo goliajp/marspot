@@ -62,7 +62,6 @@ impl Sim {
             if p.attended {
                 self.j.refused_att_speed += sp[0] + sp[1];
             }
-            self.j.refused_lost += p.lost_work;
             if self.refused.len() < 256 {
                 self.refused.push((k, at));
             }

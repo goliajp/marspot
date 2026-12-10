@@ -3,7 +3,7 @@
 //! `sched.plan` carries the money of the plan over the pane horizon
 //! without the value left at its end (lapse, the lapse the loads at its
 //! end leave at a renewal soon after it, reserve taken at `pi`,
-//! rewrites, lost background work, rewrites at refusals), the gain over
+//! rewrites, turns in flight lost, rewrites at refusals), the gain over
 //! doing nothing (value left included), the fluid bound of the week
 //! from level 1 and the difference, the switches with their windows,
 //! the counts against the limits, refusals, and what today's rule
