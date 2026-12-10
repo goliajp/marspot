@@ -3,9 +3,10 @@
 //! week's money printed in its parts (rewrites of switches, rewrites at
 //! refusals, week lapsed) with the refusals and switches, the restricted
 //! panes' in brackets.  Money is the measure in J's terms
-//! (`loop_gauge`): a lapse is charged only against demand its own
-//! account could have served, and the use attended panes waited for and
-//! the credits paid are added; the old measure is printed beside it.
+//! (`loop_gauge`): a lapse is charged against demand its own account
+//! could have served, the use attended panes waited for and the credits
+//! paid are added, and so is the week lapsing at level 1's price; the
+//! total without that last term and the old measure are printed beside it.
 //!
 //! The bars held:
 //! - with the forecast right, over all the weeks of a run together the
@@ -65,7 +66,7 @@ fn closed(what: &str, seeds: std::ops::Range<u64>, bias: f64, short: f64, shell:
     let refusals_ok = today.iter().zip(&planner).filter(|(t, p)| p.refusals <= t.refusals).count();
     let worst = today.iter().zip(&planner).map(|(t, p)| p.refusals as i64 - t.refusals as i64).max().unwrap_or(0);
     println!(
-        "closed loop {what}, {} weeks, today's rule at forecast × {today_bias:.3}: money today {:.2} (switches {:.2} refusals {:.2} week {:.2} Fable {:.2} attended {:.2} credits {:.2}; old {:.2}) planner {:.2} (switches {:.2} refusals {:.2} week {:.2} Fable {:.2} attended {:.2} credits {:.2}; old {:.2}) points; unmet today {:.2} planner {:.2}; refusals today {} planner {}; switches today {} planner {}; weeks with the planner's money no higher {money_ok}, refusals no higher {refusals_ok}; most refusals over today's in a week {worst}",
+        "closed loop {what}, {} weeks, today's rule at forecast × {today_bias:.3}: money today {:.2} (switches {:.2} refusals {:.2} week {:.2} Fable {:.2} attended {:.2} credits {:.2} lapse priced {:.2}, without it {:.2}; old {:.2}) planner {:.2} (switches {:.2} refusals {:.2} week {:.2} Fable {:.2} attended {:.2} credits {:.2} lapse priced {:.2}, without it {:.2}; old {:.2}) points; unmet today {:.2} planner {:.2}; refusals today {} planner {}; switches today {} planner {}; weeks with the planner's money no higher {money_ok}, refusals no higher {refusals_ok}; most refusals over today's in a week {worst}",
         today.len(),
         100.0 * sum(&today, |w| w.total),
         100.0 * sum(&today, |w| w.switch_rw),
@@ -74,6 +75,8 @@ fn closed(what: &str, seeds: std::ops::Range<u64>, bias: f64, short: f64, shell:
         100.0 * sum(&today, |w| w.lapse_f_charged),
         100.0 * sum(&today, |w| w.unmet_att),
         100.0 * sum(&today, |w| w.credits),
+        100.0 * sum(&today, |w| w.lapse_priced),
+        100.0 * sum(&today, |w| w.total_bare),
         100.0 * sum(&today, |w| w.money),
         100.0 * sum(&planner, |w| w.total),
         100.0 * sum(&planner, |w| w.switch_rw),
@@ -82,6 +85,8 @@ fn closed(what: &str, seeds: std::ops::Range<u64>, bias: f64, short: f64, shell:
         100.0 * sum(&planner, |w| w.lapse_f_charged),
         100.0 * sum(&planner, |w| w.unmet_att),
         100.0 * sum(&planner, |w| w.credits),
+        100.0 * sum(&planner, |w| w.lapse_priced),
+        100.0 * sum(&planner, |w| w.total_bare),
         100.0 * sum(&planner, |w| w.money),
         100.0 * sum(&today, |w| w.unmet),
         100.0 * sum(&planner, |w| w.unmet),

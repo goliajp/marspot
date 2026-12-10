@@ -17,15 +17,19 @@
 //! Money realised, the old measure (`Week::money`): every rewrite paid
 //! (switches and refusals), plus the week lapsing at a renewal while
 //! demand went unmet anywhere in the week before it.  The measure in J's
-//! terms (`Week::total`, `loop_gauge`) charges a lapse only against
-//! demand its own account could have served, and adds the use attended
-//! panes waited for and the credits paid.  The world (`loop_kinds`)
+//! terms (`Week::total`, `loop_gauge`) charges a lapse against demand
+//! its own account could have served, adds the use attended panes
+//! waited for and the credits paid, and adds every point of week lapsing
+//! at a counted renewal at level 1's price of a point on that account
+//! (`Week::lapse_priced`, `loop_plan::lapse_prices`); `Week::total_bare`
+//! is the measure without that term.  The world (`loop_kinds`)
 //! says which panes need the Fable window, how the hours are scaled, and
 //! whether a pane is attended and an agent paid from credits runs beside; `OLD` is the loop
 //! its digests were recorded on.  Each run is two weeks and only the second is counted: a single
 //! week from a cold start leaves the quota still on the accounts at its
 //! end uncounted, and a policy that lapses less at the renewals but
 //! leaves more at the end looked dearer than one that did the reverse.
+//! `run_weeks` may hand each week to a policy of its own and count both.
 //! Level 1 reads the recorded restricted use in six-hour buckets and
 //! their highest as the prudent rate, as the shell hands it.
 //!
@@ -35,7 +39,7 @@
 //! account with nothing left reads empty.  Now and then the feed goes
 //! out and both read the accounts as the shell does then.
 
-use super::loop_plan::{Feed, Read, step as drive};
+use super::loop_plan::{Feed, Read, lapse_prices, step as drive};
 use super::loop_credits::Credits;
 use super::loop_gauge::Gauge;
 use super::loop_kinds::{Desk, Kind, World};
@@ -73,6 +77,10 @@ pub(super) struct Week {
     pub unmet: f64,
     pub refusals: usize,
     pub switches: usize,
+    /// Switches at a rest the fleet's daily limit counts: all of today's
+    /// rule, the planner's not exempt (`super::Switch::exempt`) when it last
+    /// handed them to the executor.
+    pub counted: usize,
     /// A pane switched twice by plan inside six hours.
     pub double: usize,
     /// The money in parts: rewrites of switches, rewrites at refusals,
@@ -101,6 +109,10 @@ pub(super) struct Week {
     pub unmet_att: f64,
     pub credits: f64,
     pub credits_unmet: f64,
+    /// The week left at the counted renewals at level 1's price of a
+    /// point on its account, the measure without that term, and with it.
+    pub lapse_priced: f64,
+    pub total_bare: f64,
     pub total: f64,
 }
 
@@ -194,8 +206,26 @@ struct Side {
     gauge: Gauge,
 }
 
+/// Who drives each of the two weeks, and the moment counting starts:
+/// `WEEK` counts the second week only, 0 both.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Weeks {
+    pub drive: [Policy; 2],
+    pub from: i64,
+}
+
+/// A run in `world` driven and counted as `weeks` says, steady limits,
+/// fixed prices.
+pub(super) fn run_weeks(seed: u64, weeks: Weeks, world: World) -> Week {
+    run_driven(seed, weeks, super::Limits::STEADY, Pricing::Fixed, world)
+}
+
 /// The run in `world`: see the module's text.
 pub(super) fn run_world(seed: u64, policy: Policy, lim: super::Limits, pricing: Pricing, world: World) -> Week {
+    run_driven(seed, Weeks { drive: [policy; 2], from: WEEK }, lim, pricing, world)
+}
+
+fn run_driven(seed: u64, weeks: Weeks, lim: super::Limits, pricing: Pricing, world: World) -> Week {
     let mut rng = Rng(seed);
     let mut noise = Rng(seed ^ 0x5DEE_CE66_D1CE_4E5B);
     let mut err = vec![[0.0; 2]; 8];
@@ -212,9 +242,12 @@ pub(super) fn run_world(seed: u64, policy: Policy, lim: super::Limits, pricing: 
     // demand went unmet in the week before it
     let mut last_unmet: Option<i64> = None;
     let mut demand = [0.0; 2];
+    // the committed switches the planner last handed the executor
+    let mut watch = Vec::new();
     for step in 0..(2 * WEEK / STEP) {
         let now = step * STEP;
-        if now == WEEK {
+        let policy = weeks.drive[usize::from(now >= WEEK)];
+        if now == weeks.from {
             w = Week { double: w.double, short_stay: w.short_stay, ..Week::default() };
         }
         if now % 3600 == 0 {
@@ -226,16 +259,19 @@ pub(super) fn run_world(seed: u64, policy: Policy, lim: super::Limits, pricing: 
                 }
             }
         }
-        renewals(&mut acc, now, last_unmet, &mut side.gauge, &mut w);
+        let priced = if now >= weeks.from && acc.iter().any(|(_, renew)| now >= *renew) { lapse_prices(&acc, &panes, now) } else { Vec::new() };
+        renewals(&mut acc, now, (last_unmet, weeks.from), &priced, &mut side.gauge, &mut w);
         side.gauge.watch(&acc);
         for e in &mut err {
             *e = [READ_ERR * (2.0 * noise.next() - 1.0), READ_ERR * (2.0 * noise.next() - 1.0)];
         }
         feed.step(&acc, &err, &panes, now, STEP);
-        drive(&mut planner, (lim, pricing), policy, &Read { acc: &acc, err: &err, feed: &feed, now }, &panes, now, false);
+        if let Some(v) = drive(&mut planner, (lim, pricing), policy, &Read { acc: &acc, err: &err, feed: &feed, now }, &panes, now, false) {
+            watch = v;
+        }
         for (k, rate) in RESTS.iter().enumerate().take(panes.len()) {
             if rng.next() < 1.0 - crate::detmath::exp(-rate / 12.0) {
-                rest(&Read { acc: &acc, err: &err, feed: &feed, now }, &mut panes, k, now, policy, (&planner.standing, lim.dwell_h, pricing), &mut w);
+                rest(&Read { acc: &acc, err: &err, feed: &feed, now }, &mut panes, k, now, policy, (&planner.standing, &watch, lim.dwell_h, pricing), &mut w);
             }
         }
         let (refused, short) = serve(&mut acc, &mut panes, [demand[0] * world.scale[0], demand[1] * world.scale[1]], now, pricing, &mut w);
@@ -255,7 +291,9 @@ pub(super) fn run_world(seed: u64, policy: Policy, lim: super::Limits, pricing: 
             }
         }
         if refused {
-            drive(&mut planner, (lim, pricing), policy, &Read { acc: &acc, err: &err, feed: &feed, now }, &panes, now, true);
+            if let Some(v) = drive(&mut planner, (lim, pricing), policy, &Read { acc: &acc, err: &err, feed: &feed, now }, &panes, now, true) {
+                watch = v;
+            }
         }
     }
     side.gauge.finish(&mut w);

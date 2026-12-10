@@ -5,6 +5,7 @@ use super::loop_plan::Read;
 use super::loop_price::{self, Pricing};
 use super::loop_world::{P, Policy, WEEK, Week, speeds};
 use super::standing::Standing;
+use crate::sched::drive::Watch;
 use super::tests::KAPPA;
 use crate::quota::choose::{MUST_LAST_H, Mover};
 use crate::quota::replay::Kind as Decision;
@@ -61,9 +62,10 @@ pub(super) fn refuse(read: &Read, panes: &mut [P], k: usize, now: i64, pricing: 
     }
 }
 
-/// `st`: the planner's standing plan, `dwell_h` its stay.
+/// `st`: the planner's standing plan, `watch` the switches it last
+/// handed the executor, `dwell_h` its stay.
 #[allow(clippy::too_many_arguments)] // the loop's state, one by one
-pub(super) fn rest(read: &Read, panes: &mut [P], k: usize, now: i64, policy: Policy, (st, dwell_h, pricing): (&Standing, f64, Pricing), w: &mut Week) {
+pub(super) fn rest(read: &Read, panes: &mut [P], k: usize, now: i64, policy: Policy, (st, watch, dwell_h, pricing): (&Standing, &[Watch], f64, Pricing), w: &mut Week) {
     match policy {
         Policy::Today { bias } => {
             let q = read.quants();
@@ -85,6 +87,7 @@ pub(super) fn rest(read: &Read, panes: &mut [P], k: usize, now: i64, policy: Pol
             let day = panes.iter().flat_map(|x| x.planned.iter()).filter(|at| now - **at < 86_400).count();
             if let Some((to, _)) = waste::decide(&q, &l, mover(p, now, bias), p.on, Some(KAPPA), &kind, day, &PARAMS) {
                 panes[k].planned.push(now);
+                w.counted += 1;
                 super::loop_diag::switched(now, k, to, false);
                 switch(panes, k, to, now, pricing, w);
             }
@@ -99,6 +102,7 @@ pub(super) fn rest(read: &Read, panes: &mut [P], k: usize, now: i64, policy: Pol
                 w.short_stay += 1;
             }
             panes[k].planned.push(now);
+            w.counted += usize::from(!watch.iter().any(|x| x.sid == sid && x.from == s.from && x.to == s.to && x.w.exempt));
             super::loop_diag::switched(now, k, s.to, true);
             switch(panes, k, s.to, now, pricing, w);
         }

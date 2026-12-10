@@ -23,7 +23,7 @@ use super::loop_world::{P, Policy, RESTS, WEEK, hours, speeds};
 use super::tests::KAPPA;
 use super::*;
 use crate::quota::Quant;
-use crate::sched::drive::{self, Actions, Cadence, Obs, Planner};
+use crate::sched::drive::{self, Actions, Cadence, Obs, Planner, Watch};
 use crate::sched::drive::frames::Frame;
 use crate::sched::level1::{self, World};
 
@@ -170,24 +170,27 @@ fn buckets() -> Vec<f64> {
 /// reading a full search when a trigger says one is due, else the
 /// standing plan re-timed) or with a full search on the hour and after a
 /// refusal; `refused`: a pane was refused since the last reading.
+/// Returns the switches the pass handed the executor, when one ran.
 #[allow(clippy::too_many_arguments)] // the loop's state, one by one
-pub(super) fn step(pl: &mut Planner, (lim, pricing): (super::Limits, super::loop_price::Pricing), policy: Policy, read: &Read, panes: &[P], now: i64, refused: bool) {
-    let Policy::Planner { bias, short, shell } = policy else { return };
+pub(super) fn step(pl: &mut Planner, (lim, pricing): (super::Limits, super::loop_price::Pricing), policy: Policy, read: &Read, panes: &[P], now: i64, refused: bool) -> Option<Vec<Watch>> {
+    let Policy::Planner { bias, short, shell } = policy else { return None };
     let q = read.quants();
     let sp = handed(panes, now, [bias, short]);
     let asked: Vec<f64> = q.iter().map(|x| panes.iter().zip(&sp).filter(|(p, _)| p.on == x.id).map(|(_, s)| s[0] + s[1]).sum()).collect();
     let (f, _) = pl.calibrate(now, &q, &asked, read.stale_feed());
     pl.cadence = if shell { Cadence::Triggers } else { Cadence::Hourly };
     if !pl.wants(now, refused) {
-        return;
+        return None;
     }
     let b = if shell { [bias, short] } else { [bias, bias] };
+    let mut out = Actions::default();
     with_input(read, panes, now, b, f, (lim, pricing), |i, outside| {
         let obs = Obs { now, input: i, refused, offers: 0, outside, digest: Some(now as u64), today: None };
         FRAMES.with(|f| f.borrow_mut().as_mut().map(|v| v.push(Frame::of(&obs))));
-        drive::Policy::step(pl, &obs, &mut Actions::default());
+        drive::Policy::step(pl, &obs, &mut out);
         super::loop_wrong::record(i, &pl.standing, now, read.acc);
     });
+    Some(out.watch)
 }
 
 /// The pane band the shell uses without a forecast: `[restricted, plain]`.
@@ -225,10 +228,7 @@ fn with_input(read: &Read, panes: &[P], now: i64, bias: [f64; 2], factor: f64, (
         }
     }
     let sp: Vec<[f64; 2]> = handed(panes, now, bias).into_iter().map(|s| s.map(|x| x * factor)).collect();
-    let demand = [sp.iter().map(|x| x[0]).sum(), sp.iter().map(|x| x[1]).sum()];
-    let b = buckets();
-    let a_hi = b.iter().copied().fold(0.0, f64::max);
-    let l1 = level1::plan(&World { accounts: &q, window_full: KAPPA, demand, prudent: a_hi.max(demand[0]), buckets: &b, offers: &[], closures: &[], last_pi: None });
+    let l1 = class_plan(&q, &sp);
     let renewed = read.renewed();
     let accounts: Vec<Account> = q.iter().enumerate().map(|(j, x)| Account { q: x.clone(), spare: l1.spare[j], price: l1.price[j].unwrap_or([0.0; 2]), renewed: renewed[j] }).collect();
     let ps: Vec<Pane> = panes
@@ -260,4 +260,23 @@ fn with_input(read: &Read, panes: &[P], now: i64, bias: [f64; 2], factor: f64, (
     let day = panes.iter().flat_map(|x| x.planned.iter()).filter(|at| now - **at < 86_400).count();
     let i = Input { accounts: &accounts, panes: &ps, young: [0.0; 2], window_full: KAPPA, pi: lim.pi(l1.pi), fleet_left: lim.fleet_per_day.saturating_sub(day), notices_left: lim.notices_per_hour, stale_feed: read.stale_feed(), limits: lim };
     f(&i, &outside);
+}
+
+/// Level 1 on accounts `q` with the panes' planned speeds `sp`, as the
+/// planner's input hands it.
+fn class_plan(q: &[Quant], sp: &[[f64; 2]]) -> level1::Level1 {
+    let demand = [sp.iter().map(|x| x[0]).sum(), sp.iter().map(|x| x[1]).sum()];
+    let b = buckets();
+    let a_hi = b.iter().copied().fold(0.0, f64::max);
+    level1::plan(&World { accounts: q, window_full: KAPPA, demand, prudent: a_hi.max(demand[0]), buckets: &b, offers: &[], closures: &[], last_pi: None })
+}
+
+/// Level 1's price of a point on each account, `[usable by every class,
+/// plain only]`, on the accounts as they are at `now` and the panes'
+/// measured speeds: what the planner reads a point there to be worth,
+/// worked out the same whichever policy drives the run.
+pub(super) fn lapse_prices(acc: &[(Quant, i64)], panes: &[P], now: i64) -> Vec<[f64; 2]> {
+    let q: Vec<Quant> = acc.iter().map(|(x, renew)| Quant { t: (*renew - now) as f64 / 3600.0, tf: (*renew - now) as f64 / 3600.0, ..x.clone() }).collect();
+    let l1 = class_plan(&q, &handed(panes, now, [1.0, 1.0]));
+    l1.price.into_iter().map(|p| p.unwrap_or([0.0; 2])).collect()
 }
