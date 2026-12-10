@@ -26,6 +26,8 @@
 
 use crate::quota::Quant;
 
+mod text;
+
 /// One window of readings, seconds.
 pub const WINDOW_S: i64 = 6 * 3600;
 /// A gap between readings longer than this restarts the window: as long
@@ -92,6 +94,12 @@ impl Calib {
     /// The factor every pane speed is scaled by.
     pub fn factor(&self) -> f64 {
         self.factor
+    }
+
+    /// When the open window started, and the factor in force: a caller
+    /// keeping the state saves it again when either changes.
+    pub fn mark(&self) -> (i64, f64) {
+        (self.win.at, self.factor)
     }
 
     /// A reading at `now` (seconds): the accounts as read, the week an

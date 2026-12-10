@@ -39,6 +39,8 @@ use super::allocation_route;
 use super::allocation_view::View;
 use crate::plugins::allocation::{Class, KAPPA_FABLE};
 
+#[path = "allocation_calib.rs"]
+mod calib_file;
 #[path = "allocation_level2_exec.rs"]
 mod exec;
 #[path = "allocation_limits.rs"]
@@ -64,6 +66,7 @@ pub(super) struct PanePlan {
     again: Again,
     status_path: PathBuf,
     status_said: String,
+    calib_file: calib_file::CalibFile,
     /// Panes seen by the routing table's shadow, and whether a scan has run.
     seen: IdSet<u64>,
     seen_once: bool,
@@ -83,13 +86,19 @@ pub(super) struct PanePlan {
 
 impl PanePlan {
     pub(super) fn new(state_root: &Path) -> Self {
+        let (calib_file, kept) = calib_file::CalibFile::open(state_root);
+        let mut drive = Planner::default();
+        if let Some(c) = kept {
+            drive.restore_calib(c);
+        }
         PanePlan {
-            drive: Planner::default(),
+            drive,
             refusals: Refusals::default(),
             kept_said: IdMap::default(),
             again: Again::default(),
             status_path: state_root.join("sched").join("status.json"),
             status_said: String::new(),
+            calib_file,
             seen: IdSet::default(),
             seen_once: false,
             route_said: String::new(),
@@ -114,6 +123,7 @@ impl PanePlan {
         let (f, line) = self.drive.calibrate(now, &quants, &asked, b.stale_feed);
         log.extend(line.map(|l| ("sched.calib", l)));
         planner::scale(&mut b.panes, f);
+        self.calib_file.save(&self.drive, now, log);
     }
 
     /// One scan; log lines out.  Nothing runs without a class plan or a pane.

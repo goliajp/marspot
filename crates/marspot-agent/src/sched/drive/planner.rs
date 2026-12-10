@@ -80,6 +80,16 @@ impl Planner {
         (f, line)
     }
 
+    /// The calibration, to hand to `restore_calib` in a later process.
+    pub fn calib(&self) -> &Calib {
+        &self.calib
+    }
+
+    /// Goes on from a calibration an earlier process kept.
+    pub fn restore_calib(&mut self, c: Calib) {
+        self.calib = c;
+    }
+
     /// `Calib::accrue` on the planner's calibration.
     #[cfg(feature = "sim")]
     pub(crate) fn accrue(&mut self, now: i64, accounts: &[Quant], asked: &[f64]) -> bool {

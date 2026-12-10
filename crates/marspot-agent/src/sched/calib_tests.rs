@@ -200,3 +200,49 @@ fn sched_calib_a_new_account_takes_the_factor_the_others_taught() {
     c.observe(from + 73 * 300, &[q(1, 0.5, 80.0), q(10, 0.9, 140.0)], &[0.03; 2], false);
     assert!((c.factor() - taught).abs() < 1e-9);
 }
+
+/// A process started again from the text goes on as if it never
+/// stopped: restarted every hour, two windows close to the same factor,
+/// ratio and window as one process reading straight through.
+#[test]
+fn sched_calib_restarts_from_its_text_as_if_it_never_stopped() {
+    let (mut straight, mut restarted) = (Calib::default(), Calib::default());
+    let mut lost = 0.0;
+    for (n, from) in [0, 6 * 3600].into_iter().enumerate() {
+        let before = lost;
+        for k in 0..=72 {
+            let at = from + k * 300;
+            let h = at as f64 / 3600.0;
+            lost = before + 0.01 * k as f64 / 12.0;
+            let a = [q(1, 0.8 - lost, 100.0 - h), q(2, 0.6 - lost, 50.0 - h)];
+            straight.observe(at, &a, &[0.03, 0.03], false);
+            if k % 12 == 6 {
+                let text = restarted.text();
+                restarted = Calib::from_text(&text).expect("its own text reads back");
+                assert_eq!(restarted.text(), text, "window {n} reading {k}");
+            }
+            restarted.observe(at, &a, &[0.03, 0.03], false);
+        }
+    }
+    assert!((straight.factor() - 1.0 / 3.0).abs() < 1e-6, "{}", straight.factor());
+    assert_eq!(restarted.factor(), straight.factor());
+    assert_eq!(restarted.ratio, straight.ratio);
+    assert_eq!(restarted.text(), straight.text());
+}
+
+/// Lines and keys a later version adds are skipped; a known key that
+/// does not parse, or a text that is not a calibration's, gives nothing.
+#[test]
+fn sched_calib_text_skips_what_it_does_not_know() {
+    let text = "calib v7\nstate factor=0.5 ratio=0.5 last=3600 drift=2\nnext kind=new\nwindow at=1800 span=6\naccount id=3 r=0.5 t=90 asked=0.1 skip=0 seen=4\n";
+    let c = Calib::from_text(text).expect("a later version reads");
+    assert_eq!(c.factor(), 0.5);
+    assert_eq!(c.mark(), (1800, 0.5));
+    assert_eq!(c.text(), "calib v1\nstate factor=0.5 ratio=0.5 last=3600\nwindow at=1800\naccount id=3 r=0.5 t=90 asked=0.1 skip=0\n");
+    assert!(Calib::from_text("calib v1\nstate factor=x\n").is_none());
+    assert!(Calib::from_text("calib v1\nstate factor=9\n").is_none(), "a factor out of range");
+    assert!(Calib::from_text("{\"calib\":1}").is_none());
+    assert!(Calib::from_text("").is_none());
+    let empty = Calib::from_text("calib v1\n").expect("no state is the default state");
+    assert_eq!(empty.text(), Calib::default().text());
+}
