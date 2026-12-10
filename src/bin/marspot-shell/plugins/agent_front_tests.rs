@@ -47,10 +47,15 @@ fn claim_with_a_child_in_front(
     let started: Vec<i32> = s.descendants.iter().map(|p| p.row.pid).collect();
     let _ = sh.kill();
     let _ = sh.wait();
-    for pid in started {
+    for &pid in &started {
         let _ = pidtree::kill_pid(pid, libc::SIGKILL);
     }
+    // the caller may remove the file a child was exec'd from once this
+    // returns; the system's check of a newly executed file reads it by
+    // path and ends the process when it is gone, so the children go first
+    let gone = wait_for(|| started.iter().all(|&p| !pidtree::pid_is_alive(p)));
     assert!(ready, "the program in front never showed up with its child: {line}");
+    assert!(gone, "the killed children were not reaped: {started:?}");
     claimed
 }
 
