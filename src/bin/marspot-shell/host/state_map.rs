@@ -292,6 +292,7 @@ pub(crate) const STATE_MAP: &[Entry] = &[
     e(".madcawl-bind-<n>/s", Runtime, "platform madcawl_host (bind, then rename)", "one socket", false),
     e("agents/gemini.tag", Draft, "agents (gemini install)", "one tag", true),
     e("sched/status.json", Derived, "claudecode allocation_level2 (sched)", "fixed", true),
+    e("sched/calib.txt", Draft, "claudecode allocation_calib (the planner's calibration across restarts)", "a line per account", true),
     e("sched/gate.txt", Draft, "claudecode allocation_exec (go-live ladder)", "fixed", true),
     // the temporary half of every atomic replace
     e("**/*.tmp", Runtime, "the writer of the file it replaces", "one per file", false),
