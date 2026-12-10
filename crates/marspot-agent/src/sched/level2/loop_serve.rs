@@ -1,6 +1,7 @@
 //! A step of the closed loop's fleet: the renewals due, then each pane
 //! taking its use from its account.
 
+use super::fable_lapse::fable_lapse;
 use super::loop_gauge::Gauge;
 use super::loop_price::{self, Pricing};
 use super::loop_world::{P, SHARE, STEP, WEEK, Week};
@@ -20,7 +21,7 @@ pub(super) fn renewals(acc: &mut [(Quant, i64)], now: i64, (last_unmet, from): (
                 w.money += q.r.max(0.0);
                 w.lapsed += q.r.max(0.0);
             }
-            w.fable_lapsed += q.f.max(0.0).min(q.r.max(0.0));
+            w.fable_lapsed += fable_lapse(q);
             if now >= from {
                 w.lapse_w += q.r.max(0.0);
             }

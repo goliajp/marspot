@@ -270,6 +270,7 @@ impl Sched {
 
 #[cfg(test)] mod averts_tests;
 #[cfg(test)] mod cases_tests;
+#[cfg(test)] mod fable_lapse;
 #[cfg(test)] mod gap_tests;
 #[cfg(test)] mod lapse_tests;
 #[cfg(test)] mod last_pct_tests;

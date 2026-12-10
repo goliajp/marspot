@@ -20,6 +20,7 @@
 //! kept beside it in both.  The old measure (`Week::money`) is kept
 //! beside them.
 
+use super::fable_lapse::fable_lapse;
 use super::loop_match::{Lapse, matched};
 use super::loop_world::Week;
 use super::objective::Params;
@@ -62,7 +63,7 @@ impl Gauge {
     pub(super) fn renew(&mut self, j: usize, q: &Quant, counted: bool) {
         let s = self.step();
         if counted {
-            let (w, f) = (q.r.max(0.0), q.f.min(q.r).max(0.0));
+            let (w, f) = (q.r.max(0.0), fable_lapse(q));
             self.week.push(Lapse { amount: w, span: [(self.start[j], self.phi_out[j].unwrap_or(s)), (self.start[j], s)] });
             self.fable.push(Lapse { amount: f, span: [(self.start[j], s), (0, 0)] });
         }
