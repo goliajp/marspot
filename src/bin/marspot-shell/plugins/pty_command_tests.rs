@@ -134,6 +134,9 @@ impl OpEnv for Env {
     fn hands_back(&self, shell: i32, target: ProcId) -> Result<(), String> {
         crate::plugins::pty_op::front::hands_back(shell, target)
     }
+    fn signals_on(&self, shell: i32) -> Option<bool> {
+        crate::plugins::pty_op::front::local_flags(shell).map(|f| f & libc::ISIG != 0)
+    }
     fn output_len(&self, _sid: u64) -> u64 {
         self.out.lock().unwrap().len() as u64
     }
@@ -365,3 +368,6 @@ fn nothing_is_pasted_once_the_awaited_program_has_exited() {
 
 #[path = "pty_command_text_tests.rs"]
 mod text;
+
+#[path = "pty_command_raw_tests.rs"]
+mod raw_tty;

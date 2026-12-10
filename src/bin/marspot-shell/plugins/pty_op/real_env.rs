@@ -67,6 +67,9 @@ impl OpEnv for RealEnv {
     fn hands_back(&self, shell: i32, target: ProcId) -> Result<(), String> {
         super::front::hands_back(shell, target)
     }
+    fn signals_on(&self, shell: i32) -> Option<bool> {
+        super::front::local_flags(shell).map(|f| f & libc::ISIG != 0)
+    }
     fn output_len(&self, sid: u64) -> u64 {
         // L3 logs every byte the PTY produces to the session's bytelog,
         // which states how many it has logged: the cheapest "has

@@ -234,6 +234,8 @@ pub(in crate::plugins) struct FakeState {
     pub(in crate::plugins) not_shell: Mutex<bool>,
     /// Another program holds the terminal (so the shell is not in front either): why.
     pub(in crate::plugins) held_by_another: Mutex<Option<String>>,
+    /// Whether Ctrl-C at the shell's terminal raises a signal; `None`: unreadable.
+    pub(in crate::plugins) isig: Mutex<Option<bool>>,
 }
 
 pub(super) struct FakeIo(pub(super) Arc<FakeState>);
@@ -305,6 +307,9 @@ impl OpEnv for FakeEnv {
     fn hands_back(&self, _shell: i32, _target: ProcId) -> Result<(), String> {
         self.state.held_by_another.lock().unwrap().clone().map_or(Ok(()), Err)
     }
+    fn signals_on(&self, _shell: i32) -> Option<bool> {
+        *self.state.isig.lock().unwrap()
+    }
     fn output_len(&self, _sid: u64) -> u64 {
         *self.state.out_len.lock().unwrap()
     }
@@ -366,36 +371,6 @@ pub(in crate::plugins) fn run(r: &mut OpRunner, host: &Host, state: &FakeState, 
         r.on_tick(host);
         advance(state, 16);
     }
-}
-
-/// Readiness is the program's own declaration, read off the byte
-/// stream rather than off a published frame.
-///
-/// The frame cannot be the evidence: this step runs inside a
-/// script that holds the screen, so nothing is republished and the
-/// sequence number never moves.  Every switch on 2026-09-30 sat
-/// out its whole budget with both mode flags already set, waiting
-/// for a newer frame that a hold guarantees will not come.
-#[test]
-fn readiness_comes_from_the_bytes_not_the_frame() {
-    let (state, env, host) = setup();
-    // A shell prompt: bracketed paste on, no alternate screen.
-    *state.tail.lock().unwrap() = b"\x1b[?2004h$ ".to_vec();
-    *state.out_len.lock().unwrap() = 10;
-    let mut r = OpRunner::new(
-        PtyOp::new("test.ready")
-            .step(Step::await_tui_ready().timeout(Duration::from_millis(500))),
-        env,
-    );
-    run(&mut r, &host, &state, 200);
-    assert!(!*host.ended.lock().unwrap(), "a shell is not a full-screen program");
-
-    // The program takes the terminal.
-    *state.tail.lock().unwrap() =
-        b"\x1b[?2004h$ claude\r\n\x1b[?1049h\x1b[?2004h".to_vec();
-    *state.out_len.lock().unwrap() = 40;
-    run(&mut r, &host, &state, 400);
-    assert!(*host.ended.lock().unwrap(), "both declarations are the answer");
 }
 
 /// The composer carry is for the person's sentence, and marspot's
@@ -1467,6 +1442,9 @@ mod wake_tests;
 
 #[path = "badge_tests.rs"]
 mod badge_tests;
+
+#[path = "ready_tests.rs"]
+mod ready_tests;
 
 #[path = "quiet_tests.rs"]
 pub(in crate::plugins) mod quiet_tests;
