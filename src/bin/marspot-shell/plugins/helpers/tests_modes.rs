@@ -75,7 +75,7 @@ fn helpers_mode_asked_for_lowers_but_never_raises() {
     assert_eq!(own(Gemini, "--approval-mode auto_edit", Some(Bypass)), Ok(("--approval-mode auto_edit".into(), Some(Prompting))));
     assert_eq!(own(Kimi, "--yolo", Some(Bypass)), Ok(("--yolo".into(), Some(Prompting))), "kimi's --yolo still asks before a risky command");
     // modes that ask less than the agent's default go only under a bypass parent
-    for (agent, mode) in [(Claude, "--permission-mode acceptEdits"), (Claude, "--permission-mode auto"), (Gemini, "--approval-mode auto_edit"), (Kimi, "--yolo")] {
+    for (agent, mode) in [(Claude, "--permission-mode acceptEdits"), (Gemini, "--approval-mode auto_edit"), (Kimi, "--yolo")] {
         assert!(own(agent, mode, Some(Prompting)).unwrap_err().contains("fewer permission prompts"), "{mode}");
     }
     // raises however they are spelt
@@ -223,4 +223,22 @@ fn helpers_codex_effort_is_bound_to_the_thread_only() {
     assert_eq!(super::allow::take_effort(&mut flags).as_deref(), Some("medium"));
     assert_eq!(flags.join(" "), "-m gpt-6.2-astra -a on-request -s workspace-write");
     assert_eq!(super::allow::take_effort(&mut flags), None);
+}
+
+/// claude's own `auto` permission mode is switched off: refused however
+/// it is spelt, under every parent and in a container; marspot's mode
+/// `auto`, which follows the parent, still goes.
+#[test]
+fn helpers_mode_claude_auto_permission_mode_is_switched_off() {
+    for mode in ["--permission-mode auto", "--permission-mode=auto", "--model m --permission-mode auto"] {
+        for parent in [Some(Bypass), Some(Prompting), None] {
+            let why = own(Claude, mode, parent).unwrap_err();
+            assert!(why.contains("switched off by the owner's decision"), "{mode} {parent:?}: {why}");
+            assert!(why.contains("use the parent pane's class instead"), "{why}");
+            assert!(contained(Claude, mode, parent).unwrap_err().message.contains("switched off"), "{mode} contained");
+        }
+    }
+    assert_eq!(own(Claude, "auto", Some(Bypass)), Ok(("--permission-mode bypassPermissions".into(), Some(Bypass))));
+    assert_eq!(own(Claude, "auto", Some(Prompting)), Ok(("--permission-mode default".into(), Some(Prompting))));
+    assert_eq!(contained(Claude, "auto", Some(Bypass)).unwrap(), ("auto".into(), Some(Bypass)));
 }

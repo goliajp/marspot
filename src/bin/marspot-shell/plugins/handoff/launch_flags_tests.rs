@@ -29,7 +29,7 @@ fn typed(op: &PtyOp) -> Vec<String> {
 #[test]
 fn only_the_listed_flags_are_carried_and_never_a_permission_flag() {
     let claude = w(
-        "--mcp-config /s/a.json /s/b.json --permission-mode bypassPermissions --dangerously-skip-permissions --allowedTools Bash \
+        "--mcp-config /s/a.json /s/b.json --permission-mode bypassPermissions --permission-mode auto --permission-mode=auto --dangerously-skip-permissions --allowedTools Bash \
          --settings /s/x.json --append-system-prompt-file /p/role.md --add-dir=/w/lib --system-prompt-file /p/sys.md --resume u-1 -- --add-dir /no",
     );
     assert_eq!(
