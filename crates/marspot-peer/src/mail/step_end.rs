@@ -103,7 +103,8 @@ impl Mail {
     }
 
     /// Fail message `id`, and tell whoever is waiting on it.  `closed`:
-    /// a pane that just closed, which is told nothing.
+    /// a pane that just closed, which is told nothing; when it is the
+    /// asker a turn's text was relayed to, nobody is.
     pub(super) fn fail(&mut self, cx: &mut Cx<'_>, id: &str, reason: String, closed: Option<&str>) {
         let Some(m) = self.open.get(id).cloned() else { return };
         self.emit(cx, id, Ev::Failed { reason: reason.clone() });
@@ -114,6 +115,12 @@ impl Mail {
                 self.emit(cx, &q.id, Ev::Failed { reason: format!("its answer could not be handed back: {reason}") });
             }
             let ids = qs.iter().map(|q| short(&q.id)).collect::<Vec<_>>().join(", ");
+            // a turn's text marspot relayed to an asker that has closed is
+            // nobody's loss: the answerer sent nothing, the asker is gone
+            if (m.relay || m.shell_relay) && closed == Some(m.to.as_str()) {
+                eprintln!("marspot-mail: relayed turn text {} for {ids} dropped: {reason}", short(id));
+                return;
+            }
             let asker = label(&self.names, &q.from);
             let text = format!("marspot: your turn's answer to {asker} (message {ids}) was not delivered: {reason}. {asker} did not get it. If it is still needed, send it to {asker} yourself with SendMessage, or tell the user");
             cx.out.effects.push(Effect::Show { pane: q.to.clone(), text: text.clone() });
@@ -125,6 +132,11 @@ impl Mail {
         if m.kind == Kind::Notice {
             // a notice that failed is told to nobody: telling would be
             // another notice
+            return;
+        }
+        if m.shell_relay && closed == Some(m.to.as_str()) {
+            // the shell relayed it around the record: as above, nobody sent it
+            eprintln!("marspot-mail: relayed turn text {} dropped: {reason}", short(id));
             return;
         }
         if m.from_pane() && closed != Some(m.from.as_str()) {
@@ -147,7 +159,7 @@ impl Mail {
 
     pub(super) fn notice(&mut self, cx: &mut Cx<'_>, to: &str, text: String) {
         let id = (cx.new_id)();
-        let ev = Ev::Accepted { kind: Kind::Notice, from: MARSPOT.to_string(), to: to.to_string(), in_reply_to: None, expect_reply: false, len: text.len() as u64, relay: false };
+        let ev = Ev::Accepted { kind: Kind::Notice, from: MARSPOT.to_string(), to: to.to_string(), in_reply_to: None, expect_reply: false, len: text.len() as u64, relay: false, shell_relay: false };
         self.accept(cx, &id, ev, text);
     }
 }

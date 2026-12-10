@@ -17,7 +17,7 @@ use super::step::{Cx, Submit};
 pub const MAX_HELD: usize = 32;
 
 /// Whether the frame `line` is a turn's text marspot relays as an answer.
-fn relayed(line: &str) -> bool {
+pub(super) fn relayed(line: &str) -> bool {
     let Ok(Inbound::User(f)) = frame::parse_line(line.trim_end()) else { return false };
     envelope::parse(&f.content).and_then(|e| e.from_plugin).as_deref() == Some(super::letter::RELAY_PLUGIN)
 }
@@ -65,7 +65,7 @@ impl Mail {
     /// asks for no answer: it only tells, and must not start a turn.
     pub(super) fn notice_held(&mut self, cx: &mut Cx<'_>, to: &str, text: String) {
         let id = (cx.new_id)();
-        let ev = Ev::Accepted { kind: Kind::Notice, from: MARSPOT.to_string(), to: to.to_string(), in_reply_to: None, expect_reply: false, len: text.len() as u64, relay: false };
+        let ev = Ev::Accepted { kind: Kind::Notice, from: MARSPOT.to_string(), to: to.to_string(), in_reply_to: None, expect_reply: false, len: text.len() as u64, relay: false, shell_relay: false };
         cx.out.bodies.push((id.clone(), text));
         self.emit(cx, &id, ev);
         self.hold(cx, &id);

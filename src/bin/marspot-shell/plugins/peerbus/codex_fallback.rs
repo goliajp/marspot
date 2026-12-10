@@ -7,11 +7,10 @@
 //! its last text goes to that pane's address, and the answering session
 //! is told whether it got there.
 
-use marspot_peer::envelope::{self, Header};
-use marspot_peer::frame::{self, Priority, UserFrame};
+use marspot_peer::envelope;
+use marspot_peer::frame::UserFrame;
 use marspot_peer::json::{Value, obj};
-use marspot_peer::mail::event::short;
-use marspot_peer::mail::letter::{NO_REPLY, RELAY_PLUGIN};
+use marspot_peer::mail::letter::RELAY_PLUGIN;
 use marspot_peer::panes::Pane;
 use marspot_peer::rand::uuid_v4;
 use marspot_term::{lx_info, lx_warn};
@@ -20,6 +19,11 @@ use super::turn_pages::PAGE_TURNS;
 use super::{READ_AGAIN_MS, READ_TRIES};
 use crate::plugins::peerbus::codex_turns::{client_ids, text_of};
 use crate::plugins::peerbus::worker::{Binding, Worker};
+
+#[path = "codex_fallback_told.rs"]
+mod told;
+use told::{answer_line, asker_gone};
+pub(in crate::plugins::peerbus) use told::{delivered_text, undelivered_text};
 
 const HELD_LET_GO: &str = "this pane had no address to send it from, and marspot stopped following this session before it had one";
 const OWED_LET_GO: &str = "marspot stopped following this session before the turn that took the message up ended";
@@ -160,28 +164,6 @@ fn reaches(to: &str, address: &str) -> bool {
     marspot_peer::peers::resolve(&entries, &panes, to).is_ok_and(|r| r.socket == address)
 }
 
-/// The answer for `o`: from the answering pane, asking for no answer.
-fn answer_line(from: &str, name: &str, class: envelope::Mode, o: &Owed, text: &str) -> String {
-    let body = format!(
-        "{NO_REPLY}\n(Relayed by marspot: the last text of {name}'s turn that took up your message {}; it sent no answer itself.)\n\n{text}",
-        short(&o.id)
-    );
-    let h = Header { from: from.to_string(), from_name: Some(marspot_peer::external::session_name(name)), from_mode: Some(class) };
-    frame::user_line(&envelope::encode_from_plugin(&h, Some(RELAY_PLUGIN), &body), from, Priority::Next, &uuid_v4())
-}
-
-pub(in crate::plugins::peerbus) fn delivered_text(asker: &str, id: &str, queued: bool) -> String {
-    let when = if queued { " (its marspot is restarting; it is handed over once it is back)" } else { "" };
-    format!("marspot: your turn's answer to {asker} (message {}) was sent to {asker}{when}. No reply needed", short(id))
-}
-
-pub(in crate::plugins::peerbus) fn undelivered_text(asker: &str, id: &str, why: &str) -> String {
-    format!(
-        "marspot: your turn's answer to {asker} (message {}) was not delivered: {why}. {asker} did not get it. If it is still needed, send it to {asker} yourself with SendMessage, or tell the user",
-        short(id)
-    )
-}
-
 impl Worker {
     /// Message `id` from `f` was handed to pane `sid`'s session, and the
     /// record does not have it.
@@ -260,6 +242,7 @@ impl Worker {
         let text = text.map(str::to_string).or(read).filter(|t| !t.trim().is_empty());
         for o in owed {
             match &text {
+                None if asker_gone(&o, sid) => {}
                 None => {
                     lx_warn!("peerbus.fallback.no_text", "the turn ended with no text to relay", sid = sid);
                     let told = undelivered_text(&o.name, &o.id, "the turn ended with no text to relay");
@@ -291,7 +274,7 @@ impl Worker {
             lx_info!("peerbus.fallback.held", "the answering pane has no address yet; the answer waits for one", sid = sid);
             let now = marspot_peer::mail::daemon::now_ms();
             b.recheck_at = Some(b.recheck_at.map_or(now + READ_AGAIN_MS, |t| t.min(now + READ_AGAIN_MS)));
-            if let Some(out) = b.turns.fallback.hold(o, text) {
+            if let Some(out) = b.turns.fallback.hold(o, text).filter(|out| !asker_gone(out, sid)) {
                 lx_warn!("peerbus.fallback.held_dropped", "too many answers wait for an address", sid = sid);
                 self.tell(sid, undelivered_text(&out.name, &out.id, "this pane had no address to send it from for too long"));
             }
@@ -304,6 +287,9 @@ impl Worker {
             }
             Err(e) => {
                 lx_warn!("peerbus.fallback.undelivered", &e, sid = sid);
+                if asker_gone(&o, sid) {
+                    return;
+                }
                 undelivered_text(&o.name, &o.id, &e)
             }
         };
@@ -317,6 +303,9 @@ impl Worker {
         for (o, why) in b.turns.fallback.let_go() {
             if self.moving(sid) {
                 lx_warn!("peerbus.fallback.untold", "the session is moving to another account", sid = sid);
+                continue;
+            }
+            if asker_gone(&o, sid) {
                 continue;
             }
             let told = undelivered_text(&o.name, &o.id, why);
@@ -340,60 +329,5 @@ impl Worker {
 mod world_tests;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use marspot_peer::json::parse;
-
-    fn owed(id: &str, turn: Option<&str>) -> Owed {
-        Owed { id: id.into(), address: "/a/mp-abcdef-11.sock".into(), name: "asker#11".into(), turn: turn.map(str::to_string) }
-    }
-
-    fn call(to: &str, status: &str) -> Value {
-        parse(&format!(r#"{{"type":"mcpToolCall","server":"marspot","tool":"SendMessage","status":"{status}","arguments":{{"to":"{to}"}}}}"#)).unwrap()
-    }
-
-    #[test]
-    fn a_turn_owes_what_it_took_up_unless_it_answered_the_pane() {
-        let mut f = Fallback::default();
-        f.owe(owed("q-1", None));
-        f.owe(owed("q-2", None));
-        f.started("q-1", "t1");
-        let at = |to: &str, a: &str| to == "asker" && a == "/a/mp-abcdef-11.sock";
-        assert!(f.ended("t0", at).is_empty(), "another turn");
-        f.item("t1", &call("asker", "failed"));
-        assert_eq!(f.ended("t1", at), vec![owed("q-1", Some("t1"))], "a refused call answered nobody");
-        f.started("q-2", "t2");
-        f.item("t2", &call("asker", "completed"));
-        assert!(f.ended("t2", at).is_empty(), "the turn answered itself");
-        f.owe(owed("q-3", Some("t3")));
-        f.item("t3", &call("someone", "completed"));
-        assert_eq!(f.ended("t3", at).len(), 1);
-        for i in 0..40 {
-            f.owe(owed(&format!("x{i}"), Some("t")));
-            f.item("t", &call(&format!("x{i}"), "completed"));
-            f.item("t", &call(&format!("x{i}"), "completed"));
-        }
-        assert_eq!((f.owed.len(), f.sent.len()), (OWED_MAX, SENT_MAX));
-        assert_eq!(f.sent.iter().filter(|(_, to)| to == "x39").count(), 1, "a call read back again counts once");
-    }
-
-    #[test]
-    fn answers_held_for_an_address_are_capped_oldest_out() {
-        let mut f = Fallback::default();
-        let out: Vec<Option<Owed>> = (0..=OWED_MAX).map(|i| f.hold(owed(&format!("h{i}"), None), "x".into())).collect();
-        assert!(out[..OWED_MAX].iter().all(Option::is_none));
-        assert_eq!(out[OWED_MAX].as_ref().map(|o| o.id.as_str()), Some("h0"));
-        assert_eq!(f.held.len(), OWED_MAX);
-    }
-
-    #[test]
-    fn the_answer_asks_for_none_and_is_marked_relayed() {
-        let line = answer_line("uds:/a/mp-abcdef-22.sock", "worker#22", envelope::Mode::Bypass, &owed("q-123456789", None), "done");
-        let Ok(frame::Inbound::User(f)) = frame::parse_line(line.trim_end()) else { panic!("{line}") };
-        let p = envelope::parse(&f.content).unwrap();
-        assert_eq!(p.from_plugin.as_deref(), Some(RELAY_PLUGIN));
-        assert_eq!(marspot_peer::mail::letter::marks(&p.body), (None, false));
-        assert!(p.body.contains("q-123456") && p.body.ends_with("done"), "{}", p.body);
-        assert!(asker_pane(&f).is_none(), "a relayed answer owes nothing");
-    }
-}
+#[path = "codex_fallback_unit_tests.rs"]
+mod tests;

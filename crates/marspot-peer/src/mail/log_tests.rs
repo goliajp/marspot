@@ -30,10 +30,11 @@ impl Drop for Dir {
 }
 
 fn all_kinds() -> Vec<Event> {
-    let accepted = |relay| Ev::Accepted { kind: Kind::Question, from: "a#1".into(), to: "b#2".into(), in_reply_to: Some("p".into()), expect_reply: false, len: 9, relay };
+    let accepted = |relay, shell_relay| Ev::Accepted { kind: Kind::Question, from: "a#1".into(), to: "b#2".into(), in_reply_to: Some("p".into()), expect_reply: false, len: 9, relay, shell_relay };
     [
-        accepted(false),
-        accepted(true),
+        accepted(false, false),
+        accepted(true, false),
+        accepted(false, true),
         Ev::Held { until: T0 + 1 },
         Ev::Attempt,
         Ev::Handed { session: "s".into() },
@@ -80,7 +81,7 @@ fn older_lines_read_their_missing_fields_as_unknown_and_no_relay() {
     let started = Event::parse(r#"{"v":1,"at":5,"id":"m","ev":"started","turn":"t"}"#).unwrap();
     assert_eq!(started.ev, Ev::Started { turn: "t".into(), opened: None });
     let accepted = Event::parse(r#"{"v":1,"at":5,"id":"m","ev":"accepted","kind":"answer","from":"a#1","to":"b#2","expect_reply":false,"len":1}"#).unwrap();
-    assert!(matches!(accepted.ev, Ev::Accepted { relay: false, .. }));
+    assert!(matches!(accepted.ev, Ev::Accepted { relay: false, shell_relay: false, .. }));
 }
 
 /// An idle notice's outcome is a fact of its own, on no open message:

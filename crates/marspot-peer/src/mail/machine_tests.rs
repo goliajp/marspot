@@ -164,18 +164,6 @@ fn an_answer_goes_to_the_askers_pane_whatever_session_runs_there() {
 }
 
 #[test]
-fn the_askers_pane_closing_fails_the_answer_and_tells_the_recipient() {
-    let mut t = T::started();
-    t.end(R, "t1", Some("x"));
-    let out = t.go(Input::PaneClosed { pane: A.into() });
-    assert_eq!(t.phase("q"), None, "closed");
-    assert!(out.events.iter().any(|e| e.id == "q" && matches!(e.ev, Ev::Failed { .. })));
-    assert!(out.effects.iter().any(|e| matches!(e, Effect::Show { pane, .. } if pane == R)));
-    assert!(delivers(&out).iter().any(|(_, p, _)| p == R), "a notice for the recipient: {out:?}");
-    assert!(accepted(&out).iter().all(|(_, k)| *k == Kind::Notice));
-}
-
-#[test]
 fn a_session_that_goes_before_taking_it_up_has_it_handed_to_the_next() {
     let mut t = T::new();
     t.send("q", A, R, None);

@@ -54,6 +54,8 @@ pub struct Msg {
     pub len: u64,
     /// A turn's text relayed by marspot, not written by `from`.
     pub relay: bool,
+    /// A turn's text the shell relayed in a frame from `from`.
+    pub shell_relay: bool,
     pub accepted_at: Ms,
     pub phase: Phase,
     /// When the current wait for a session to take it began: accepted,
@@ -85,7 +87,7 @@ pub struct Msg {
 
 impl Msg {
     fn from_accepted(e: &Event) -> Option<Msg> {
-        let Ev::Accepted { kind, from, to, in_reply_to, expect_reply, len, relay } = &e.ev else { return None };
+        let Ev::Accepted { kind, from, to, in_reply_to, expect_reply, len, relay, shell_relay } = &e.ev else { return None };
         Some(Msg {
             id: e.id.clone(),
             kind: *kind,
@@ -95,6 +97,7 @@ impl Msg {
             expect_reply: *expect_reply,
             len: *len,
             relay: *relay,
+            shell_relay: *shell_relay,
             accepted_at: e.at,
             phase: Phase::Accepted,
             pending_since: e.at,

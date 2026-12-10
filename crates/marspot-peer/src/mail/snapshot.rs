@@ -95,6 +95,9 @@ fn to_json(m: &Msg) -> Value {
     if m.relay {
         v.set("relay", true.into());
     }
+    if m.shell_relay {
+        v.set("shell_relay", true.into());
+    }
     v.set("answer", m.answer.as_ref().map_or(Value::Null, |(a, _)| a.as_str().into()));
     v.set("how", m.answer.as_ref().map_or(Value::Null, |(_, h)| h.name().into()));
     v.set("answered_at", opt_ms(m.answered_at));
@@ -125,6 +128,7 @@ fn from_json(v: &Value) -> Option<Msg> {
         expect_reply: v.get("expect_reply")?.bool()?,
         len: t("len")?.max(0) as u64,
         relay: v.get("relay").and_then(Value::bool) == Some(true),
+        shell_relay: v.get("shell_relay").and_then(Value::bool) == Some(true),
         accepted_at: t("accepted_at")?,
         phase: Phase::parse(v.str_at("phase")?)?,
         pending_since: t("pending_since")?,

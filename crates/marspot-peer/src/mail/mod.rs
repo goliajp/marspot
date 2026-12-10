@@ -66,6 +66,8 @@ mod log_reply_tests;
 #[cfg(test)]
 mod machine_tests;
 #[cfg(test)]
+mod closed_reply_tests;
+#[cfg(test)]
 mod hold_tests;
 #[cfg(test)]
 mod own_sender_tests;
