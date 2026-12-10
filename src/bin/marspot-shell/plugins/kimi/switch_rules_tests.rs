@@ -199,6 +199,118 @@ fn auto_unseen(home: &std::path::Path, k: &mut KimiPlugin) {
     k.guard.screen = |_| None;
 }
 
+/// The session a move of pane SID to profile 2 resumes, its record
+/// `wire`, as the pane's handoff ledger names it.
+fn resumes_on_two(home: &std::path::Path, wire: &str) -> PathBuf {
+    let dir = marspot::paths::state_root().join("handoff");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(format!("{SID}.ledger")), format!("kimi {TARGET} 0\n")).unwrap();
+    crate::plugins::kimi::fixture::session(&home.join(".kimi-code-profile-2"), TARGET, wire, None)
+}
+
+const TARGET: &str = "session_5f0c2a8e-7d1b-4c39-9e6a-0b8d2f4c1a77";
+
+fn set_mode(mode: &str) -> String {
+    format!("{{\"type\":\"permission.set_mode\",\"agentId\":\"main\",\"mode\":\"{mode}\",\"time\":1}}\n")
+}
+
+/// The answer for an account is weighed again once the record of the
+/// session a move there would resume changed, its `config.toml` not.
+#[test]
+fn a_mode_set_later_in_the_session_a_move_resumes_is_weighed_again() {
+    let manual: String = crate::plugins::kimi::fixture::TOOL_CALL.lines().filter(|l| !l.contains("permission.set_mode")).map(|l| format!("{l}\n")).collect();
+    let host = Host::default();
+    let mut k = plugin(Status::Idle);
+    let (home, _env) = out_of_quota("kimi-keep-target-record", &[(2, "default_permission_mode = \"auto\"\n")], &manual, &mut k);
+    let wire = resumes_on_two(&home, &set_mode("manual"));
+    // the first pass weighs P2 as keeping the mode, and the guard holds it
+    k.guard.picked(&host, SID, 1);
+    k.keep_on_usable_accounts(&host);
+    assert!(host.said("quota.move").is_empty() && host.said("quota.mode_kept").is_empty());
+    // the resumed session set auto since; P2's config.toml is as it was
+    std::fs::write(&wire, format!("{}{}", set_mode("manual"), set_mode("auto"))).unwrap();
+    k.guard = crate::plugins::switch_guard::Guard::new("kimi");
+    k.guard.screen = |_| None;
+    k.keep_on_usable_accounts(&host);
+    assert!(host.said("quota.move").is_empty(), "not tried: {:?}", host.said("quota.move"));
+    assert!(host.said("quota.mode_kept").iter().any(|l| l.contains("profile 2") && l.contains("in auto mode")), "{:?}", host.said("quota.mode_kept"));
+    assert!(host.said("quota.stay").iter().any(|l| l.contains(super::super::keep::HOLD)), "{:?}", host.said("quota.stay"));
+    std::fs::remove_dir_all(&home).unwrap();
+}
+
+/// A remembered answer with nothing changed does not look up again the
+/// session a move would resume (the handoff ledger and the session
+/// index read on every pass while a pane is held); a ledger written
+/// since is looked at again.
+#[test]
+fn a_remembered_answer_does_not_look_up_the_resumed_session_again() {
+    let manual: String = crate::plugins::kimi::fixture::TOOL_CALL.lines().filter(|l| !l.contains("permission.set_mode")).map(|l| format!("{l}\n")).collect();
+    let host = Host::default();
+    let mut k = plugin(Status::Idle);
+    let (home, _env) = out_of_quota("kimi-keep-target-cached", &[(2, "default_permission_mode = \"auto\"\n")], &manual, &mut k);
+    // held: the session a move to P2 resumes is in auto
+    resumes_on_two(&home, &set_mode("auto"));
+    let again = |k: &mut KimiPlugin| {
+        k.guard = crate::plugins::switch_guard::Guard::new("kimi");
+        k.guard.screen = |_| None;
+        k.keep_on_usable_accounts(&host);
+    };
+    again(&mut k);
+    let first = k.balance.keeps.resolutions;
+    assert!(first > 0, "looked up on the first pass");
+    again(&mut k);
+    again(&mut k);
+    assert_eq!(k.balance.keeps.resolutions, first, "not again while nothing changed");
+    let ledger_file = crate::plugins::handoff::kimi_resume_ledger(SID);
+    assert_eq!(host.said("quota.mode_kept").len(), 1, "the remembered answer is used: {:?}", host.said("quota.mode_kept"));
+    let ledger = std::fs::read_to_string(&ledger_file).unwrap();
+    std::fs::remove_file(&ledger_file).unwrap();
+    std::fs::write(&ledger_file, ledger).unwrap();
+    again(&mut k);
+    assert_eq!(k.balance.keeps.resolutions, first + 1, "looked up again once the ledger changed");
+    assert!(host.said("quota.move").is_empty(), "{:?}", host.said("quota.move"));
+    assert!(host.said("quota.stay").iter().any(|l| l.contains(super::super::keep::HOLD)), "{:?}", host.said("quota.stay"));
+    std::fs::remove_dir_all(&home).unwrap();
+}
+
+/// A record with no `permission.set_mode` line resumes in its home's
+/// default (kimi sets the configured default on a session that never
+/// recorded a mode), so a manual pane does not go back to such a session
+/// under a home that starts in auto; under one starting in manual it does.
+#[test]
+fn a_resumed_record_with_no_mode_line_is_in_its_homes_default() {
+    crate::plugins::claudecode::countdown::count_in_this_test();
+    let manual: String = crate::plugins::kimi::fixture::TOOL_CALL.lines().filter(|l| !l.contains("permission.set_mode")).map(|l| format!("{l}\n")).collect();
+    for (config, kept) in [("default_permission_mode = \"auto\"\n", false), ("default_permission_mode = \"yolo\"\n", false), ("default_permission_mode = \"manual\"\n", true), ("", true)] {
+        let host = Host::default();
+        let mut k = plugin(Status::Idle);
+        let (home, env) = out_of_quota("kimi-keep-target-unset", &[(2, config)], &manual, &mut k);
+        resumes_on_two(&home, &manual);
+        k.keep_on_usable_accounts(&host);
+        assert_eq!(k.guard.running_row(SID).is_some(), kept, "{config:?}");
+        assert_eq!(host.said("quota.mode_kept").iter().any(|l| l.contains("profile 2")), !kept, "{config:?}: {:?}", host.said("quota.mode_kept"));
+        drop(env);
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+}
+
+/// A pane whose own record has no mode line is taken as manual even
+/// where its home starts in auto: the home's file may have changed since
+/// the session started, and manual asks most, so no move widens it.
+#[test]
+fn a_pane_with_no_mode_line_is_taken_as_manual_whatever_its_home_says() {
+    let manual: String = crate::plugins::kimi::fixture::TOOL_CALL.lines().filter(|l| !l.contains("permission.set_mode")).map(|l| format!("{l}\n")).collect();
+    let host = Host::default();
+    let mut k = plugin(Status::Idle);
+    let (home, _env) = out_of_quota("kimi-keep-source-unset", &[(2, "default_permission_mode = \"auto\"\n")], &manual, &mut k);
+    let one = home.join(".kimi-code-profile-1/config.toml");
+    std::fs::write(&one, "default_permission_mode = \"auto\"\n[providers.\"own\"]\napi_key = \"k\"\n").unwrap();
+    k.keep_on_usable_accounts(&host);
+    assert_eq!(k.guard.running_row(SID), None, "no countdown");
+    assert!(host.said("quota.mode_kept").iter().any(|l| l.contains("profile 2") && l.contains("manual (none recorded)")), "{:?}", host.said("quota.mode_kept"));
+    std::fs::remove_dir_all(&home).unwrap();
+}
+
 /// A resting move the allocation decided, refused when it was made, is
 /// not noted to the allocation as made.
 #[test]

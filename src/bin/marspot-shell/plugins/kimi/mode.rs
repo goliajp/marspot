@@ -11,6 +11,11 @@
 //! `default_permission_mode`, and manual when the file names none.  A
 //! resumed session keeps the mode its own record last set, the file's
 //! default when it recorded none, and also takes the flags over it.
+//! A new session records the mode it starts in, manual included, but
+//! older builds recorded only a change, and a session stopped while it
+//! started can end before the line: a record with none is that home's
+//! default when resumed, and a running pane with none is taken as
+//! manual, its home's file possibly changed since it started.
 //!
 //! So a pane in auto or yolo is started with its flag, and one in plan
 //! mode with `--plan`.  kimi has no flag for manual, and no way to name

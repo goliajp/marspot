@@ -76,6 +76,11 @@ pub fn kimi_resume(sid: u64, to_home: &Path) -> Option<String> {
     resumable(&Ledger::load(&ledger::dir(), sid), Agent::Kimi, to_home, None)
 }
 
+/// The file [`kimi_resume`] reads pane `sid`'s sessions from.
+pub fn kimi_resume_ledger(sid: u64) -> PathBuf {
+    ledger::ledger_path(&ledger::dir(), sid)
+}
+
 /// The line that starts `to`.  `gemini_model` is what the gemini
 /// session being resumed was set to when the pane left it.
 #[cfg(test)]

@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1578"  # a closed helper's messages not yet taken up fail at once and their senders are told
+shell   = "0.7.1580"  # a remembered kimi mode verdict looks up the resumed session only once the ledger or index changed
 core    = "0.12.990"  # an unnamed shadow pane is named by its directory, never by ?
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock

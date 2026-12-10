@@ -99,7 +99,7 @@ pub fn dir() -> PathBuf {
     marspot::paths::state_root().join("handoff")
 }
 
-fn ledger_path(dir: &Path, sid: u64) -> PathBuf {
+pub fn ledger_path(dir: &Path, sid: u64) -> PathBuf {
     dir.join(format!("{sid}.ledger"))
 }
 
