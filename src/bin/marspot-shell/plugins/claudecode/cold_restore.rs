@@ -70,6 +70,7 @@ impl ClaudecodePlugin {
     pub(super) fn cold_tick(&mut self, host: &dyn PluginHost, result: &ScanResult) {
         let obs = crate::observe::shared().latest();
         self.settle_cold_ends(host);
+        self.settle_cycle_ends(host);
         self.note_bindings(host, result, &obs);
         let last_input = self.cold.last_input;
         let now = |s: &crate::observe::Session| {

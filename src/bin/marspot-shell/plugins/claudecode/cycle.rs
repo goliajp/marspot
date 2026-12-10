@@ -96,7 +96,6 @@ impl ClaudecodePlugin {
         }
     }
 
-
     /// A switch someone asked for, remembered so the sweep leaves the
     /// pane where they put it.
     ///
@@ -163,11 +162,7 @@ impl ClaudecodePlugin {
     ) -> bool {
         let why = busy_why(&leave);
         if self.shelld.is_none() {
-            host.log(
-                LogLevel::Warn,
-                "cycle.no_shelld",
-                "no shelld client; cannot start cycle",
-            );
+            host.log(LogLevel::Warn, "cycle.no_shelld", "no shelld client; cannot start cycle");
             return false;
         }
         // The claude the decision was made on, at the moment of acting.
@@ -223,11 +218,7 @@ impl ClaudecodePlugin {
                 ),
             );
             if let Err(e) = host.submit_pty_op(shelld_sid, cycle_blocked_op(t(Msg::BadgeHeldByBgJob))) {
-                host.log(
-                    LogLevel::Warn,
-                    "cycle.blocked_badge_failed",
-                    &format!("pane {shelld_sid}: {e}"),
-                );
+                host.log(LogLevel::Warn, "cycle.blocked_badge_failed", &format!("pane {shelld_sid}: {e}"));
             }
             return false;
         }
@@ -260,7 +251,9 @@ impl ClaudecodePlugin {
             shelld_sid,
         )
         .map(|op| op.card(cycle_card(&meta, next_profile, &choice, why)))
-        .map(|op| arm_trust(op, &meta, next_profile, shelld_sid)) else {
+        .map(|op| arm_trust(op, &meta, next_profile, shelld_sid))
+        .map(|op| self.track_switch(cycle_relaunch::Started::of(&op, shelld_sid, &meta, next_profile, say.as_deref(), &choice), op))
+        else {
             host.log(
                 LogLevel::Warn,
                 "cycle.no_command",
@@ -289,6 +282,7 @@ impl ClaudecodePlugin {
         super::limit_panel::close_first(host, shelld_sid, next_profile);
         if let Err(e) = host.submit_pty_op(shelld_sid, op) {
             host.log(LogLevel::Warn, "cycle.submit_failed", &format!("pane {shelld_sid}: {e}"));
+            self.untrack_switch();
             return false;
         }
         self.rules.cycled(shelld_sid, meta.claude);
@@ -299,7 +293,7 @@ impl ClaudecodePlugin {
 }
 
 /// The switch's script with folder trust carried to `next_profile`, its dialogs answered (only the account ones when where claude ran is not known) and its copy traced.
-fn arm_trust(op: pty_op::PtyOp, meta: &BindMeta, next_profile: u8, sid: u64) -> pty_op::PtyOp {
+pub(super) fn arm_trust(op: pty_op::PtyOp, meta: &BindMeta, next_profile: u8, sid: u64) -> pty_op::PtyOp {
     use super::switch_trust::{Before, CopyTrace, arm, arm_unplaced, ran_in_bypass};
     let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else { return arm_unplaced(op, None) };
     let config = meta.config_dir.clone().map_or_else(|| home.join(".claude"), PathBuf::from);

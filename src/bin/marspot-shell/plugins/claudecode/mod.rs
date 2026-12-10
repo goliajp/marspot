@@ -61,6 +61,7 @@ mod cold_record;
 mod cold_restore;
 mod cycle;
 mod cycle_op;
+mod cycle_relaunch;
 mod switch_trust;
 mod trust_json;
 mod plugin;
@@ -114,18 +115,12 @@ pub(crate) use settings_write::{Replaced, replace_unless_changed, write_through_
 pub(crate) use settings_write::BEFORE_RENAME;
 use {idle::*, idle_rule::*, model::*};
 use {settings_hook::*, statusline::*};
-use worker::*;
-use scan_result::*;
-use profile_tag::*;
-use records::*;
+use {profile_tag::*, records::*, scan_result::*, worker::*};
 #[cfg(test)]
 use refusal::{last_agent_refusal, refused_since};
 use super::handoff::resume_word;
-use client::ShelldClient;
 pub use client::InjectInputProxy;
-use monitors::MonitorState;
-use cycle_op::*;
-use bind_meta::*;
+use {bind_meta::*, client::ShelldClient, cycle_op::*, monitors::MonitorState};
 pub(crate) use {api_error::retryable_error_kind, cycle_op::badge_menu_for, idle::is_resting_helper};
 pub(crate) use sessions_view::{ClaudePane, convo_source, pane_of_session, sessions};
 #[cfg(test)]
@@ -284,6 +279,8 @@ pub struct ClaudecodePlugin {
     quiet: due::Quiet,
     /// What each pane last ran, for putting claude back; see `cold_restore`.
     cold: cold_restore::Cold,
+    /// Switches under way, for starting claude again after one that fails; see `cycle_relaunch`.
+    relaunch: cycle_relaunch::Relaunch,
 }
 
 /// What `WorkerCtx::scan_once` returns to `tick`.  Owned, Send-safe.
@@ -346,6 +343,7 @@ mod tests {
     mod held_back;
     mod helpers_switch;
     mod cycle_clicks;
+    mod relaunch_after_switch;
     mod fable_refused;
     mod manual_picks;
     mod hand_starts;

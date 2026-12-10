@@ -21,7 +21,7 @@ mod tags;
 mod transcript;
 
 pub use carried::remember_gemini_model;
-pub(crate) use resume::{after_quota_warning, resume_word};
+pub(crate) use resume::{after_failed_switch, after_quota_warning, resume_word};
 pub use menu::{menu_rows, own_rows, profiles, profiles_in, signed_in, signed_in_with};
 pub use switch::{kimi_resume, kimi_resume_ledger, switch_op, Leaving};
 pub(crate) use ledger::write_atomic;

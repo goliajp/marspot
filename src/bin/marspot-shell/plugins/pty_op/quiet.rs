@@ -6,6 +6,7 @@ use std::time::Duration;
 use super::{LogLevel, OpOutcome, OpRunner, PaneSessionHost, Step, StepKind};
 
 mod missed;
+mod prompt;
 pub(super) use missed::Missed;
 
 /// How often a wait with a floor or `or_composer` samples the output
@@ -144,6 +145,7 @@ impl OpRunner {
         still: Duration,
         min_bytes: u64,
         or_composer: bool,
+        prompt_of: Option<i32>,
     ) -> bool {
         let sid = host.shelld_session_id();
         let (len, drawn, painted, quiet) = self.quiet_inputs(sid);
@@ -152,6 +154,11 @@ impl OpRunner {
             return false;
         }
         let done = painted && drawn >= min_bytes && quiet >= still;
+        if let Some(shell) = prompt_of.filter(|_| done || (!painted && quiet >= still))
+            && self.line_kept(host, label, shell, drawn, quiet)
+        {
+            return true;
+        }
         if !done && (or_composer || min_bytes > 0) && painted && self.sample(len) {
             let grew = self.grown_over(still, len);
             // a tick is a write followed by a pause; without the pause
@@ -196,7 +203,7 @@ impl OpRunner {
     /// conditions saw, so a wait that runs out names its cause.
     pub(super) fn quiet_ran_out(&mut self, host: &dyn PaneSessionHost, elapsed: Duration) -> bool {
         let Some(step) = self.op.steps.get(self.at) else { return false };
-        let StepKind::AwaitQuiet { still, min_bytes, or_composer, or_drawn_late } = step.kind else {
+        let StepKind::AwaitQuiet { still, min_bytes, or_composer, or_drawn_late, .. } = step.kind else {
             return false;
         };
         if step.proceed_on_timeout || step.timeout.is_none_or(|l| elapsed < l) {

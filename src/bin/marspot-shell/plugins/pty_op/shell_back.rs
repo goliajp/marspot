@@ -89,3 +89,7 @@ impl OpRunner {
 #[cfg(test)]
 #[path = "shell_back_tests.rs"]
 pub(in crate::plugins) mod tests;
+
+#[cfg(test)]
+#[path = "prompt_kept_tests.rs"]
+mod prompt_kept_tests;

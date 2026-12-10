@@ -39,6 +39,9 @@ impl OpEnv for PtyEnv {
     fn hands_back(&self, _: i32, _: ProcId) -> Result<(), String> {
         Ok(())
     }
+    fn signals_on(&self, _: i32) -> Option<bool> {
+        Some(true)
+    }
     fn output_len(&self, _: u64) -> u64 {
         let mut total = self.read.lock().unwrap();
         let mut buf = [0u8; 8192];

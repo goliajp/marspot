@@ -92,6 +92,11 @@ impl std::fmt::Debug for Logins {
 }
 
 impl Logins {
+    /// Pane `sid` is in a login flow, or one is under way on `profile`.
+    pub(super) fn busy(&self, sid: u64, profile: Option<u8>) -> bool {
+        self.on.contains_key(&sid) || self.on.values().any(|l| Some(l.2) == profile)
+    }
+
     pub(super) fn retain(&mut self, live: impl Fn(u64) -> bool) {
         self.on.retain(|sid, _| live(*sid));
         self.unattended.retain(|sid, _| live(*sid));
@@ -140,6 +145,12 @@ impl Logins {
             e.3.get_or_insert(now);
         }
         Some((e.0, e.1, e.2, e.3?))
+    }
+
+    /// A login on `profile` in pane `sid`, as a scan would say it.
+    #[cfg(test)]
+    pub(super) fn start(&mut self, sid: u64, profile: u8, now: i64) {
+        self.on.insert(sid, (now, "process", profile, None));
     }
 
     /// Pane `sid`'s login as if it had started and ended `secs` earlier.

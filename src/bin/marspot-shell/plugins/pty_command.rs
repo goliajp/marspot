@@ -25,7 +25,9 @@ impl PtyOp {
     ///   into SIGINT, whatever the shell or its keymap;
     /// - the shell abandons its line and draws a new prompt;
     /// - typing waits for that prompt, because input written before the
-    ///   shell has taken the signal can go with the line it abandons.
+    ///   shell has taken the signal can go with the line it abandons;
+    /// - a terminal left with `ISIG` off has no signal to give: the line
+    ///   is killed with Ctrl-U instead (see `Step::or_prompt_kept`).
     ///
     /// Through the same input frame as every other typed byte, so an
     /// older core or session between here and the pty does the same.
@@ -60,7 +62,7 @@ impl PtyOp {
             .shell_back_first(shell)
             .step(Step::await_shell(shell))
             .step(Step::send(b"\x03".to_vec()).named("clear_line").at_shell(shell))
-            .step(Step::await_quiet(PROMPT_QUIET).timeout(PROMPT_WAIT).named("fresh_prompt"));
+            .step(Step::await_quiet(PROMPT_QUIET).timeout(PROMPT_WAIT).or_prompt_kept(shell).named("fresh_prompt"));
         let op = match guard {
             Some(g) => op.step(g),
             None => op,

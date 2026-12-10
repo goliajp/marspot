@@ -42,6 +42,7 @@ impl ClaudecodePlugin {
             scan_inflight: false,
             quiet: Default::default(),
             cold: Default::default(),
+            relaunch: Default::default(),
         }
     }
 }
