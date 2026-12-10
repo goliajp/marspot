@@ -43,6 +43,9 @@ pub(in crate::plugins) struct Question {
     /// What the program does the moment an Enter on its yes reaches it,
     /// before it draws anything.
     pub on_yes: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
+    /// The rows drawn under its choices, as recorded (`None`: a blank
+    /// row, then the confirm line).
+    pub foot: Option<String>,
 }
 
 impl Question {
@@ -53,7 +56,8 @@ impl Question {
             .enumerate()
             .map(|(i, o)| format!(" {} {o}", if i == cursor { '❯' } else { ' ' }))
             .collect();
-        format!("{}\n\n{}\n\n Enter to confirm · Esc to cancel\n", self.text, rows.join("\n"))
+        let foot = self.foot.as_deref().unwrap_or("\n Enter to confirm · Esc to cancel\n");
+        format!("{}\n\n{}\n{foot}", self.text, rows.join("\n"))
     }
 }
 

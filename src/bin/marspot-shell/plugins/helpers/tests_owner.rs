@@ -130,3 +130,72 @@ fn helpers_owner_api_key_variant_is_not_answered() {
     let owner_as = owner("doracawl@golia.jp", 2).replace("Logged in as", "Continue this session as");
     assert_eq!(look(Claude, &owner_as, None), Look::Other);
 }
+
+/// Pane 481 on 2026-12-10, 72x71, its bottom rows as drawn: claude put
+/// the question at the foot of a full screen and its confirm line came
+/// right under the last choice, the blank rows lost to the bottom edge.
+pub(crate) const RECORDED_OWNER_AT_FOOT: &str = "  - 五个项目改派工模板的效果，等明天看 24 小时的读数。
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  This session belongs to another account
+
+  Started as    another account
+  Logged in as  golia@golia.jp
+
+  ❯ Exit Claude Code
+    Change login
+    Copy to golia@golia.jp and continue
+  enter to confirm · esc to exit
+";
+
+/// Pane 437 on 2026-12-10, 73x63, its bottom rows as drawn.
+pub(crate) const RECORDED_COPY: &str = "     /usage-credits to finish what you’re working on.
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Copy this session to manage@golia.jp?
+
+  Continuing this conversation in a new account shares its history,
+  including the files that Claude read, with that account.
+
+  ❯ Continue
+    Go Back
+
+
+  enter to confirm · esc to cancel
+";
+
+/// `screen` with the cursor moved onto the row of `choice`.
+fn cursor_on(screen: &str, choice: &str) -> String {
+    screen
+        .lines()
+        .map(|l| match l.trim_start().trim_start_matches('❯').trim_start() {
+            t if t == choice => format!("  ❯ {t}\n"),
+            t if l.contains('❯') => format!("    {t}\n"),
+            _ => format!("{l}\n"),
+        })
+        .collect()
+}
+
+/// The recorded question at the foot of a full screen is read whole: the
+/// confirm line under the last choice ends the choices.
+#[test]
+fn helpers_owner_recorded_at_the_foot_of_a_full_screen_is_read() {
+    assert!(account_question(RECORDED_OWNER_AT_FOOT));
+    let copy = "Copy to golia@golia.jp and continue";
+    for (on, cursor, press) in [("Exit Claude Code", 0, Press::Down), ("Change login", 1, Press::Down), (copy, 2, Press::Enter)] {
+        let d = asked(&cursor_on(RECORDED_OWNER_AT_FOOT, on));
+        assert_eq!((d.ask, d.cursor, d.yes, d.press()), (Ask::Owner, cursor, 2, press), "{on}");
+        assert_eq!(d.options, ["Exit Claude Code", "Change login", copy]);
+    }
+}
+
+/// The recorded confirmation, as drawn and at the foot of a full screen.
+#[test]
+fn helpers_copy_recorded_is_read_with_or_without_its_blank_rows() {
+    let tight = RECORDED_COPY.replace("Go Back\n\n\n", "Go Back\n");
+    for screen in [RECORDED_COPY.to_string(), tight] {
+        let d = asked(&screen);
+        assert_eq!((d.ask, d.cursor, d.yes, d.press()), (Ask::OwnerCopy, 0, 0, Press::Enter), "{screen}");
+        assert_eq!(d.options, ["Continue", "Go Back"]);
+        let d = asked(&cursor_on(&screen, "Go Back"));
+        assert_eq!((d.cursor, d.press()), (1, Press::Up));
+    }
+}
