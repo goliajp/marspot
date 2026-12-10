@@ -20,6 +20,16 @@ impl Mail {
         }
     }
 
+    /// The session in `pane` was closed for good.  What it took up is
+    /// left to the turn's end or the pane's close; the rest fails now,
+    /// told to its sender and not to the pane, which is gone.
+    pub(super) fn pane_ended(&mut self, cx: &mut Cx<'_>, pane: &str) {
+        let name = label(&self.names, pane);
+        for id in self.ids(|m| m.to == pane && m.phase < Phase::Started) {
+            self.fail(cx, &id, format!("{name} was closed before it took the message up"), Some(pane));
+        }
+    }
+
     pub(super) fn tick(&mut self, cx: &mut Cx<'_>) {
         let now = cx.now;
         for id in self.ids(|m| m.due().is_some_and(|t| t <= now)) {
