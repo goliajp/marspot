@@ -3,9 +3,11 @@
 //!
 //! The default `RandomState` runs SipHash-1-3, and every map type that
 //! uses it carries its own inlined copy of it in each lookup, insert and
-//! rehash.  These keys are minted by this program or the kernel, never
-//! chosen by a peer, so flooding resistance buys nothing here.  Maps
-//! keyed by anything a remote party picks keep `RandomState`.
+//! rehash.  These keys are minted by this program or the kernel, or are
+//! history line numbers read back from a pane snapshot that a session of
+//! the same user wrote (`terminal::snapshot_clusters`); never chosen by a
+//! peer, so flooding resistance buys nothing here.  Maps keyed by
+//! anything a remote party picks keep `RandomState`.
 //!
 //! One folded 64x64->128 multiply per word: unlike a plain multiply,
 //! the low bits of the result depend on every bit of the key, so ids
@@ -80,10 +82,23 @@ mod tests {
 
     #[test]
     fn ids_sharing_low_bits_spread_over_the_low_bits() {
-        // a table of 1024 buckets indexes by the low 10 bits
+        // a table of 1024 buckets indexes by the low 10 bits; 512 random
+        // hashes fill 1024 * (1 - (1023/1024)^512) = 403.1 of them on
+        // average, standard deviation 7.5, so 366 is five deviations below
         let b = IdBuildHasher::default();
         let buckets: HashSet<u64> = (1..=512u64).map(|i| b.hash_one(i * 4096) & 1023).collect();
-        assert!(buckets.len() > 300, "{} buckets of 512 keys", buckets.len());
+        assert!(buckets.len() >= 366, "{} buckets of 512 keys", buckets.len());
+    }
+
+    #[test]
+    fn ids_sharing_low_bits_spread_over_the_top_seven_bits() {
+        // std's map keeps the top 7 bits of each hash as a control byte to
+        // tell keys in a group apart; 128 random hashes take
+        // 128 * (1 - (127/128)^128) = 81.1 of the 128 values on average,
+        // standard deviation 3.5, so 64 is five deviations below
+        let b = IdBuildHasher::default();
+        let tags: HashSet<u64> = (1..=128u64).map(|i| b.hash_one(i * 4096) >> 57).collect();
+        assert!(tags.len() >= 64, "{} control values of 128 keys", tags.len());
     }
 
     #[test]
