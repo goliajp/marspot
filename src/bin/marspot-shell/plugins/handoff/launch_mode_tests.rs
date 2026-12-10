@@ -167,6 +167,8 @@ fn the_mode_carried_for_each_argv() {
         (Agent::Codex, "-c approval_policy=\"on-request\" -a never", "--ask-for-approval on-request"),
         (Agent::Codex, "--config sandbox_mode=read-only", "--sandbox read-only"),
         (Agent::Codex, "-c model=gpt-5.5", ""),
+        (Agent::Codex, "-capproval_policy=untrusted -a never", "--ask-for-approval untrusted"),
+        (Agent::Codex, "-c=sandbox_mode=read-only -s danger-full-access", "--sandbox read-only"),
         (Agent::Codex, "-a never -- -a untrusted", "--ask-for-approval never"),
         (Agent::Gemini, "--include-directories /w/a", "--include-directories /w/a"),
         (Agent::Gemini, "--approval-mode plan", "--approval-mode plan"),
@@ -240,5 +242,12 @@ fn a_codex_profile_is_carried_as_its_flags() {
     }
     // a profile under a home that is not known is one that cannot be read
     assert_eq!(own_dropped(Agent::Codex, &w("-p lax")), w(all));
+    // an environment that cannot be read is not one without CODEX_HOME
+    assert_eq!(own_dropped_in(Agent::Codex, &w("-p lax"), &|| codex_home(None)), w(all));
+    assert_eq!(codex_home(Some(vec![Some(h.display().to_string())])), Some(h.clone()));
+    let lax = "--ask-for-approval never --sandbox danger-full-access";
+    assert_eq!(own_dropped_in(Agent::Codex, &w("-p lax"), &|| codex_home(Some(vec![Some(h.display().to_string())]))), w(lax));
+    let default = std::env::var_os("HOME").map(|u| std::path::PathBuf::from(u).join(".codex"));
+    assert_eq!(codex_home(Some(vec![None])), default, "read, and unset: the default home");
     assert_eq!(own_dropped_in(Agent::Claude, &w("-p lax"), &|| panic!("only a codex profile asks for the home")), Vec::<String>::new());
 }

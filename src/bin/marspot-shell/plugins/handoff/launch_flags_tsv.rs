@@ -4,14 +4,18 @@
 //! that was gone, `sid<TAB>agent<TAB>left<TAB>flag<TAB>value...`, and
 //! when the argv named a mode `launch_mode.rs` carries,
 //! `sid<TAB>agent<TAB>perm<TAB>flag<TAB>value...`; the row's own line
-//! then holds the other flags, maybe none.  A claude row with a mode
-//! also has `sid<TAB>claude<TAB>mode<TAB>default` before its `perm`
-//! line, all a shell from before `perm` lines reads of it: the only mode
-//! such a shell can start claude in, which never asks less than any mode
-//! but plan, where leaving the flag out would give it the settings'
-//! default mode.  The `perm` line is left out when it says the same.  Each word has `\`, tab, newline and return escaped.  A
-//! line that does not read is skipped, so a shell from before `left`,
-//! `mode` or `perm` lines reads the rest.
+//! then holds the other flags, maybe none.
+//!
+//! A claude row with a mode also has `sid<TAB>claude<TAB>mode<TAB>default`
+//! before its `perm` line.  That is all a shell from before `perm` lines
+//! reads of it, and the only mode such a shell can start claude in: it
+//! never asks less than any mode but plan, where leaving the flag out
+//! would give the settings' default mode.  The `perm` line is left out
+//! when it says the same.
+//!
+//! Each word has `\`, tab, newline and return escaped.  A line that does
+//! not read is skipped, so a shell from before `left`, `mode` or `perm`
+//! lines reads the rest.
 
 use super::{Agent, ROWS_CAP, Row, Source, allow, kind, mode};
 

@@ -30,7 +30,7 @@ pub(crate) fn home_of(codex_pid: i32) -> Option<PathBuf> {
 }
 
 /// [`home_of`] from the process's `CODEX_HOME`, already read.
-pub(super) fn home_from(codex_home: Option<String>) -> Option<PathBuf> {
+pub(crate) fn home_from(codex_home: Option<String>) -> Option<PathBuf> {
     codex_home
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".codex")))

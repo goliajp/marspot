@@ -73,11 +73,8 @@ fn claude(words: &[String]) -> Vec<String> {
             _ => {}
         }
     }
-    // A named mode wins over --dangerously-skip-permissions: which of the
-    // two claude follows is not ours to tell, and the named one never asks
-    // less, so the argv carried says one mode only.  auto is switched off
-    // and an unknown name is no mode marspot can keep: both come back as
-    // default, the nearest that asks.
+    // a named mode wins over --dangerously-skip-permissions; auto and an
+    // unknown name come back as default
     let mode = match named {
         Some(m) if CLAUDE_MODES.contains(&m) => m,
         Some(_) => DEFAULT,
@@ -105,7 +102,7 @@ fn codex(words: &[String], profile_of: &dyn Fn(&str) -> profile::Profile) -> Vec
         let (name, inline) = split_eq(w);
         // clap's short flags also take their value joined, `-anever`, `-a=never`
         let (name, inline) = match name {
-            n if n.len() > 2 && (n.starts_with("-a") || n.starts_with("-s") || n.starts_with("-p")) && !n.starts_with("--") => (&n[..2], Some(n[2..].trim_start_matches('='))),
+            n if n.len() > 2 && (n.starts_with("-a") || n.starts_with("-s") || n.starts_with("-p") || n.starts_with("-c")) && !n.starts_with("--") => (&n[..2], Some(n[2..].trim_start_matches('='))),
             n => (n, inline),
         };
         let mut value = || inline.or_else(|| it.next());
@@ -158,6 +155,12 @@ fn gemini(words: &[String]) -> Vec<String> {
 /// A codex profile is read under no home: as one that cannot be read.
 pub(super) fn permission(agent: Agent, words: &[String]) -> Vec<String> {
     permission_in(agent, words, &|| None)
+}
+
+/// The home a codex ran under from its `CODEX_HOME` as read off the
+/// process; None, a home not known, when the read failed.
+pub(super) fn codex_home(env: Option<Vec<Option<String>>>) -> Option<PathBuf> {
+    crate::plugins::codex::pane::home_from(env?.into_iter().next().flatten())
 }
 
 /// [`permission`] for an agent that ran under `home`, asked for only

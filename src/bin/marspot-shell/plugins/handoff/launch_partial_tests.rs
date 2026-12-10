@@ -71,10 +71,10 @@ fn a_start_that_went_on_before_its_look_finished_leaves_the_record_alone() {
 }
 
 /// A record that grew too long to type while a start queued for its
-/// look: the start goes without flags, and the claude it starts with
-/// none does not wipe the record.
+/// look: the start goes with its mode alone, and the claude it starts
+/// with only that does not wipe the record.
 #[test]
-fn a_start_typed_without_flags_for_a_line_too_long_leaves_the_record_alone() {
+fn a_start_typed_with_its_mode_alone_for_a_line_too_long_leaves_the_record_alone() {
     let dir = TempDir::new("flags-fit-none");
     let mut env = EnvGuard::new();
     env.set("MARSPOT_STATE_DIR", dir.join("state"));
@@ -89,19 +89,19 @@ fn a_start_typed_without_flags_for_a_line_too_long_leaves_the_record_alone() {
     let carry = Carry::later(59, Agent::Claude, Some("/b"));
     let line = carry.append(PtyCommand::new("claude")).to_bytes().unwrap();
     let (queued, _) = job_of(&carry.op(PtyOp::new("t.start").shell_line(4200, line, "start")).expect("an op"));
-    let long = vec!["--append-system-prompt".to_string(), "y".repeat(70_000)];
+    let long = vec!["--append-system-prompt".to_string(), "y".repeat(70_000), "--permission-mode".into(), "plan".into()];
     note(&claude_at(59, 5, argv(&long)), Agent::Claude, front);
     assert_eq!(of(59, Agent::Claude), long);
     drop(hold);
 
     until("the queued look never finished", end, || queued.text().is_some());
-    assert_eq!(queued.text().unwrap(), "claude\r", "too long: typed without its flags");
+    assert_eq!(queued.text().unwrap(), "claude --permission-mode plan\r", "too long: typed with its mode only");
     assert_eq!(started_for(59), Some(false), "not taken as marspot's own until typed");
     let (_, typed) = queued.settle().ok().expect("the look's line");
     typed.expect("what to run once typed")();
     assert_eq!(started_for(59), Some(true));
-    note(&claude_at(59, 6, argv(&[])), Agent::Claude, front);
-    assert_eq!(of(59, Agent::Claude), long, "the start without flags was marspot's");
+    note(&claude_at(59, 6, argv(&w("--permission-mode plan"))), Agent::Claude, front);
+    assert_eq!(of(59, Agent::Claude), long, "the start with its mode alone was marspot's");
 }
 
 /// The run of a start goes on past its look's wait, but the shell is

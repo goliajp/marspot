@@ -272,7 +272,7 @@ pub(crate) fn note<'a>(obs: &'a Observation, agent: Agent, front: impl Fn(&'a Se
                 continue;
             }
             // a codex profile is read under the home this codex ran under
-            let home = || (agent == Agent::Codex).then(|| crate::plugins::codex::pane::home_of(p.row.pid)).flatten();
+            let home = || (agent == Agent::Codex).then(|| mode::codex_home(marspot_proc::proc_env_values(p.row.pid, &["CODEX_HOME"]))).flatten();
             new.get_or_insert_with(Vec::new).push((s.entry.id, mode::own_dropped_in(agent, argv.get(1..).unwrap_or_default(), &home)));
         }
     }
