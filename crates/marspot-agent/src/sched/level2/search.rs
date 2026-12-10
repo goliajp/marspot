@@ -13,17 +13,21 @@
 //! 4. When a sweep keeps nothing: pair swaps and two-step chains among
 //!    the eight dearest (`moves`).
 //! 5. Repeat, at most four rounds.
-//! 6. Each of the eight dearest active panes tries every schedule it may
+//! 6. Each pane that stays tries the accounts with a five-hour window
+//!    that would lapse week at their renewal inside the horizon, as far
+//!    as their windows carry (`lapse_fill`).
+//! 7. Each of the eight dearest active panes tries every schedule it may
 //!    hold once against the result.
 //!
 //! With at most six movable panes of at most four targets each, their
 //! joint choices are enumerated instead (`mode=exact`: no schedule of
 //! the planner's is cheaper); else, with at most six active panes, theirs
-//! alone (`mode=active`: the other panes stay as they are).  The fleet's
+//! alone (`mode=active`: the other panes stay as they are but for step 6).  The fleet's
 //! daily count and the notices an hour are met by a charge per counted
 //! switch (`fit`).
 
 use super::exact;
+use super::lapse_fill::{self, overfills};
 use super::fit::{fit, prune};
 use super::grid::Grid;
 use super::moves;
@@ -119,6 +123,10 @@ impl<'a, 'b> Eval<'a, 'b> {
     pub fn try_pane(&mut self, cur: &mut [Sched], cost: &mut Cost, p: usize, s: Sched) -> bool {
         let was = cur[p];
         cur[p] = s;
+        if overfills(self.input(), self.grid(), cur, p) {
+            cur[p] = was;
+            return false;
+        }
         let c = self.cost(cur);
         let tie = (c.money - cost.money).abs() <= TIE && (c.eff - cost.eff).abs() <= NOISE;
         let keep = if tie { key(self.input(), &s) < key(self.input(), &was) } else { better(&c, cost) };
@@ -181,8 +189,11 @@ pub(super) fn solve(e: &mut Eval, start: &[Sched]) -> (Vec<Sched>, Mode, usize) 
         let c = e.cost(&found);
         e.mark(Stage::Exact);
         if better(&c, &cost) {
-            cur = found;
+            (cur, cost) = (found, c);
         }
+        // the panes outside the active set may still use up a lapse
+        lapse_fill::fill(e, &mut cur, &mut cost);
+        e.mark(Stage::Try);
         return (cur, Mode::Active, active.len());
     }
     for _ in 0..ROUNDS {
@@ -199,6 +210,8 @@ pub(super) fn solve(e: &mut Eval, start: &[Sched]) -> (Vec<Sched>, Mode, usize) 
             break;
         }
     }
+    lapse_fill::fill(e, &mut cur, &mut cost);
+    e.mark(Stage::Try);
     let mut dear: Vec<usize> = by_stay_cost(e, &cur, &active).into_iter().take(POLISH).collect();
     marspot_sort::all(&mut dear);
     polish(e, &mut cur, &mut cost, &dear);

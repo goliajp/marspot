@@ -30,6 +30,7 @@ mod fit;
 mod flow;
 pub mod gone;
 mod grid;
+mod lapse_fill;
 mod last_pct;
 pub mod guard;
 pub mod ladder;
@@ -270,6 +271,7 @@ impl Sched {
 #[cfg(test)] mod averts_tests;
 #[cfg(test)] mod cases_tests;
 #[cfg(test)] mod gap_tests;
+#[cfg(test)] mod lapse_tests;
 #[cfg(test)] mod last_pct_tests;
 #[cfg(test)] mod loop_credits;
 #[cfg(test)] mod loop_digest_tests;

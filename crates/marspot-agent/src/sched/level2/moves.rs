@@ -9,6 +9,7 @@
 //! kept only if the simulated cost of the whole plan falls.
 
 use super::grid::{Grid, lasts_high};
+use super::lapse_fill::overfills;
 use super::propose::{allowed, proposals};
 use super::search::{Eval, better};
 use super::{Input, Sched};
@@ -37,6 +38,9 @@ pub(super) fn pairs_and_chains(e: &mut Eval, cur: &mut [Sched], cost: &mut super
 }
 
 fn keep_if_better(e: &mut Eval, cur: &mut [Sched], cost: &mut super::search::Cost, s: &[Sched]) -> bool {
+    if (0..s.len()).any(|p| s[p] != cur[p] && overfills(e.input(), e.grid(), s, p)) {
+        return false;
+    }
     let c = e.cost(s);
     if better(&c, cost) {
         *cost = c;
