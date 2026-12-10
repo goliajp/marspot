@@ -37,6 +37,12 @@ pub(in crate::plugins) struct Question {
     /// first question; until then it has written only a few bytes
     /// setting up the screen.
     pub appears: u64,
+    /// Ms an Enter on its yes is taken after, the program silent until
+    /// then (`0`: as `takes` says).
+    pub yes_takes: u64,
+    /// What the program does the moment an Enter on its yes reaches it,
+    /// before it draws anything.
+    pub on_yes: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl Question {
@@ -101,9 +107,15 @@ struct Program {
 
 impl Program {
     fn arrive(&mut self, k: Vec<u8>, ms: u64) {
-        let takes = self.asks.first().map_or(0, |q| q.takes);
+        let mut takes = self.asks.first().map_or(0, |q| q.takes);
         if let Some(q) = self.asks.first() {
             self.status_at = q.status.iter().map(|&(after, bytes)| (ms + after, bytes)).collect();
+            if k == b"\r" && self.cursor == q.yes && !q.deaf {
+                if let Some(f) = &q.on_yes {
+                    f();
+                }
+                takes = if q.yes_takes > 0 { q.yes_takes } else { takes };
+            }
         }
         self.inbox.push_back((ms + takes, k));
         self.take_due(ms);

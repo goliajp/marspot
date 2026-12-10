@@ -32,11 +32,6 @@ pub(super) const STATUS_TICK_BYTES: u64 = 256;
 /// other time.
 const TICK_PAUSE: Duration = Duration::from_millis(SAMPLE_EVERY.as_millis() as u64 / 2);
 
-/// Most output since the line a held pane's screen is rebuilt from to
-/// look for an input box: a new conversation's first screen is a few
-/// KB.
-const HELD_REPLAY_MAX: u64 = 64 * 1024;
-
 /// Samples a wait keeps: enough to span its window.
 const SAMPLES_KEPT: usize = 8;
 
@@ -123,7 +118,7 @@ impl OpRunner {
         (len, drawn, self.drew || drawn > 0, quiet)
     }
 
-    fn line_start(&self) -> u64 {
+    pub(super) fn line_start(&self) -> u64 {
         self.sent_len.unwrap_or(self.entered_len).min(self.entered_len)
     }
 
@@ -139,20 +134,6 @@ impl OpRunner {
     /// neither shift its start into an escape sequence nor stretch it.
     fn box_on_screen(&self, sid: u64, len: u64) -> Option<bool> {
         self.screen_since_line(sid, len).map(|s| composer_on_screen(&s))
-    }
-
-    /// The pane's screen as the program draws it: for a held pane,
-    /// rebuilt from the output since the line up to `len`.
-    pub(super) fn screen_since_line(&self, sid: u64, len: u64) -> Option<String> {
-        if self.op.hold_screen {
-            let from = self.line_start();
-            if len.saturating_sub(from) > HELD_REPLAY_MAX {
-                return None;
-            }
-            self.env.pane_screen_of_span(sid, from, len)
-        } else {
-            self.env.pane_screen(sid)
-        }
     }
 
     /// One tick of an `AwaitQuiet`; `true` = the pane has finished drawing.
@@ -224,6 +205,9 @@ impl OpRunner {
         let label = step.label;
         let sid = host.shelld_session_id();
         let (len, drawn, painted, quiet) = self.quiet_inputs(sid);
+        if self.witness_ran_out(host, len) {
+            return true;
+        }
         let missed = Missed {
             drawn,
             floor: min_bytes,

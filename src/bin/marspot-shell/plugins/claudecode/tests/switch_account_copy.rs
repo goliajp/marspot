@@ -4,12 +4,12 @@
 
 use super::*;
 
-const DOWN: &[u8] = b"\x1b[B";
-const UP: &[u8] = b"\x1b[A";
-const ENTER: &[u8] = b"\r";
+pub(super) const DOWN: &[u8] = b"\x1b[B";
+pub(super) const UP: &[u8] = b"\x1b[A";
+pub(super) const ENTER: &[u8] = b"\r";
 
 /// The first screen: the cursor starts on "Exit Claude Code".
-fn owner_question(email: &str) -> Question {
+pub(super) fn owner_question(email: &str) -> Question {
     Question {
         text: format!("This session belongs to another account\n\n Started as    another account\n Logged in as  {email}"),
         options: vec!["Exit Claude Code".into(), "Change login".into(), format!("Copy to {email} and continue")],
@@ -20,7 +20,7 @@ fn owner_question(email: &str) -> Question {
 }
 
 /// The confirmation: the cursor starts on "Go Back".
-fn copy_question(email: &str) -> Question {
+pub(super) fn copy_question(email: &str) -> Question {
     Question {
         text: format!(
             "Copy this session to {email}?\n\n Continuing this conversation in a new account shares its history,\n including the files that Claude read, with that account."
@@ -32,7 +32,7 @@ fn copy_question(email: &str) -> Question {
     }
 }
 
-fn keys(want: &[&[u8]]) -> Vec<Vec<u8>> {
+pub(super) fn keys(want: &[&[u8]]) -> Vec<Vec<u8>> {
     want.iter().map(|k| k.to_vec()).collect()
 }
 
@@ -67,11 +67,11 @@ fn switch_account_copy_follows_a_trust_answer_and_needs_no_folder() {
     assert_eq!(ran.keys, keys(&[ENTER, DOWN, DOWN, ENTER, UP, ENTER]), "{:?}", ran.logs);
 
     let bare = || profile_cycle_op(None, "u-1", true, 4, fid(4242), None, SHELL, Some(&f.dir), &known(), 1).unwrap();
-    let ran = run_dialogs(switch_trust::arm_unplaced(bare()), CLAUDE, move || vec![owner_question(email), copy_question(email)]);
+    let ran = run_dialogs(switch_trust::arm_unplaced(bare(), None), CLAUDE, move || vec![owner_question(email), copy_question(email)]);
     reached_the_conversation(&ran);
     assert_eq!(ran.keys, keys(&[DOWN, DOWN, ENTER, UP, ENTER]), "{:?}", ran.logs);
     let dir = f.dir.clone();
-    let ran = run_dialogs(switch_trust::arm_unplaced(bare()), CLAUDE, move || vec![trust_question(&dir)]);
+    let ran = run_dialogs(switch_trust::arm_unplaced(bare(), None), CLAUDE, move || vec![trust_question(&dir)]);
     assert!(ran.keys.is_empty(), "trust is not judged without the folder: {:?}", ran.keys);
     let Some(OpOutcome::Failed { err, .. }) = &ran.outcome else { panic!("{:?} {:?}", ran.outcome, ran.logs) };
     assert!(err.contains("the folder is not known; answer the trust dialog in the pane"), "{err}");
@@ -140,7 +140,7 @@ fn switch_account_copy_a_wrapped_choice_is_left_to_the_person() {
 fn switch_account_copy_a_quote_above_the_input_box_is_no_dialog() {
     let quoted = "⏺ the switch now answers\n\n  This session belongs to another account\n\n  Exit Claude Code\n  Change login\n  Copy to x@y and continue\n\n  Copy this session to x@y?\n\n  Continue\n  Go Back\n\n Enter to confirm · Esc to cancel\n────────────\n❯ Continue\n  Go Back\n────────────\n";
     for dir in [None, Some(PathBuf::from("/"))] {
-        let answers = switch_trust::answers(dir, std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)), false);
+        let answers = switch_trust::answers(dir, std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)), false, None);
         for since in [None, Some(std::time::Duration::from_secs(5))] {
             assert_eq!(answers(quoted, since), crate::plugins::pty_op::answer::Answer::Nothing);
         }

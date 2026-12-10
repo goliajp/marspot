@@ -47,7 +47,7 @@ impl Fixture {
 
     fn op(&self, bypass: bool) -> pty_op::PtyOp {
         let op = profile_cycle_op(None, "u-1", true, 4, fid(4242), None, SHELL, Some(&self.dir), &known(), 1).expect("cycle");
-        switch_trust::arm(op, Before { home: self.home.clone(), to: 4, dir: self.dir.clone(), bypass })
+        switch_trust::arm(op, Before { home: self.home.clone(), to: 4, dir: self.dir.clone(), bypass }, None)
     }
 }
 
@@ -72,6 +72,8 @@ fn trust_question(dir: &str) -> Question {
         takes: 0,
         status: Vec::new(),
         appears: 0,
+        yes_takes: 0,
+        on_yes: None,
     }
 }
 
@@ -88,6 +90,8 @@ fn bypass_question() -> Question {
         takes: 0,
         status: Vec::new(),
         appears: 0,
+        yes_takes: 0,
+        on_yes: None,
     }
 }
 
@@ -279,3 +283,5 @@ fn switch_trust_bypass_reads_the_last_mode_in_a_long_record() {
 mod bounds;
 #[path = "switch_account_copy.rs"]
 mod account_copy;
+#[path = "switch_account_copy_slow.rs"]
+mod account_copy_slow;

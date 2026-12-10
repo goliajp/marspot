@@ -298,12 +298,12 @@ impl ClaudecodePlugin {
     }
 }
 
-/// The switch's script with folder trust carried to `next_profile` and
-/// its dialogs answered; only the account ones when where claude ran is not known.
+/// The switch's script with folder trust carried to `next_profile`, its dialogs answered (only the account ones when where claude ran is not known) and its copy traced.
 fn arm_trust(op: pty_op::PtyOp, meta: &BindMeta, next_profile: u8, sid: u64) -> pty_op::PtyOp {
-    let (Some(dir), Some(home)) = (meta.project_dir.clone(), std::env::var_os("HOME")) else { return super::switch_trust::arm_unplaced(op) };
-    let home = PathBuf::from(home);
+    use super::switch_trust::{Before, CopyTrace, arm, arm_unplaced, ran_in_bypass};
+    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else { return arm_unplaced(op, None) };
     let config = meta.config_dir.clone().map_or_else(|| home.join(".claude"), PathBuf::from);
-    let bypass = super::switch_trust::ran_in_bypass(&config, &meta.uuid, sid);
-    super::switch_trust::arm(op, super::switch_trust::Before { home, to: next_profile, dir, bypass })
+    let copy = CopyTrace::of(&home, next_profile, &config, &meta.uuid);
+    let Some(dir) = meta.project_dir.clone() else { return arm_unplaced(op, copy) };
+    arm(op, Before { home, to: next_profile, dir, bypass: ran_in_bypass(&config, &meta.uuid, sid) }, copy)
 }
