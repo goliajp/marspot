@@ -75,8 +75,13 @@ mod tests {
         L3Conn::reattach(std::process::id() as i32, control, reader, regions(id), selection_rx, id)
     }
 
+    /// A session no other test or live pane uses. Test processes run
+    /// side by side with nearby pids and share one state directory, so
+    /// an id of pid plus a small offset named another process's regions.
     fn session_id() -> u64 {
-        0xC2_0000_0000 + std::process::id() as u64
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static N: AtomicU64 = AtomicU64::new(0);
+        0xC2_0000_0000 + std::process::id() as u64 * 1000 + N.fetch_add(1, Ordering::Relaxed)
     }
 
     fn regions(id: u64) -> SessionRegions {
@@ -114,7 +119,7 @@ mod tests {
     /// past its text.
     #[test]
     fn osc8_a_link_l3_published_opens_its_uri_from_the_mirror() {
-        let id = session_id() + 4;
+        let id = session_id();
         let mut writer = GridShmWriter::create(20, 3).expect("shm region");
         publish_clusters(&mut writer, id);
         let mut term = Terminal::new(20, 3);
@@ -144,7 +149,7 @@ mod tests {
         term.feed(FLAG.as_bytes());
         writer.publish(term.grid(), 0, 0);
 
-        let mut conn = conn_on(&writer, session_id() + 1);
+        let mut conn = conn_on(&writer, session_id());
         assert!(conn.poll());
         let cell = conn.grid.cell(0, 0);
         assert!(!cell.is_cluster());
@@ -259,7 +264,7 @@ mod tests {
         };
         assert!(direct.0.len() + direct.1.len() >= 3, "the fixture must draw its three clusters");
 
-        let id = session_id() + 2;
+        let id = session_id();
         let mut with_table = GridShmWriter::create(20, 3).expect("shm region");
         publish_clusters(&mut with_table, id);
         with_table.publish(term.grid(), 0, 0);
@@ -270,7 +275,7 @@ mod tests {
 
         let mut without = GridShmWriter::create(20, 3).expect("shm region");
         without.publish(term.grid(), 0, 0);
-        let mut old = conn_on(&without, session_id() + 3);
+        let mut old = conn_on(&without, session_id());
         assert!(old.poll());
         assert_ne!(drawn(&old.grid), Some(direct), "without the table the clusters are lost");
     }
