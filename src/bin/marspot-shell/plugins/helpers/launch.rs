@@ -264,6 +264,8 @@ mod default_model_tests {
             name: None,
             title: None,
             stop_at: None,
+            effort: None,
+            role: Default::default(),
         }
     }
 

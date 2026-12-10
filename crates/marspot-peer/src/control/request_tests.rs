@@ -115,6 +115,25 @@ fn pane_control_every_request_round_trips() {
             name: Some("reviewer".into()),
             title: Some("review the parser".into()),
             stop_at: Some(80),
+            effort: Some("high".into()),
+            role: Role { settings: Some("/r/role.json".into()), setting_sources: Some(vec!["project".into()]), strict_mcp: true },
+        }),
+        Op::HelperStart(HelperStartArgs {
+            agent: AgentKind::Claude,
+            task: "t".into(),
+            cwd: None,
+            parent: None,
+            model: None,
+            profile: None,
+            isolation: Isolation::Host,
+            mode: None,
+            resume: None,
+            budget_minutes: 30,
+            name: None,
+            title: None,
+            stop_at: None,
+            effort: None,
+            role: Role { settings: None, setting_sources: Some(Vec::new()), strict_mcp: false },
         }),
         Op::AccountPick(AccountPickArgs { agent: "claude".into(), model: "claude-fable-5-2".into(), stop_at: Some(90), batch: Some("exp 1".into()), ppid: Some(77) }),
         Op::AccountPick(AccountPickArgs { agent: "codex".into(), model: "gpt-5.5".into(), stop_at: None, batch: None, ppid: None }),
@@ -132,6 +151,28 @@ fn pane_control_a_helper_stop_is_a_percentage() {
     assert!(matches!(start("").unwrap().op, Op::HelperStart(HelperStartArgs { stop_at: None, .. })));
     assert!(matches!(start(r#","stop_at":90"#).unwrap().op, Op::HelperStart(HelperStartArgs { stop_at: Some(90), .. })));
     for bad in [r#","stop_at":0"#, r#","stop_at":101"#, r#","stop_at":"x""#] {
+        assert_eq!(start(bad).unwrap_err().code, ErrorCode::BadRequest, "{bad}");
+    }
+}
+
+/// An effort is one of the levels; setting sources are claude's three,
+/// each once, and may be none; a settings file is an absolute path.
+#[test]
+fn helpers_start_effort_and_role_are_checked() {
+    let start = |extra: &str| parse(&format!(r#"{{"op":"helper.start","args":{{"agent":"claude","task":"t"{extra}}}}}"#));
+    let args = |extra: &str| match start(extra).unwrap().op {
+        Op::HelperStart(a) => a,
+        _ => unreachable!(),
+    };
+    assert_eq!(args("").effort, None);
+    assert!(args("").role.is_empty());
+    assert_eq!(args(r#","effort":"High""#).effort.as_deref(), Some("high"));
+    assert_eq!(args(r#","effort":"""#).effort, None);
+    assert_eq!(args(r#","setting_sources":"project, user,project""#).role.setting_sources, Some(vec!["project".to_string(), "user".to_string()]));
+    assert_eq!(args(r#","setting_sources":"""#).role.setting_sources, Some(Vec::new()));
+    let r = args(r#","settings":"/r/a.json","strict_mcp":true"#).role;
+    assert_eq!((r.settings.as_deref(), r.strict_mcp), (Some("/r/a.json"), true));
+    for bad in [r#","effort":"ultra""#, r#","setting_sources":"user,policy""#, r#","settings":"rel.json""#, r#","strict_mcp":"yes""#] {
         assert_eq!(start(bad).unwrap_err().code, ErrorCode::BadRequest, "{bad}");
     }
 }

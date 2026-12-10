@@ -62,6 +62,67 @@ pub struct HelperStartArgs {
     /// The reading of its model, in percent, at which it is stopped;
     /// none for what the account's other panes leave it.
     pub stop_at: Option<u8>,
+    /// The reasoning effort it runs at; none leaves it to marspot.
+    pub effort: Option<String>,
+    /// The settings a Claude helper starts with besides marspot's own.
+    pub role: Role,
+}
+
+/// What a Claude helper loads at start: a settings file of the
+/// caller's, which of claude's own settings files it reads, and
+/// whether MCP servers other than marspot's are left out.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Role {
+    /// An absolute path to a JSON settings file.
+    pub settings: Option<String>,
+    /// Of `user`, `project`, `local`; none: all of them, as claude's
+    /// default; empty: none.
+    pub setting_sources: Option<Vec<String>>,
+    pub strict_mcp: bool,
+}
+
+impl Role {
+    pub fn is_empty(&self) -> bool {
+        *self == Role::default()
+    }
+}
+
+/// The effort levels an agent's command line takes: claude's and
+/// codex's together; which ones an agent takes is checked where it
+/// starts.
+pub const EFFORTS: [&str; 6] = ["minimal", "low", "medium", "high", "xhigh", "max"];
+pub const SETTING_SOURCES: [&str; 3] = ["user", "project", "local"];
+
+/// `effort` checked as a level.
+pub fn effort_of(v: Option<String>) -> Result<Option<String>, String> {
+    match v.map(|e| e.trim().to_ascii_lowercase()).filter(|e| !e.is_empty()) {
+        Some(e) if !EFFORTS.contains(&e.as_str()) => Err(format!("`effort` is one of {}", EFFORTS.join(", "))),
+        e => Ok(e),
+    }
+}
+
+/// `setting_sources` as claude's comma list: each of user, project and
+/// local at most once; empty for none.
+pub fn setting_sources_of(v: &str) -> Result<Vec<String>, String> {
+    let mut out: Vec<String> = Vec::new();
+    for s in v.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        if !SETTING_SOURCES.contains(&s) {
+            return Err(format!("{s:?} is not a setting source: they are user, project and local"));
+        }
+        if !out.iter().any(|o| o == s) {
+            out.push(s.to_string());
+        }
+    }
+    Ok(out)
+}
+
+/// `settings` checked as a path: absolute, and of a length a command
+/// line takes.
+pub fn settings_path_of(v: Option<String>) -> Result<Option<String>, String> {
+    match v.filter(|p| !p.trim().is_empty()) {
+        Some(p) if !p.starts_with('/') || p.len() > 4096 || p.contains(['\n', '\0']) => Err("`settings` is the absolute path of a JSON settings file".into()),
+        p => Ok(p),
+    }
 }
 
 impl HelperStartArgs {
@@ -126,6 +187,9 @@ pub(super) fn start(a: &Args) -> Result<HelperStartArgs, Reject> {
         Some(_) => return Err(bad("`stop_at` is a percentage from 1 to 100")),
     };
     let budget_minutes = a.uint("budget_minutes")?.map_or(DEFAULT_BUDGET_MIN, |m| m.clamp(1, MAX_BUDGET_MIN as u64) as u32);
+    let effort = effort_of(a.str("effort")?).map_err(bad_owned)?;
+    let setting_sources = a.str("setting_sources")?.map(|s| setting_sources_of(&s)).transpose().map_err(bad_owned)?;
+    let role = Role { settings: settings_path_of(a.str("settings")?).map_err(bad_owned)?, setting_sources, strict_mcp: a.bool("strict_mcp", false)? };
     Ok(HelperStartArgs {
         agent,
         task,
@@ -140,7 +204,13 @@ pub(super) fn start(a: &Args) -> Result<HelperStartArgs, Reject> {
         name: a.str("name")?.filter(|n| !n.trim().is_empty()),
         title: a.str("title")?.filter(|t| !t.trim().is_empty()),
         stop_at,
+        effort,
+        role,
     })
+}
+
+fn bad_owned(why: String) -> Reject {
+    Reject::new(ErrorCode::BadRequest, why)
 }
 
 /// One of the `helper.*` ops, by its name.
@@ -186,6 +256,8 @@ pub(super) fn start_json(h: &HelperStartArgs) -> Vec<(String, Value)> {
     opt("mode", &h.mode);
     opt("name", &h.name);
     opt("title", &h.title);
+    opt("effort", &h.effort);
+    opt("settings", &h.role.settings);
     if let Some(p) = h.profile {
         kv.push(("profile".into(), i64::from(p).into()));
     }
@@ -198,6 +270,12 @@ pub(super) fn start_json(h: &HelperStartArgs) -> Vec<(String, Value)> {
     kv.push(("budget_minutes".into(), i64::from(h.budget_minutes).into()));
     if let Some(p) = h.stop_at {
         kv.push(("stop_at".into(), i64::from(p).into()));
+    }
+    if let Some(s) = &h.role.setting_sources {
+        kv.push(("setting_sources".into(), s.join(",").into()));
+    }
+    if h.role.strict_mcp {
+        kv.push(("strict_mcp".into(), true.into()));
     }
     kv
 }
