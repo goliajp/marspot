@@ -4,7 +4,7 @@
 use marspot_agent::switch::rules::Leave;
 
 use super::{KimiPlugin, PaneKimi};
-use crate::plugins::{handoff, LogLevel, PluginHost};
+use crate::plugins::{handoff, pty_op, LogLevel, PluginHost};
 
 impl KimiPlugin {
     /// Move this pane's conversation to profile `n` of `to`.
@@ -13,8 +13,10 @@ impl KimiPlugin {
     /// session there, given the last exchanges to read.  A session
     /// lives in its account's home, and resuming it under another
     /// would need its files moved between two homes kimi may both
-    /// have open.  What is kept is the model: the new kimi is started
-    /// on the one this pane was using.
+    /// have open.  What is kept is the model, the new kimi is started
+    /// on the one this pane was using, and the permission mode
+    /// (`mode.rs`): where kimi cannot be started in it, the pane stays
+    /// and its card says why.
     ///
     /// Only with the session in hand.  A kimi that was never given a
     /// prompt has no conversation to carry, and stopping it to start
@@ -45,7 +47,21 @@ impl KimiPlugin {
         host.log(LogLevel::Info, "handoff.start", &format!("pane {sid} kimi → {} P{n}: {leaving:?}", to.key()));
         // a model named by environment variables exists in this process only
         let alias = pane.facts.as_ref().and_then(|f| f.alias.clone()).filter(|a| a != super::ENV_ALIAS);
-        let Some(op) = super::pane::with_model(alias, || handoff::switch_op(sid, leaving, to, n, dir)) else {
+        // another kimi starts in this session's mode or not at all
+        let asked = matches!(leave, Leave::Asked);
+        let mode = match to {
+            handoff::Agent::Kimi => match self.balance.keeps.mode_of(sid, pane) {
+                Ok(m) => Some(m),
+                Err(why) => return refuse(host, sid, pane, (n, asked), why),
+            },
+            _ => None,
+        };
+        let carry = super::pane::Carry { alias, mode };
+        let (op, refused) = super::pane::with_carry(carry, || handoff::switch_op(sid, leaving, to, n, dir));
+        let Some(op) = op else {
+            if let Some(why) = refused {
+                return refuse(host, sid, pane, (n, asked), why);
+            }
             host.log(LogLevel::Warn, "handoff.no_command", &format!("pane {sid}: cannot build the {} line", to.key()));
             return false;
         };
@@ -55,4 +71,23 @@ impl KimiPlugin {
         }
         true
     }
+}
+
+/// Leave the pane's kimi as it is and say why: over the pane, for a
+/// move the person asked for, as a run that fails at once, before
+/// anything is stopped.  A move nobody asked for is weighed before it
+/// is made (`keep.rs`), and one refused here only in the log.  Always
+/// false.
+fn refuse(host: &dyn PluginHost, sid: u64, pane: &PaneKimi, (n, asked): (u8, bool), why: String) -> bool {
+    use marspot::shell_proto::{BusyVerb, BusyWhy};
+    host.log(LogLevel::Warn, "handoff.mode_kept", &format!("pane {sid}: stays on kimi, not moved to profile {n}: {why}"));
+    if !asked {
+        return false;
+    }
+    let target = format!("kimi P{n}");
+    let card = pty_op::card::Card::new(BusyVerb::SwitchingAccount).why(BusyWhy::AccountAsked, "", target.as_str()).of("kimi", None, pane.cwd.as_deref());
+    if let Err(e) = host.submit_pty_op(sid, super::keep::refused_op("handoff.mode_kept", card, &target, why)) {
+        host.log(LogLevel::Warn, "handoff.submit_failed", &format!("pane {sid}: {e}"));
+    }
+    false
 }

@@ -43,18 +43,33 @@ pub(crate) fn handoff_homes_in(user_home: &Path) -> Vec<(u8, PathBuf)> {
     dirs
 }
 
-thread_local! {
-    /// The model alias the next kimi started from this thread is given.
-    static MODEL: RefCell<Option<String>> = const { RefCell::new(None) };
+/// What a kimi moved from another session is started to keep.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Carry {
+    /// The model alias a new session is given.
+    pub alias: Option<String>,
+    /// The mode of the session it takes over from; None for a start
+    /// that is not a move.
+    pub mode: Option<super::mode::Recorded>,
 }
 
-/// Run `f` with every kimi it starts given `-m <alias>`: how a pane
-/// that moves to another kimi account stays on the model it was on.
-pub(super) fn with_model<T>(alias: Option<String>, f: impl FnOnce() -> T) -> T {
-    MODEL.with(|m| *m.borrow_mut() = alias);
+thread_local! {
+    /// What the next kimi started from this thread keeps.
+    static CARRY: RefCell<Carry> = RefCell::new(Carry::default());
+    /// Why the last start under [`with_carry`] was refused.
+    static REFUSED: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// Run `f` with every kimi it starts given `carry`: how a pane that
+/// moves to another kimi account stays on its model and in its
+/// permission mode.  Returns, with `f`'s result, why a start in `f`
+/// was refused.
+pub(super) fn with_carry<T>(carry: Carry, f: impl FnOnce() -> T) -> (T, Option<String>) {
+    CARRY.with(|c| *c.borrow_mut() = carry);
+    REFUSED.with(|r| *r.borrow_mut() = None);
     let out = f();
-    MODEL.with(|m| *m.borrow_mut() = None);
-    out
+    CARRY.with(|c| *c.borrow_mut() = Carry::default());
+    (out, REFUSED.with(|r| r.borrow_mut().take()))
 }
 
 /// `kimi` under `home`, on session `resume` or on a new one.
@@ -64,15 +79,25 @@ pub(super) fn with_model<T>(alias: Option<String>, f: impl FnOnce() -> T) -> T {
 /// handoff is typed into.  A resumed session restores its own model,
 /// so only a new one is told which to use.  There is no flag for the
 /// thinking effort; a new session takes the home's configured one.
+/// Under a carried mode, None when that mode cannot be kept there.
 pub(super) fn launch_in(home: &Path, user_home: &Path, resume: Option<&str>) -> Option<pty_op::PtyCommand> {
     let mut cmd = pty_op::PtyCommand::new("kimi").env("KIMI_CODE_TRUST_WORKSPACE", "1");
     if home != default_home(user_home) {
         cmd = cmd.env("KIMI_CODE_HOME", home.to_str()?);
     }
-    match (resume, MODEL.with(|m| m.borrow().clone())) {
-        (Some(id), _) => Some(cmd.arg("--session").arg(id)),
-        (None, Some(alias)) if super::config::plain(&alias) => Some(cmd.arg("-m").arg(alias)),
-        (None, _) => Some(cmd),
+    let carry = CARRY.with(|c| c.borrow().clone());
+    let cmd = match (resume, carry.alias) {
+        (Some(id), _) => cmd.arg("--session").arg(id),
+        (None, Some(alias)) if super::config::plain(&alias) => cmd.arg("-m").arg(alias),
+        (None, _) => cmd,
+    };
+    let Some(source) = carry.mode else { return Some(cmd) };
+    match super::mode::flags(source, super::mode::there(home, resume)) {
+        Ok(flags) => Some(flags.into_iter().fold(cmd, |c, f| c.arg(f))),
+        Err(why) => {
+            REFUSED.with(|r| *r.borrow_mut() = Some(why));
+            None
+        }
     }
 }
 
@@ -119,12 +144,13 @@ mod tests {
         assert!(plain.contains("KIMI_CODE_TRUST_WORKSPACE="), "{plain}");
         let other = line("/Users/x/.kimi-code-profile-2", Some("session_1"));
         assert!(other.contains("KIMI_CODE_HOME='/Users/x/.kimi-code-profile-2'") && other.ends_with(" kimi --session session_1\r"), "{other}");
-        with_model(Some("kimi-code/k3".into()), || {
+        let alias = |a: &str| Carry { alias: Some(a.into()), mode: None };
+        with_carry(alias("kimi-code/k3"), || {
             assert!(line("/Users/x/.kimi-code", None).ends_with(" kimi -m kimi-code/k3\r"));
             assert!(line("/Users/x/.kimi-code", Some("session_1")).ends_with(" kimi --session session_1\r"));
         });
         assert!(line("/Users/x/.kimi-code", None).ends_with(" kimi\r"), "the model is carried for one switch only");
-        with_model(Some("x; rm -rf ~".into()), || assert!(line("/Users/x/.kimi-code", None).ends_with(" kimi\r")));
+        with_carry(alias("x; rm -rf ~"), || assert!(line("/Users/x/.kimi-code", None).ends_with(" kimi\r")));
         assert!(launch_in(Path::new("/Users/x/it's"), user, None).unwrap().to_bytes().is_none(), "a home that cannot be quoted");
     }
 

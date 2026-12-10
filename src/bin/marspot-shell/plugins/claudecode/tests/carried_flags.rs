@@ -57,31 +57,36 @@ fn a_restore_and_a_switch_carry_cards_whose_steps_the_script_has() {
     }
 }
 
-/// A claude seen started with `--permission-mode auto`, either spelling,
-/// is started again by an account switch, a cold restore and a wake
-/// with `--permission-mode default`: claude's auto mode is switched off,
-/// and left out the flag would give it the settings' default mode.
+/// A claude seen started in a mode is started again by an account
+/// switch, a cold restore and a wake in that mode: with
+/// `--permission-mode default` for auto, either spelling, which is
+/// switched off, and also when `--dangerously-skip-permissions` stands
+/// next to it; left out, the flag would give it the settings' default.
 #[test]
-fn a_pane_started_in_auto_mode_comes_back_in_default_mode() {
+fn a_pane_comes_back_in_the_mode_it_was_started_in() {
     use crate::observe::{Observation, Proc, Session, tests::{entry, row}};
     let _state = sandbox_state_dir();
     let shell = pidtree::ProcId { pid: 4200, start_us: 1 };
     fn front(s: &Session) -> Option<&Proc> {
         s.descendants.iter().find(|p| p.row.pid == 30)
     }
-    for (sid, argv) in [(91, "claude --permission-mode auto --add-dir /w/lib"), (92, "claude --add-dir /w/lib --permission-mode=auto")] {
+    for (sid, argv, want) in [
+        (91, "claude --permission-mode auto --add-dir /w/lib", " --add-dir /w/lib --permission-mode default"),
+        (92, "claude --add-dir /w/lib --permission-mode=auto", " --add-dir /w/lib --permission-mode default"),
+        (94, "claude --permission-mode plan --add-dir /w/lib", " --add-dir /w/lib --permission-mode plan"),
+        (95, "claude --dangerously-skip-permissions --permission-mode=auto --add-dir /w/lib", " --add-dir /w/lib --permission-mode default"),
+    ] {
         std::fs::create_dir_all(marspot_term::session_registry::session_dir(sid)).unwrap();
         let table = marspot_proc::ProcTable::from_rows(vec![row(10, 1, "zsh"), row(30, 10, "claude")]);
         let words: std::sync::Arc<[String]> = argv.split_whitespace().map(String::from).collect::<Vec<_>>().into();
         let obs = Observation::from_parts(std::time::Instant::now(), table, vec![(entry(sid, 1, 10), true)], move |r| (r.pid == 30).then(|| words.clone()));
         launch_flags::note(&obs, Agent::Claude, front);
-        let want = " --add-dir /w/lib --permission-mode default";
         let cycle = line(profile_cycle_op(Some(&resume_word()), "u-1", true, 4, fid(4242), None, 4200, None, &known(), sid).unwrap());
         assert!(cycle.contains(&format!("{want} -- ")), "{argv}: {cycle}");
         let cold = line(super::cold_restore::cold_restore_op(sid, "u-1", None, shell, None, &known()).unwrap());
         let wake = line(reclaim_op("u-1", None, Some(fid(1)), 4200, None, &known(), sid).unwrap());
         for l in [&cycle, &cold, &wake] {
-            assert!(l.contains(want) && !l.contains("mode auto") && !l.contains("=auto"), "{argv}: {l}");
+            assert!(l.contains(want) && !l.contains("mode auto") && !l.contains("=auto") && !l.contains("dangerously"), "{argv}: {l}");
         }
     }
 }

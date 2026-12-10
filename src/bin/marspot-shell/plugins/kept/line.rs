@@ -65,7 +65,20 @@ pub(super) fn start_op(k: &Kept, sid: u64, shell: marspot_proc::ProcId) -> Optio
     let flags = handoff::launch_flags::for_pane(k.sid.unwrap_or(sid), sid, agent, Some(&k.cwd));
     let words = flags.words();
     let launch = Launch { resume: Resume::New, model: model.as_deref(), flags: &words };
-    let line = launch_line::agent_command(agent, Path::new(&home), &launch)?.in_dir(Some(k.cwd.clone())).to_bytes()?;
+    let command = || launch_line::agent_command(agent, Path::new(&home), &launch);
+    let command = match agent {
+        // a new kimi session takes its home's default mode, which may ask
+        // less than the pane's last kimi did
+        Agent::Kimi => match crate::plugins::kimi::restart(crate::plugins::kimi::Restart::Pane(k.sid.unwrap_or(sid)), command) {
+            Ok(c) => c,
+            Err(why) => {
+                let card = pty_op::card::Card::new(marspot::shell_proto::BusyVerb::ReopeningKept).why(marspot::shell_proto::BusyWhy::KeptGone, "", "").of(&k.agent, model.as_deref(), Some(&k.cwd));
+                return Some(crate::plugins::kimi::refused_op("kept.keep_open", card, &k.agent, why));
+            }
+        },
+        _ => command()?,
+    };
+    let line = command.in_dir(Some(k.cwd.clone())).to_bytes()?;
     let (pid, from, looks) = (shell.pid, cold::started(shell), looks_like(agent));
     flags.op(
         pty_op::PtyOp::new("kept.keep_open")

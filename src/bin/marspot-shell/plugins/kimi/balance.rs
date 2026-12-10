@@ -74,6 +74,8 @@ pub(super) struct Balance {
     pub(super) shut_said: Vec<(u8, extra::Shut)>,
     /// The feed's accounts in the account model, as last logged.
     accounts: Vec<marspot_agent::types::account::Account>,
+    /// Which accounts each pane can go to in its permission mode.
+    pub(super) keeps: super::keep::Keeps,
 }
 
 impl Balance {
@@ -121,6 +123,12 @@ impl Balance {
         }
         self.extras = extras;
         self.paying.carry(&mut self.extras, at);
+    }
+
+    /// The moves counted for pane `sid` and where the last one went.
+    #[cfg(test)]
+    pub(super) fn tally_of(&self, sid: u64) -> Option<(u8, Option<u8>)> {
+        self.tallies.get(&sid).map(|t| (t.moves, t.moved.map(|(_, to)| to)))
     }
 
     /// The account numbers a pane on `current` is weighed among.
@@ -176,6 +184,7 @@ impl KimiPlugin {
         let b = &mut self.balance;
         b.tallies.retain(|sid, t| self.panes.contains_key(sid) || t.moved.is_some_and(|(at, _)| at.elapsed() < LANDING));
         b.told.retain(|sid, _| self.panes.contains_key(sid));
+        b.keeps.retain(|sid| self.panes.contains_key(&sid));
         b.persist(host);
     }
 
@@ -207,6 +216,7 @@ impl KimiPlugin {
         if pane.session.is_none() || !(failed || status == Some(Status::Idle)) {
             return;
         }
+        let (rooms, dropped) = b.keeps.keepable(host, (sid, pane, current), rooms, &b.targets);
         let tally = b.tallies.entry(sid).or_insert_with(|| Tally { moves: 0, moved: None, hold_said: None });
         let decision = next_move(&Situation {
             rooms: &rooms,
@@ -220,6 +230,13 @@ impl KimiPlugin {
         let feed_at = b.usage.as_ref().map_or(0, |u| u.generated_at);
         let refusal = failed || accounts::refused(b.usage.as_ref(), &b.refused, current, now);
         let decision = if helper { helper_pick::helper_move(helper_pick::Pool::Kimi, feed_at, decision, &rooms, current, None) } else { must_move_to(mode, decision, core, current, refusal) };
+        let elsewhere = rooms.iter().any(|(n, r)| *n != current && !r.refused_for(None));
+        let decision = match decision {
+            // the allocation's pick, or nowhere left once those are dropped
+            Move::To(n) if dropped.contains(&n) => Move::Hold(super::keep::HOLD),
+            Move::Hold(_) if !dropped.is_empty() && !elsewhere => Move::Hold(super::keep::HOLD),
+            d => d,
+        };
         let decision = match decision {
             Move::To(n) => match self.may_go(host, sid, Row::D1, (current, n)) {
                 Some(permit) => Ok((n, permit)),
@@ -236,13 +253,17 @@ impl KimiPlugin {
                 }
             }
             Ok((n, permit)) => {
+                let why = if failed { "the account's quota is used up" } else { "the usage feed shows a window spent" };
+                host.log(LogLevel::Info, "quota.move", &format!("sid={sid}: account {current} is out ({why}); moving to profile {n}"));
+                if !self.hand_off(host, sid, pane, (handoff::Agent::Kimi, n), Leave::Unasked(permit)) {
+                    self.balance.keeps.forget(sid);
+                    return;
+                }
+                let tally = self.balance.tallies.get_mut(&sid).expect("entered above");
                 tally.moves += 1;
                 tally.moved = Some((Instant::now(), n));
                 tally.hold_said = None;
-                let why = if failed { "the account's quota is used up" } else { "the usage feed shows a window spent" };
-                host.log(LogLevel::Info, "quota.move", &format!("sid={sid}: account {current} is out ({why}); moving to profile {n}"));
                 self.note_moved(now, current, core.filter(|d| d.to == n && mode == AgentAllocation::Live));
-                let _ = self.hand_off(host, sid, pane, (handoff::Agent::Kimi, n), Leave::Unasked(permit));
                 if helper {
                     account_changed(AccountChanged { sid, agent: "kimi", from: current, to: n, at: now });
                 }
@@ -273,11 +294,18 @@ impl KimiPlugin {
 
     /// Live: a resting pane the allocation plans elsewhere is handed to
     /// a new session there.
-    fn move_resting(&mut self, host: &dyn PluginHost, pane: &PaneKimi, now: i64, current: u8, d: &Decision) {
+    pub(super) fn move_resting(&mut self, host: &dyn PluginHost, pane: &PaneKimi, now: i64, current: u8, d: &Decision) {
+        let b = &mut self.balance;
+        if b.keeps.keepable(host, (d.sid, pane, current), vec![(d.to, Room::Unknown)], &b.targets).0.is_empty() {
+            return;
+        }
         let Some(permit) = self.may_go(host, d.sid, Row::D2, (current, d.to)) else { return };
         host.log(LogLevel::Info, "kimi.alloc.moving", &format!("sid={}: resting on account {current}; moving to profile {} ({})", d.sid, d.to, d.why.word()));
-        self.note_moved(now, current, Some(d));
-        let _ = self.hand_off(host, d.sid, pane, (handoff::Agent::Kimi, d.to), Leave::Unasked(permit));
+        if self.hand_off(host, d.sid, pane, (handoff::Agent::Kimi, d.to), Leave::Unasked(permit)) {
+            self.note_moved(now, current, Some(d));
+        } else {
+            self.balance.keeps.forget(d.sid);
+        }
     }
 
     fn note_moved(&mut self, now: i64, from: u8, d: Option<&Decision>) {

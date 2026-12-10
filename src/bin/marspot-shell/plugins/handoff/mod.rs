@@ -23,7 +23,7 @@ mod transcript;
 pub use carried::remember_gemini_model;
 pub(crate) use resume::{after_quota_warning, resume_word};
 pub use menu::{menu_rows, own_rows, profiles, profiles_in, signed_in, signed_in_with};
-pub use switch::{switch_op, Leaving};
+pub use switch::{kimi_resume, switch_op, Leaving};
 pub(crate) use ledger::write_atomic;
 pub use tags::{parse_tag, profile_tag, Pick};
 pub use transcript::Agent;

@@ -24,6 +24,8 @@ mod config;
 mod context;
 mod extra;
 mod hand_off;
+mod keep;
+mod mode;
 mod pane;
 mod peer;
 mod quota;
@@ -51,6 +53,7 @@ use pane::{home_from, profile_of};
 use session::{Asker, Facts, SessionIndex, ENV_ALIAS};
 
 pub(crate) use config::{has_key, managed};
+pub(crate) use keep::{refused_op, restart, Restart};
 pub(crate) use pane::{default_home, handoff_homes_in, launch, profile_dirs_in};
 pub(crate) use peer::{peers, Peer, Peers};
 #[cfg(test)]

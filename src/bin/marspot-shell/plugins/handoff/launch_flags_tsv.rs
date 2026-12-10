@@ -2,11 +2,20 @@
 //! `sid<TAB>agent<TAB>given|seen<TAB>flag<TAB>value...`, and after it,
 //! when marspot's latest start of that agent left flags out for a file
 //! that was gone, `sid<TAB>agent<TAB>left<TAB>flag<TAB>value...`, and
-//! when claude's argv named the mode `launch_mode.rs` carries,
-//! `sid<TAB>claude<TAB>mode<TAB>default`; the row's own line then holds
-//! the other flags, maybe none.  Each word has `\`, tab, newline and
-//! return escaped.  A line that does not read is skipped, so a shell
-//! from before `left` or `mode` lines reads the rest.
+//! when the argv named a mode `launch_mode.rs` carries,
+//! `sid<TAB>agent<TAB>perm<TAB>flag<TAB>value...`; the row's own line
+//! then holds the other flags, maybe none.
+//!
+//! A claude row with a mode also has `sid<TAB>claude<TAB>mode<TAB>default`
+//! before its `perm` line.  That is all a shell from before `perm` lines
+//! reads of it, and the only mode such a shell can start claude in: it
+//! never asks less than any mode but plan, where leaving the flag out
+//! would give the settings' default mode.  The `perm` line is left out
+//! when it says the same.
+//!
+//! Each word has `\`, tab, newline and return escaped.  A line that does
+//! not read is skipped, so a shell from before `left`, `mode` or `perm`
+//! lines reads the rest.
 
 use super::{Agent, ROWS_CAP, Row, Source, allow, kind, mode};
 
@@ -59,13 +68,20 @@ fn line(s: &mut String, r: &Row, source: &str, words: &[String]) {
 pub(crate) fn encode(rows: &[Row]) -> String {
     let mut s = String::new();
     for r in rows {
-        let (main, carries_mode) = mode::split(&r.words);
+        let (main, perm) = mode::split(&r.words);
         line(&mut s, r, if r.source == Source::Given { "given" } else { "seen" }, &main);
         if !r.left_out.is_empty() {
             line(&mut s, r, "left", &r.left_out);
         }
-        if carries_mode {
-            line(&mut s, r, "mode", &[mode::DEFAULT.to_string()]);
+        if perm.is_empty() {
+            continue;
+        }
+        let older = [mode::FLAG.to_string(), mode::DEFAULT.to_string()];
+        if r.agent == Agent::Claude {
+            line(&mut s, r, "mode", &older[1..]);
+        }
+        if !(r.agent == Agent::Claude && perm == older) {
+            line(&mut s, r, "perm", &perm);
         }
     }
     s
@@ -110,7 +126,18 @@ pub(crate) fn decode(text: &str) -> Vec<Row> {
                     && words == [mode::DEFAULT]
                     && let Some(r) = rows.iter_mut().rev().find(|r| r.sid == sid && r.agent == agent)
                 {
-                    r.words = mode::with(mode::split(&r.words).0, true);
+                    r.words = mode::with(mode::split(&r.words).0, vec![mode::FLAG.to_string(), mode::DEFAULT.to_string()]);
+                }
+                continue;
+            }
+            "perm" => {
+                // only what an argv of these words would carry: auto, an
+                // unknown mode or a stray flag never reads back
+                if !words.is_empty()
+                    && mode::permission(agent, &words) == words
+                    && let Some(r) = rows.iter_mut().rev().find(|r| r.sid == sid && r.agent == agent)
+                {
+                    r.words = mode::with(mode::split(&r.words).0, words);
                 }
                 continue;
             }

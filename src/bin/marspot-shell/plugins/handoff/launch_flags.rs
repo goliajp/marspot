@@ -2,8 +2,8 @@
 //! MCP config, another directory) that marspot passes again whenever it
 //! starts that agent in the same pane itself: an account switch, a
 //! move between agents, a restore after a restart, a kept pane opened
-//! again.  Only the flags `allow::carried` lists, and for claude the
-//! one permission flag `launch_mode.rs` names.
+//! again.  Only the flags `allow::carried` lists, and the permission
+//! mode `launch_mode.rs` carries.
 //!
 //! Kept per pane and agent, not per directory, so a helper started in
 //! the same directory does not take them on.  A row is `seen` when it
@@ -238,8 +238,8 @@ pub(crate) fn seen(t: &mut Table, sid: u64, agent: Agent, words: Vec<String>) ->
 /// The mode the latest argv named stays.
 pub(crate) fn give(sid: u64, agent: Agent, words: Vec<String>) {
     apply(move |t| {
-        let mode = t.rows.iter().find(|r| r.sid == sid && r.agent == agent).is_some_and(|r| mode::split(&r.words).1);
-        put(&mut t.rows, sid, agent, Source::Given, mode::with(words, mode)).then_some(sid)
+        let perm = t.rows.iter().find(|r| r.sid == sid && r.agent == agent).map(|r| mode::split(&r.words).1).unwrap_or_default();
+        put(&mut t.rows, sid, agent, Source::Given, mode::with(words, perm)).then_some(sid)
     });
 }
 
@@ -271,7 +271,9 @@ pub(crate) fn note<'a>(obs: &'a Observation, agent: Agent, front: impl Fn(&'a Se
             if !fresh(read, (s.entry.id, agent.key()), p.row.id(), argv) {
                 continue;
             }
-            new.get_or_insert_with(Vec::new).push((s.entry.id, own_dropped(agent, argv.get(1..).unwrap_or_default())));
+            // a codex profile is read under the home this codex ran under
+            let home = || (agent == Agent::Codex).then(|| mode::codex_home(marspot_proc::proc_env_values(p.row.pid, &["CODEX_HOME"]))).flatten();
+            new.get_or_insert_with(Vec::new).push((s.entry.id, mode::own_dropped_in(agent, argv.get(1..).unwrap_or_default(), &home)));
         }
     }
     let Some(new) = new else { return };

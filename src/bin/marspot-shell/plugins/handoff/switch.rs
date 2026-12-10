@@ -70,6 +70,12 @@ fn resumable(ledger: &Ledger, to: Agent, to_home: &Path, shell_cwd: Option<&str>
     found.map(|_| side.id.clone())
 }
 
+/// The kimi session a move of pane `sid` to the kimi home `to_home`
+/// resumes, as [`switch_op`] picks it; None for a new one.
+pub fn kimi_resume(sid: u64, to_home: &Path) -> Option<String> {
+    resumable(&Ledger::load(&ledger::dir(), sid), Agent::Kimi, to_home, None)
+}
+
 /// The line that starts `to`.  `gemini_model` is what the gemini
 /// session being resumed was set to when the pane left it.
 #[cfg(test)]
