@@ -94,6 +94,7 @@ impl super::CoreApp {
             .iter()
             .flat_map(|w| w.panes.iter())
             .flat_map(|p| [p.shelld_session_id(), p.peeked()])
+            .chain(self.shadows.iter().map(|p| p.shelld_session_id()))
             .flatten()
             .fold(0u64, |acc, sid| acc.wrapping_mul(0x100_0000_01b3).wrapping_add(sid + 1));
         let moved = PANES.swap(panes, Ordering::Relaxed) != panes;

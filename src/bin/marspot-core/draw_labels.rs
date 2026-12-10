@@ -45,7 +45,7 @@ impl CoreApp {
                 if let Some(name) = win!(self, wi).panes[i]
                     .shelld_session_id()
                     .and_then(|sid| pane_names.get(&sid))
-                    .filter(|n| !n.is_empty() && *n != "?")
+                    .filter(|n| is_name(n))
                 {
                     name.clone()
                 } else if let Some(plugin_title) = win!(self, wi).panes[i]
@@ -96,8 +96,8 @@ impl CoreApp {
     }
 
     /// What a pane of no slot of this window is called on screen.
-    fn label_of<'a>(&'a self, sid: u64, names: &'a IdMap<u64, String>) -> &'a str {
-        let named = names.get(&sid).filter(|n| !n.is_empty() && *n != "?");
+    pub(super) fn label_of<'a>(&'a self, sid: u64, names: &'a IdMap<u64, String>) -> &'a str {
+        let named = names.get(&sid).filter(|n| is_name(n));
         let basename = || {
             let path = self.pane_cwds.get(&sid)?;
             std::path::Path::new(path).file_name()?.to_str()
@@ -109,6 +109,16 @@ impl CoreApp {
     pub(crate) fn pane_of(&self, sid: u64) -> Option<&Pane> {
         self.windows.iter().flat_map(|w| w.panes.iter()).chain(&self.shadows).find(|p| p.shelld_session_id() == Some(sid))
     }
+}
+
+/// Whether `name` says something: a pane whose directory is not known
+/// yet is `?`, and a shadow shows it with its code, `?#9197`.
+pub(crate) fn is_name(name: &str) -> bool {
+    let base = match name.rsplit_once('#') {
+        Some((base, digits)) if digits.parse::<u16>().is_ok() => base,
+        _ => name,
+    };
+    !base.is_empty() && base != "?"
 }
 
 /// `label` without a trailing `#<code>` of `code`.
@@ -128,3 +138,7 @@ fn sidebar_label_drops_only_its_own_code() {
     assert_eq!(without_code("#3381", 3381), "#3381");
     assert_eq!(without_code("codex · a task", 3381), "codex · a task");
 }
+
+#[cfg(test)]
+#[path = "draw_labels_tests.rs"]
+mod tests;

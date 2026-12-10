@@ -63,7 +63,7 @@ fn write_entry(sid: u64, l3: i32, shell: i32) {
 
 /// The test process as a pane's shell: the process that started it
 /// stands in for the L3.
-fn write_entry_with_child_pid(sandbox: &StateSandbox, sid: u64, pid: i32) {
+pub(crate) fn write_entry_with_child_pid(sandbox: &StateSandbox, sid: u64, pid: i32) {
     assert_sandboxed(sandbox);
     write_entry(sid, unsafe { libc::getppid() }, pid);
 }
