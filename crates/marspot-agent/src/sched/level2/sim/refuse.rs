@@ -4,7 +4,8 @@
 use super::super::objective::speeds_at;
 use super::super::{FableGuard, STALL_REFUSAL_H};
 use super::{Ctx, Sim, Totals};
-use crate::quota::EPS;
+use crate::quota::{EPS, FEED_STEP};
+use crate::quota::choose::MUST_LAST_H;
 
 /// Under protection a refusal of an attended pane, which stalls the
 /// person at it mid-turn, is charged this much more, weeks (two points,
@@ -80,7 +81,7 @@ impl Sim {
                     }
                 }
             }
-            let to = self.fallback(c, k, j, band, &open[usize::from(!p.restricted)]);
+            let to = self.fallback(c, k, j, at, band, &open[usize::from(!p.restricted)]);
             self.place(c, k, to);
             moved = Some((j, to));
         }
@@ -99,11 +100,14 @@ impl Sim {
         }
     }
 
-    /// Where pane `k` refused on `from` goes, among `open` that take its
-    /// class.  Under protection an unattended pane does not go where an
-    /// attended one is: it waits instead, and the quota stays for the
-    /// person.
-    fn fallback(&self, c: &Ctx, k: usize, from: usize, band: usize, open: &[usize]) -> Option<usize> {
+    /// Where pane `k` refused on `from` at `at` goes, among `open` that
+    /// take its class, as the live rule places a pane that has to move:
+    /// not to an account at its last percent while another takes it;
+    /// then first where it lasts `MUST_LAST_H` with the pane added, or
+    /// the account renews before it empties; then the longest lasting.
+    /// Under protection an unattended pane does not go where an attended
+    /// one is: it waits instead, and the quota stays for the person.
+    fn fallback(&self, c: &Ctx, k: usize, from: usize, at: f64, band: usize, open: &[usize]) -> Option<usize> {
         let p = &c.input.panes[k];
         let keep = !p.attended && c.input.limits.fable != FableGuard::Price;
         let held = |j: usize| keep && self.at.panes[j].iter().any(|&o| c.input.panes[o].attended);
@@ -116,12 +120,19 @@ impl Sim {
             }
             h
         };
-        // the longest lasting, the lowest index among equals
-        let mut best: Option<(usize, f64)> = None;
+        let last = |j: usize| self.r[j] <= FEED_STEP + EPS || (p.restricted && self.f[j] <= c.input.window_full * FEED_STEP + EPS);
+        let short = |j: usize, h: f64| {
+            let renews = c.input.accounts[j].q.t - at;
+            h < MUST_LAST_H && (self.renewed[j] || renews <= 0.0 || renews > h)
+        };
+        // the lowest rank, the longest lasting among equals, the lowest
+        // index among those
+        let mut best: Option<(usize, (bool, bool), f64)> = None;
         for &j in open.iter().filter(|&&j| j != from && !held(j)) {
             let h = lasts(j);
-            if best.is_none_or(|b| h.total_cmp(&b.1).is_gt()) {
-                best = Some((j, h));
+            let rank = (last(j), short(j, h));
+            if best.is_none_or(|b| rank < b.1 || (rank == b.1 && h.total_cmp(&b.2).is_gt())) {
+                best = Some((j, rank, h));
             }
         }
         best.map(|b| b.0)
