@@ -65,7 +65,12 @@ fn sched_decide_perf_gate() {
 const ALLOC_FIVE_BUDGET: Duration = Duration::from_nanos(205_002);
 
 fn alloc_p95(accounts: Vec<Quant>) -> Duration {
-    let loads = loads(16);
+    alloc_p95s(&[accounts])[0]
+}
+
+/// The P95 per decision of each fleet, the fleets timed in turn within
+/// every round so a spell of load on the host falls on all of them.
+fn alloc_p95s(fleets: &[Vec<Quant>]) -> Vec<Duration> {
     let kind = Kind::Rest {
         keeper: false,
         since_move_h: None,
@@ -78,14 +83,17 @@ fn alloc_p95(accounts: Vec<Quant>) -> Duration {
         moves_week: 0,
     };
     let mover = Mover { class: Class::Restricted, rate: 0.004, tokens: Some(300_000), fable: None };
-    let i = Inputs { accounts, b_f: 0.02, b_n: 0.08, kappa: Some(KAPPA_FABLE), loads, mover, here: 3, kind };
-    let mut times = Vec::new();
+    let inputs: Vec<Inputs> =
+        fleets.iter().map(|a| Inputs { accounts: a.clone(), b_f: 0.02, b_n: 0.08, kappa: Some(KAPPA_FABLE), loads: loads(16), mover, here: 3, kind: kind.clone() }).collect();
+    let mut times = vec![Vec::new(); inputs.len()];
     for _ in 0..1000 {
-        let t0 = OnCore::now();
-        black_box(alloc::decide(black_box(&i), Rule::waste(0), &|_| true, 0.0, &POLICY));
-        times.push(t0.elapsed());
+        for (i, t) in inputs.iter().zip(&mut times) {
+            let t0 = OnCore::now();
+            black_box(alloc::decide(black_box(i), Rule::waste(0), &|_| true, 0.0, &POLICY));
+            t.push(t0.elapsed());
+        }
     }
-    p95(times.split_off(50))
+    times.into_iter().map(|mut t| p95(t.split_off(50))).collect()
 }
 
 #[test]
@@ -104,7 +112,7 @@ fn sched_alloc_five_hour_perf_gate() {
     assert_ne!(forecast(q, l, None, Some(KAPPA_FABLE), 200.0), forecast(&bare, l, None, Some(KAPPA_FABLE), 200.0));
     // the windows about double a decision: held also at four times the same decision
     // without them, timed here, so a slower window path fails whatever the host's speed
-    let (p, bare) = (alloc_p95(a), alloc_p95(accounts(16)));
+    let [p, bare] = alloc_p95s(&[a, accounts(16)])[..] else { unreachable!() };
     println!("sched alloc with five-hour windows P95 per decision {p:?} (none {bare:?}), budget {ALLOC_FIVE_BUDGET:?}");
     within("sched alloc five-hour", p, ALLOC_FIVE_BUDGET);
     within("sched alloc five-hour against none", p, bare * 4);
