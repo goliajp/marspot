@@ -11,13 +11,18 @@ use std::path::Path;
 use marspot_agent::quota::replay;
 
 /// One logged decision: when, pane, kind, the account column (where a
-/// `moved` line's pane went), the line after the fixed columns.
+/// `moved` line's pane went), the line after the fixed columns.  A
+/// `moved` line correcting one whose switch failed (`why=relaunch`) is
+/// no decision.
 fn decisions(text: &str, (from, to): (i64, i64)) -> Vec<(i64, &str, &str, &str, &str)> {
     text.lines()
         .filter_map(|l| {
             let f: Vec<&str> = l.splitn(7, '\t').collect();
             let t: i64 = f.first()?.parse().ok()?;
-            (f.len() == 7 && f[1] == "claude" && matches!(f[3], "would_move" | "moved") && (from..=to).contains(&t)).then(|| (t, f[2], f[3], f[4], f[6]))
+            if f.len() != 7 || word(f[6], "why") == Some("relaunch") {
+                return None;
+            }
+            (f[1] == "claude" && matches!(f[3], "would_move" | "moved") && (from..=to).contains(&t)).then(|| (t, f[2], f[3], f[4], f[6]))
         })
         .collect()
 }
@@ -88,9 +93,11 @@ mod tests {
             "100\tclaude\t7\twould_move\t2\tplain\tto=P{to} why={w} {INPUTS}\n\
              200\tclaude\t7\tmoved\t{other}\tplain\tfrom=P2 why={w} {INPUTS}\n\
              300\tclaude\t7\tmoved\t3\tplain\tfrom=P2 why=leave_early {INPUTS}\n\
-             400\tcodex\t9\twould_move\t2\tplain\tto=P{to} why={w} {INPUTS}\n"
+             400\tcodex\t9\twould_move\t2\tplain\tto=P{to} why={w} {INPUTS}\n\
+             500\tclaude\t7\tmoved\t2\tplain\tfrom=P3 why=relaunch\n"
         );
         let r = report(&events, (i64::MIN, i64::MAX));
+        assert!(!r.contains("relaunch"), "a failed switch put back is no decision: {r}");
         assert!(r.contains(&format!("would_move {w}: same=1 differs=0 not_replayed=0")), "{r}");
         assert!(r.contains(&format!("moved {w}: same=0 differs=1 not_replayed=0")), "{r}");
         assert!(r.contains("moved leave_early: same=0 differs=0 not_replayed=1"), "{r}");

@@ -13,6 +13,7 @@ impl ClaudecodePlugin {
         self.rebalanced.retain(|sid, _| seen(sid));
         self.rebalance_said.retain(|sid, _| seen(sid));
         self.alloc_moved.retain(|sid| seen(&sid));
+        self.relaunch.retain(|sid| seen(&sid));
         self.rules.retain(|sid| seen(&sid));
         self.settle_logins(host, result);
         self.persist_logins(host);

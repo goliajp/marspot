@@ -45,6 +45,12 @@ fn why_of(detail: &str) -> Option<&str> {
     detail.split(' ').find_map(|w| w.strip_prefix("why="))
 }
 
+/// `e` is a move of `kind` that counts: a correction (a failed switch's
+/// pane put back) is no move made.
+fn a_move(e: &Event, kind: &str) -> bool {
+    e.kind == kind && why_of(&e.detail) != Some(super::super::alloc_moves::RELAUNCH)
+}
+
 impl Allocation {
     /// One move made for the reason `word` counted against the limits it
     /// falls under: the day's for every switch the scheduler makes, the
@@ -68,7 +74,7 @@ impl Allocation {
     /// run, moves made when live.
     pub(in super::super) fn count_from(&mut self, events: &[Event], now: i64) {
         let kind = if self.live { "moved" } else { "would_move" };
-        for e in events.iter().filter(|e| e.kind == kind && now - e.at < WEEK_S) {
+        for e in events.iter().filter(|e| a_move(e, kind) && now - e.at < WEEK_S) {
             let Some(word) = why_of(&e.detail) else { continue };
             self.count_move(e.at, e.sid, word);
         }
@@ -105,7 +111,7 @@ impl Allocation {
         let swept = super::super::allocation_handover::last_swept();
         let fresh = self.events.read_new(&mut self.tail, now);
         if self.live {
-            let made: Vec<Event> = fresh.into_iter().filter(|e| e.kind == "moved").collect();
+            let made: Vec<Event> = fresh.into_iter().filter(|e| a_move(e, "moved")).collect();
             for e in &made {
                 self.day_pending.made(e.sid);
             }

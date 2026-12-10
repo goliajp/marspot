@@ -96,7 +96,6 @@ impl ClaudecodePlugin {
         }
     }
 
-
     /// A switch someone asked for, remembered so the sweep leaves the
     /// pane where they put it.
     ///
@@ -163,11 +162,7 @@ impl ClaudecodePlugin {
     ) -> bool {
         let why = busy_why(&leave);
         if self.shelld.is_none() {
-            host.log(
-                LogLevel::Warn,
-                "cycle.no_shelld",
-                "no shelld client; cannot start cycle",
-            );
+            host.log(LogLevel::Warn, "cycle.no_shelld", "no shelld client; cannot start cycle");
             return false;
         }
         // The claude the decision was made on, at the moment of acting.
@@ -223,11 +218,7 @@ impl ClaudecodePlugin {
                 ),
             );
             if let Err(e) = host.submit_pty_op(shelld_sid, cycle_blocked_op(t(Msg::BadgeHeldByBgJob))) {
-                host.log(
-                    LogLevel::Warn,
-                    "cycle.blocked_badge_failed",
-                    &format!("pane {shelld_sid}: {e}"),
-                );
+                host.log(LogLevel::Warn, "cycle.blocked_badge_failed", &format!("pane {shelld_sid}: {e}"));
             }
             return false;
         }
@@ -261,18 +252,8 @@ impl ClaudecodePlugin {
         )
         .map(|op| op.card(cycle_card(&meta, next_profile, &choice, why)))
         .map(|op| arm_trust(op, &meta, next_profile, shelld_sid))
-        .map(|op| {
-            let started = |terminate_at, resume_at| cycle_relaunch::Started {
-                meta: meta.clone(),
-                to: next_profile,
-                say: say.clone(),
-                choice: choice.clone(),
-                shell: shell_pid_for(shelld_sid),
-                terminate_at,
-                resume_at,
-            };
-            self.track_switch(shelld_sid, op, started)
-        }) else {
+        .map(|op| self.track_switch(cycle_relaunch::Started::of(&op, shelld_sid, &meta, next_profile, say.as_deref(), &choice), op))
+        else {
             host.log(
                 LogLevel::Warn,
                 "cycle.no_command",
@@ -301,7 +282,7 @@ impl ClaudecodePlugin {
         super::limit_panel::close_first(host, shelld_sid, next_profile);
         if let Err(e) = host.submit_pty_op(shelld_sid, op) {
             host.log(LogLevel::Warn, "cycle.submit_failed", &format!("pane {shelld_sid}: {e}"));
-            self.untrack_switch(shelld_sid);
+            self.untrack_switch();
             return false;
         }
         self.rules.cycled(shelld_sid, meta.claude);

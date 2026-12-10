@@ -102,6 +102,8 @@ impl Fold {
             }
             "boundary" => base("boundary").keep(e.detail, &["tasks", "oldest_s", "helpers", "child", "timer", "user", "focus", "tokens"]),
             "attend" => base("attend").keep(e.detail, &["hour", "keys", "focus_s"]),
+            // a failed switch's pane put back where it came from: a move, chosen by no rule
+            "moved" if get(e.detail, "why") == Some("relaunch") => base("move").kv("by", "relaunch").keep(e.detail, &["from", "why"]),
             "moved" => base("move").kv("by", "rule").keep(e.detail, &["from", "why"]),
             "switch" => base("move").kv("by", "exec").keep(e.detail, &["to"]),
             "refused" => base("refused").kv("src", "log").keep(e.detail, &["at", "how"]),
@@ -199,6 +201,18 @@ mod tests {
         // the scan that meets a renewal reads the next one a week from itself
         assert_eq!(named(t, t + WEEK, Some(t + 1)), Some(t + WEEK));
         assert_eq!(named(t, t + WEEK, Some(t - 60)), None);
+    }
+
+    #[test]
+    fn events_a_failed_switch_put_back_is_no_move_by_rule() {
+        let (mut f, mut trace, mut projects) = (Fold::default(), Trace::default(), Projects::load(Path::new("")));
+        for (at, why) in [(100, "plan"), (200, "relaunch")] {
+            let detail = format!("from=P{} why={why}", if why == "plan" { 2 } else { 3 });
+            f.event(&Event { at, agent: "claude", sid: "7", kind: "moved", profile: "3", class: "plain", detail: &detail }, &mut projects, &mut trace);
+        }
+        let text: String = trace.sorted().into_values().flatten().map(|l| l.1).collect();
+        assert_eq!(text.lines().filter(|l| l.contains("by=rule")).count(), 1, "{text}");
+        assert!(text.lines().any(|l| l.contains("by=relaunch") && l.contains("why=relaunch")), "{text}");
     }
 
     #[test]

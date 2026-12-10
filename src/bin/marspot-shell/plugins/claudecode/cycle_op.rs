@@ -117,37 +117,15 @@ pub(super) fn profile_cycle_op_in(
                 .named("stop_background"),
         );
     }
-    resume_in(op, config_dir, say, uuid, has_transcript, shell_pid, project_dir, choice, sid, Some(held))
-}
-
-/// Start claude again on `uuid` under `profile`, in a pane whose switch
-/// ended with claude gone: the line at the shell, then the wait for
-/// claude to draw. Nothing to take down and no composer to carry.
-pub(super) fn relaunch_op(
-    say: Option<&str>,
-    uuid: &str,
-    has_transcript: bool,
-    profile: u8,
-    shell_pid: i32,
-    project_dir: Option<&str>,
-    choice: &CliChoice,
-    sid: u64,
-) -> Option<pty_op::PtyOp> {
-    let op = pty_op::PtyOp::new("cc.cycle_relaunch")
-        .hold_screen(true)
-        .badge(format!("→ P{profile}"))
-        .card(pty_op::card::Card::restore("claude", choice.model.as_deref(), project_dir, uuid));
-    let home = std::env::var_os("HOME")?;
-    let config_dir = profiles::profile_dir(std::path::Path::new(&home), profile);
-    resume_in(op, &config_dir, say, uuid, has_transcript, shell_pid, project_dir, choice, sid, None)
+    resume_in(op, Some(config_dir), say, uuid, has_transcript, shell_pid, project_dir, choice, sid, Some(held))
 }
 
 /// `op`, then the line that resumes `uuid` with claude's config in
-/// `config_dir` typed at the shell, the wait for claude to draw, and
-/// `held` given back.
-fn resume_in(
+/// `config_dir` (none: the variable is not set) typed at the shell, the
+/// wait for claude to draw, and `held` given back.
+pub(super) fn resume_in(
     op: pty_op::PtyOp,
-    config_dir: &std::path::Path,
+    config_dir: Option<&std::path::Path>,
     say: Option<&str>,
     uuid: &str,
     has_transcript: bool,
@@ -166,9 +144,10 @@ fn resume_in(
     if uuid.is_empty() {
         return None;
     }
-    let mut cmd = pty_op::PtyCommand::new("claude")
-        .env("CLAUDE_CONFIG_DIR", config_dir.to_str()?)
-        .clear_screen_first(true);
+    let mut cmd = pty_op::PtyCommand::new("claude").clear_screen_first(true);
+    if let Some(dir) = config_dir {
+        cmd = cmd.env("CLAUDE_CONFIG_DIR", dir.to_str()?);
+    }
     cmd = crate::plugins::peerbus::claude_mcp::with_config(cmd);
     // No submit receipt hook: nothing reads a receipt since the
     // sentence moved to the command line, and the hook forked this

@@ -25,6 +25,10 @@ use crate::agentsvc::sched;
 use marspot::agent::AgentKind;
 use marspot::settings::Rebalance;
 
+/// The `why=` of a `moved` fact that corrects one before it: the switch
+/// failed and the pane went back where it came from.
+pub(super) const RELAUNCH: &str = "relaunch";
+
 /// One pane's resting move, as the sweep hands it over.
 pub(super) struct Resting<'a> {
     pub sid: u64,
@@ -92,6 +96,18 @@ impl ClaudecodePlugin {
         }
         let Some(detail) = super::alloc_interrupted::detail(super::allocation_exec::open_at(sid, at), reason) else { return };
         let ev = Event { kind: super::alloc_interrupted::KIND.into(), profile: Some(from), detail, ..ev };
+        if let Err(e) = self.alloc_moved.log().append(&ev) {
+            host.log(LogLevel::Warn, "alloc.events_failed", &format!("{e}"));
+        }
+    }
+
+    /// The correction of a `moved` fact whose switch to `to` failed and
+    /// put pane `sid` back on `from`: a `moved` fact of its own, `why=`
+    /// [`RELAUNCH`], which no limit counts and no rule replays.  The
+    /// first fact stays as it was written.
+    pub(super) fn record_moved_back(&mut self, host: &dyn PluginHost, sid: u64, to: u8, from: u8, class: Class) {
+        let detail = format!("from=P{to} why={RELAUNCH}");
+        let ev = Event { at: rooms::unix_now(), sid, kind: "moved".into(), profile: Some(from), class: class_word(class).into(), detail };
         if let Err(e) = self.alloc_moved.log().append(&ev) {
             host.log(LogLevel::Warn, "alloc.events_failed", &format!("{e}"));
         }

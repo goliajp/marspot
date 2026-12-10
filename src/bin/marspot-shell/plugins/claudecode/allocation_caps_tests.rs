@@ -18,14 +18,14 @@ fn counts(a: &Allocation) -> (usize, usize) {
 }
 
 /// Live, every switch the scheduler chooses counts against the fleet's
-/// day; a forced move off an out account and a person's own by the badge
-/// do not.
+/// day; a forced move off an out account, a person's own by the badge
+/// and the correction of a failed switch put back do not.
 #[test]
 fn allocation_caps_every_switch_made_counts_against_the_day() {
     let dir = std::env::temp_dir().join(format!("marspot-alloc-caps-day-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     let mut main = EventLog::new(dir.clone());
-    for (k, why) in ["waste", "lapse", "leave_early among=P1", "out", "helper", "plan", "u_out", "badge"].iter().enumerate() {
+    for (k, why) in ["waste", "lapse", "leave_early among=P1", "out", "helper", "plan", "u_out", "badge", "relaunch"].iter().enumerate() {
         main.append(&ev(NOW - 900 + k as i64, "moved", &format!("from=P2 why={why}"))).unwrap();
     }
     let mut a = Allocation::new(dir.clone());
@@ -61,6 +61,10 @@ fn allocation_caps_count_would_moves_in_a_dry_run_and_moves_made_live() {
     assert_eq!(counts(&a), (1, 2), "a move the main thread made since; a would-move is not one");
     a.count_made(NOW + 12);
     assert_eq!(counts(&a), (1, 2), "each counted once");
+    let day = a.day_moves.len();
+    main.append(&ev(NOW + 13, "moved", "from=P1 why=relaunch")).unwrap();
+    a.count_made(NOW + 14);
+    assert_eq!(a.day_moves.len(), day, "a failed switch's pane put back is no move made");
 
     a.set_live(false, NOW + 20);
     assert_eq!(counts(&a), (4, 4), "back to the dry run: every would-move of the last hour and week");

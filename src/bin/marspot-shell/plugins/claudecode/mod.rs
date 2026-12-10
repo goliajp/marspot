@@ -115,18 +115,12 @@ pub(crate) use settings_write::{Replaced, replace_unless_changed, write_through_
 pub(crate) use settings_write::BEFORE_RENAME;
 use {idle::*, idle_rule::*, model::*};
 use {settings_hook::*, statusline::*};
-use worker::*;
-use scan_result::*;
-use profile_tag::*;
-use records::*;
+use {profile_tag::*, records::*, scan_result::*, worker::*};
 #[cfg(test)]
 use refusal::{last_agent_refusal, refused_since};
 use super::handoff::resume_word;
-use client::ShelldClient;
 pub use client::InjectInputProxy;
-use monitors::MonitorState;
-use cycle_op::*;
-use bind_meta::*;
+use {bind_meta::*, client::ShelldClient, cycle_op::*, monitors::MonitorState};
 pub(crate) use {api_error::retryable_error_kind, cycle_op::badge_menu_for, idle::is_resting_helper};
 pub(crate) use sessions_view::{ClaudePane, convo_source, pane_of_session, sessions};
 #[cfg(test)]
