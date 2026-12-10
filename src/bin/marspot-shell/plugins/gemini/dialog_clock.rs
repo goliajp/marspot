@@ -32,11 +32,26 @@ pub(super) struct On {
     pub written: Option<SystemTime>,
 }
 
+/// No write to the session file since the dialog was first seen at
+/// `seen`.  A file found only after that (`was` none: the session was
+/// bound later) counts as unwritten when its last write is no later
+/// than `seen`.
+fn same_writes(was: Option<SystemTime>, now: Option<SystemTime>, seen: i64) -> bool {
+    match (was, now) {
+        (None, Some(w)) => w.duration_since(UNIX_EPOCH).is_ok_and(|d| d.as_secs() as i64 <= seen),
+        _ => was == now,
+    }
+}
+
 impl DialogClock {
     /// The time of the dialog of `scope` on pane `sid`, seen at `now`.
     pub(super) fn at(&mut self, sid: u64, on: &On, scope: &Scope, now: i64) -> i64 {
-        if let Some((_, _, _, t)) = self.since.get(&sid).filter(|(by, w, s, _)| *by == on.started && *w == on.written && s == scope) {
-            return *t;
+        if let Some((_, w, _, t)) = self.since.get(&sid).filter(|(by, w, s, t)| *by == on.started && s == scope && same_writes(*w, on.written, *t)) {
+            // a file bound only now can also match a refusal standing
+            // since before a restart, which the first sighting could not
+            let t = if w.is_none() { self.earlier(on, scope, now).map_or(*t, |e| e.min(*t)) } else { *t };
+            self.since.insert(sid, (on.started, on.written, scope.clone(), t));
+            return t;
         }
         let t = self.earlier(on, scope, now).unwrap_or(now);
         self.since.insert(sid, (on.started, on.written, scope.clone(), t));

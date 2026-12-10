@@ -105,3 +105,28 @@ fn a_notice_taken_over_whose_target_stopped_answering_ends_in_carry_on_when_the_
     assert_eq!(plugin.stranded.get(&sid).map(|s| (s.told, s.switch_failed)), Some((None, 0)));
     assert!(said(&host, sid, "quota.moving.told").is_empty() && host.submitted.lock().unwrap().is_empty());
 }
+
+#[test]
+fn a_refused_pane_on_a_second_number_takes_over_the_notice_its_account_was_given() {
+    let home = quota_home("steer-second");
+    // P7 is a second login of P1's account, which the executor names P1
+    fs::create_dir_all(home.join(".claude-profile-7/sessions")).unwrap();
+    fs::write(home.join(".claude-profile-7/.claude.json"), "{\n  \"oauthAccount\": {\n    \"emailAddress\": \"steer-second1@example\"\n  }\n}").unwrap();
+    let host = FakeHost::new(home.join("state"));
+    let sid = 81u64;
+    let mut meta = pane_on_p1(&home, "u-81");
+    meta.profile_num = 7;
+    meta.config_dir = Some(home.join(".claude-profile-7").to_string_lossy().into_owned());
+    let mut plugin = stranded_plugin(meta, sid);
+    let mut scan = scan_of(sid, CcActivity::AwaitingUser);
+    executor_told(sid, 2, 30, true);
+    sweep(&mut plugin, &host, &mut scan);
+    let late = said(&host, sid, "sched.switch.late_after_refusal");
+    assert!(late.len() == 1 && late[0].starts_with("sid=81 P7 → P2 account=P1 ") && late[0].ends_with("gone=0"), "{late:?} {:?}", host.logged.lock().unwrap());
+    assert_eq!(plugin.stranded.get(&sid).and_then(|s| s.told).map(|t| t.0), Some(2));
+    assert!(said(&host, sid, "quota.moving.told").is_empty(), "no second notice");
+    minute_passes(&mut plugin, sid);
+    sweep(&mut plugin, &host, &mut scan);
+    assert_eq!(host.submitted.lock().unwrap().len(), 1, "moved at the executor's deadline");
+    assert!(host.sent.lock().unwrap()[0].1.contains(".claude-profile-2"));
+}

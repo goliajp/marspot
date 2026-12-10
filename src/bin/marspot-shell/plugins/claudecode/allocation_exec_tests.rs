@@ -11,6 +11,8 @@ use super::super::allocation_inputs::{AccountIn, PaneIn};
 use super::*;
 use crate::plugins::allocation::Class;
 
+#[path = "allocation_exec_number_tests.rs"]
+mod number_tests;
 #[path = "allocation_exec_person_tests.rs"]
 mod person_tests;
 #[path = "allocation_exec_rollback_tests.rs"]

@@ -92,7 +92,8 @@ impl Exec {
                         self.tell_carry_on(a, x.order.sid, (x.order.from, x.order.to), holds, snap, "declined", true, log);
                     }
                     self.cancelled.push(x.order.sid);
-                    log.push(("sched.switch.declined", format!("sid={} to=P{}", x.order.sid, x.order.to)));
+                    let number = snap.panes.iter().find(|p| p.sid == x.order.sid).map_or(x.order.from, |p| p.number);
+                    log.push(("sched.switch.declined", format!("sid={} P{number} → P{} account=P{}", x.order.sid, x.order.to, x.order.from)));
                 }
                 None => self.pending.push(x),
             }

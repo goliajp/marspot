@@ -104,7 +104,7 @@ impl Exec {
                 let order = Order { sid: w.sid, from: w.from, to: w.to, noticed_at: Some(at) };
                 self.pending.push(Pending { order, at: now });
                 a.event(now, w.sid, "switch", Some(p.profile), p.class, format!("to=P{} ordered noticed_s={} running={running}", w.to, now - at), log);
-                log.push(("sched.switch.order", format!("sid={} P{} → P{} noticed_s={} running={running}", w.sid, w.from, w.to, now - at)));
+                log.push(("sched.switch.order", format!("sid={} P{} → P{} account=P{} noticed_s={} running={running}", w.sid, p.number, w.to, w.from, now - at)));
                 Some(order)
             }
             Would::Notify => {
@@ -123,7 +123,7 @@ impl Exec {
             }
             self.answered(w.sid);
             a.event(now, w.sid, "switch", Some(p.profile), p.class, format!("to=P{was} cancelled why=retargeted told=1"), log);
-            log.push(("sched.switch.cancelled", format!("sid={} to=P{was} why=retargeted told=1", w.sid)));
+            log.push(("sched.switch.cancelled", format!("sid={} P{} → P{was} account=P{} why=retargeted told=1", w.sid, p.number, p.profile)));
         }
         let n = Noticed::new(w.from, w.to, now, true);
         say::notice(w.sid, claude_pid, p.number, w.to, Arc::clone(&n.delivered));
@@ -212,10 +212,11 @@ impl Exec {
         let (from, to) = ft;
         let pane = snap.panes.iter().find(|p| p.sid == sid);
         // a session that never received the notice is not told anything
-        let told = heard && holds.get(&sid).map(|h| say::carry_on(sid, h.claude_pid, pane.map_or(from, |p| p.number))).is_some();
+        let number = pane.map_or(from, |p| p.number);
+        let told = heard && holds.get(&sid).map(|h| say::carry_on(sid, h.claude_pid, number)).is_some();
         let class = pane.map_or(crate::plugins::allocation::Class::Plain, |p| p.class);
         a.event(snap.now, sid, "switch", Some(pane.map_or(from, |p| p.profile)), class, format!("to=P{to} cancelled why={why} told={}", u8::from(told)), log);
-        log.push(("sched.switch.cancelled", format!("sid={sid} to=P{to} why={why} told={}", u8::from(told))));
+        log.push(("sched.switch.cancelled", format!("sid={sid} P{number} → P{to} account=P{from} why={why} told={}", u8::from(told))));
         self.answered(sid);
     }
 

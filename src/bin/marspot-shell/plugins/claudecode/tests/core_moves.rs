@@ -214,7 +214,7 @@ fn rebalance_one_switch_left_is_one_switch_made_between_a_timed_order_and_a_rest
     assert_eq!(host.submitted.lock().unwrap().len(), 1, "one switch: {:?}", host.logged.lock().unwrap());
     assert_eq!(plugin.rebalanced.keys().copied().collect::<Vec<_>>(), vec![sid], "the resting move came first by pane number");
     let held: Vec<String> = host.logged.lock().unwrap().iter().filter(|(e, _)| e == "sched.switch.held").map(|(_, l)| l.clone()).collect();
-    assert_eq!(held, ["sid=90 P2 → P1 timed: the day's switches are used up"], "{:?}", host.logged.lock().unwrap());
+    assert_eq!(held, ["sid=90 P2 → P1 account=P2 timed: the day's switches are used up"], "{:?}", host.logged.lock().unwrap());
 
     result.day_left = marspot_agent::sched::drive::day::DayLeft::NONE;
     plugin.rebalanced.clear();

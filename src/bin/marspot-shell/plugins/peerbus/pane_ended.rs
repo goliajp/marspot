@@ -1,7 +1,10 @@
 //! A pane whose session this shell closed for good (a helper it
 //! stopped): the message process is told at once, so what was sent to
-//! the pane and never taken up fails now and its senders hear, instead
-//! of after the pane has been missed long enough to count as closed.
+//! the pane and never taken up fails within seconds and its senders
+//! hear, instead of after the pane has been missed long enough to count
+//! as closed.  The seconds are for a turn start reported after this
+//! (codex's from the worker thread, an agent's from its hook): nothing
+//! orders those reports before this one.
 
 use marspot_peer::json::obj;
 use marspot_peer::mail::report;

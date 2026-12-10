@@ -48,7 +48,7 @@ pub(super) fn close_then(s: &Arc<Shared>, sid: u64, closed: impl FnOnce()) -> bo
         return false;
     }
     closed();
-    // what was sent to it and never taken up fails now, its senders told
+    // what was sent to it and never taken up fails soon, its senders told
     if let Some(a) = &address {
         crate::plugins::peerbus::pane_ended::tell(a);
     }

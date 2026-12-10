@@ -191,6 +191,15 @@ impl Exec {
         Exec { ladder, path, saved, said, start, setting_live: false, top: LADDER_MAX, capped: LADDER_MAX, noticed: IdMap::default(), told_seeded: false, written: written::Written::default(), done: VecDeque::new(), notices: VecDeque::new(), pending: Vec::new(), landing: Vec::new(), cancelled: Vec::new(), handed: handed::Handed::default(), held, dropped: 0 }
     }
 
+    /// Every notice sent so far was taken by its inbox (a test pane has
+    /// none).
+    #[cfg(test)]
+    pub(in crate::plugins::claudecode) fn deliver_all(&self) {
+        for n in self.noticed.values() {
+            n.delivered.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
     fn changed(&mut self, c: Option<Change>, log: &mut Vec<(&'static str, String)>) {
         let Some(c) = c else { return };
         match c.why {

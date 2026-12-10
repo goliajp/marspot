@@ -37,7 +37,7 @@ impl ClaudecodePlugin {
         let status = host.pane_status(o.sid).ok().flatten();
         let pane = self.resting(status.as_ref(), o.sid, meta, result, in_flight, None);
         let refused = plan.rooms().iter().find(|(n, _)| *n == o.to).is_none_or(|(_, r)| r.refused_for(model));
-        let line = format!("sid={} P{from} → P{} timed", o.sid, o.to);
+        let line = format!("sid={} P{from} → P{} account=P{} timed", o.sid, o.to, o.from);
         if let Some(v) = order_veto(&pane, refused).or((!self.day_left.order_ok()).then_some(Veto::DayFull)) {
             host.log(LogLevel::Info, "sched.switch.held", &format!("{line}: {}", v.phrase()));
             return false;

@@ -3,9 +3,15 @@
 //! pane the message was for; the recipient of an answer that could not
 //! be handed back also sees it on its pane.
 
-use super::event::{Ev, Kind, short};
-use super::machine::{MARSPOT, Mail, Msg, Phase, label};
+use super::event::{Ev, Kind, Ms, short};
+use super::machine::{ENDED_GRACE, MARSPOT, Mail, Msg, Phase, label};
 use super::step::{Cx, Effect};
+
+/// [`ENDED_GRACE`], or `MARSPOT_TEST_MAIL_ENDED_GRACE_MS` in tests that
+/// run the message process.
+fn ended_grace() -> Ms {
+    std::env::var("MARSPOT_TEST_MAIL_ENDED_GRACE_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(ENDED_GRACE)
+}
 
 impl Mail {
     pub(super) fn pane_closed(&mut self, cx: &mut Cx<'_>, pane: &str) {
@@ -21,9 +27,21 @@ impl Mail {
     }
 
     /// The session in `pane` was closed for good.  What it took up is
-    /// left to the turn's end or the pane's close; the rest fails now,
-    /// told to its sender and not to the pane, which is gone.
+    /// left to the turn's end or the pane's close; the rest fails once
+    /// [`ENDED_GRACE`] has passed, so that a turn start reported late is
+    /// still counted.  A second word does not put that off.
     pub(super) fn pane_ended(&mut self, cx: &mut Cx<'_>, pane: &str) {
+        let at = cx.now + ended_grace();
+        let p = self.panes.entry(pane.to_string()).or_default();
+        p.ended = Some(p.ended.map_or(at, |t| t.min(at)));
+    }
+
+    /// What no turn of ended `pane` took up fails, told to its sender and
+    /// not to the pane, which is gone.
+    fn ended_now(&mut self, cx: &mut Cx<'_>, pane: &str) {
+        if let Some(p) = self.panes.get_mut(pane) {
+            p.ended = None;
+        }
         let name = label(&self.names, pane);
         for id in self.ids(|m| m.to == pane && m.phase < Phase::Started) {
             self.fail(cx, &id, format!("{name} was closed before it took the message up"), Some(pane));
@@ -32,6 +50,10 @@ impl Mail {
 
     pub(super) fn tick(&mut self, cx: &mut Cx<'_>) {
         let now = cx.now;
+        let ended: Vec<String> = self.panes.iter().filter(|(_, p)| p.ended.is_some_and(|t| t <= now)).map(|(k, _)| k.clone()).collect();
+        for pane in ended {
+            self.ended_now(cx, &pane);
+        }
         for id in self.ids(|m| m.due().is_some_and(|t| t <= now)) {
             // letting one pane's held messages go makes the others not due
             let Some(m) = self.open.get(&id).filter(|m| m.due().is_some_and(|t| t <= now)) else { continue };

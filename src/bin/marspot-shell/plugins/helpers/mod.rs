@@ -89,6 +89,7 @@ mod work;
 #[cfg(test)] mod tests_follow;
 #[cfg(test)] mod state_golden_tests;
 #[cfg(test)] mod tests_budget;
+#[cfg(test)] pub(in crate::plugins) use tests::close_helper;
 
 pub(in crate::plugins) use strip::used;
 pub(in crate::plugins) use pair::{Moved, leaving, moved};
