@@ -1,0 +1,161 @@
+# binary	marspot-core
+# version	0.25.0
+# commit	363b613c221ac009d8f6453b094cfe6a844879b4
+# file_bytes	3179152
+# budget	3211264
+# previous_budget	3211264
+# previous	0.23 3120256
+# checksum	sha256:98290a3cc1cdba96675da303d96893397b200ec69386173e12009079f1e92b10
+module	bytes	previous	delta
+(__LINKEDIT: symbols, strings, signature)	475792	466048	+9744
+core	232844	229405	+3439
+marspot::ui	196476	191104	+5372
+(__TEXT,__eh_frame)	185216	181416	+3800
+marspot_core::main	121272	115704	+5568
+(__TEXT,__const)	114389	113355	+1034
+std	106852	116764	-9912
+marspot::frame_build	73996	70644	+3352
+(__DATA_CONST,__const)	67416	66864	+552
+(__TEXT,__gcc_except_tab)	61788	60720	+1068
+marspot_term::terminal	55764	55764	+0
+marspot::web_pane	55636	55684	-48
+marspot_core::draw	52864	56204	-3340
+marspot_term::grid	48720	48240	+480
+marspot_core::helper_strip	46431	46451	-20
+(unmapped: headers, padding)	44659	43748	+911
+marspot_term::scrollback	42632	42632	+0
+alloc	40864	44960	-4096
+core <- marspot_core	38256	30456	+7800
+marspot_core::context_menu	37076	37316	-240
+(__TEXT,__cstring)	36594	36682	-88
+marspot::pane	35628	35664	-36
+gimli	32904	32904	+0
+(__TEXT,__unwind_info)	28720	28144	+576
+marspot_term::shell_proto	24908	24488	+420
+marspot::render_metal	24684	24708	-24
+marspot_term::settings	24544	24544	+0
+marspot_core::boot_assembly	18456	18456	+0
+marspot_term::session_registry	18332	17764	+568
+marspot_core::tree_panels	17988	17972	+16
+marspot_core::notices	17964	20408	-2444
+marspot_core::panels	17844	18964	-1120
+hashbrown	17788	17572	+216
+marspot_term::(small)	17235	16527	+708
+marspot::font_cache	17064	17068	-4
+rustc_demangle	16876	16876	+0
+marspot_core::web_panes	16636	14880	+1756
+miniz_oxide	15704	15704	+0
+marspot_core::pointer	15568	15316	+252
+marspot_term::async_writer	15536	15536	+0
+hashbrown <- marspot_core	15084	15084	+0
+marspot_core::process_panel	14404	14384	+20
+marspot_term::kept_panes	14200	12004	+2196
+core <- marspot	13952	21184	-7232
+(other small)	13716	12088	+1628
+core <- marspot_term	13404	13160	+244
+marspot::cc_usage	13352	12576	+776
+marspot_core::pane_control	13108	13316	-208
+marspot_core::helper_panel	12980	13488	-508
+marspot_term::logx	12500	12516	-16
+marspot_core::(small)	11160	9832	+1328
+marspot::agent_resets	10820	10820	+0
+marspot::pane_read	10792	10772	+20
+marspot_core::layout_state	10716	9956	+760
+marspot_core::windows	10704	10608	+96
+marspot_linkify::line	10704	10704	+0
+marspot_core::shadows	10584	10540	+44
+marspot_core::pointer_drag	10564	9084	+1480
+marspot_term::launch	10176	0	+10176
+addr2line	10144	10144	+0
+marspot_core::keys	9756	9696	+60
+marspot_core::links	9576	9592	-16
+std <- marspot_term	9552	9552	+0
+std <- marspot	9532	10284	-752
+marspot_core::pump	9232	8960	+272
+marspot_core::key_to_pane	8912	8916	-4
+marspot_core::peek	8876	8856	+20
+marspot_core::spawn	8824	8960	-136
+marspot_json	7952	5672	+2280
+marspot_core::pane_forward	7860	7860	+0
+alloc <- marspot_core	7732	6044	+1688
+marspot_term::pane_code	7516	7516	+0
+marspot_core::document_click	7460	0	+7460
+marspot_core::sessions	7360	7264	+96
+std <- marspot_core	6900	6216	+684
+marspot_proc	6828	6700	+128
+marspot::font_families	6680	6680	+0
+marspot_core::model_guard	6364	6364	+0
+marspot_term::segment	6316	6316	+0
+marspot_core::search	6284	6264	+20
+marspot::(small)	6184	6140	+44
+marspot_linkify::scan_visible_links_into	6160	6160	+0
+hashbrown <- marspot	6148	7432	-1284
+marspot_core::shadow_place	5908	5940	-32
+alloc <- marspot_term	5864	5372	+492
+marspot_term::pane_names	5736	5736	+0
+alloc <- marspot	5728	5844	-116
+golia_ui_core::layout	5712	5712	+0
+madcawl_compositor	5436	5436	+0
+madcawl_wire	5416	5416	+0
+marspot_core::link_menu	5232	5260	-28
+marspot_core::pane_move	5208	5208	+0
+marspot::cc	5084	5084	+0
+marspot::kimi_usage	5036	3672	+1364
+marspot_core::l3_reader	5024	5024	+0
+marspot::state	4880	5092	-212
+marspot::session_close	4640	4640	+0
+marspot_linkify::table	4624	4624	+0
+marspot::font_trait	4616	4616	+0
+marspot_core::chrome_input	4468	4480	-12
+marspot_core::install_ask	4468	4468	+0
+marspot_core::panes	4408	4408	+0
+marspot::link_probe	4360	4360	+0
+marspot_term::stage_age	4296	0	+4296
+marspot_term::exec_contract	4256	4256	+0
+marspot_term::fs_watch	4048	4048	+0
+marspot::glyph_atlas	4004	3984	+20
+marspot_term::grid_shm	3992	3992	+0
+marspot_core::pointer_press	3956	3944	+12
+marspot_core::spawn_said	3840	3836	+4
+object	3688	3688	+0
+marspot_term::uds_session_client	3572	4664	-1092
+marspot_term::threads	3536	3536	+0
+marspot_core::reattach	3464	3464	+0
+marspot_core::shell_said	3456	0	+3456
+marspot_core::pane_reports	3408	3384	+24
+golia_ui_core::interact	3332	3332	+0
+(__TEXT,__text)	3212	3180	+32
+(__TEXT,__stub_helper)	3192	3216	-24
+marspot_sort	3184	3168	+16
+(__TEXT,__stubs)	3168	3192	-24
+marspot_term::input_core	3152	3152	+0
+marspot::tools	3140	3140	+0
+golia_ui_core::paint	3136	3136	+0
+golia_ui_core::stack	3024	3024	+0
+marspot_linkify::path	3012	3012	+0
+marspot::session_signal	2976	2976	+0
+marspot_term::osc8	2960	2960	+0
+marspot_core	2852	2456	+396
+marspot_term::updater	2840	0	+2840
+core <- golia_ui_core	2824	2832	-8
+marspot::l3_reaper	2684	2736	-52
+objc2	2616	2616	+0
+golia_ui_core::hit	2584	2584	+0
+marspot_term::parser	2468	2468	+0
+marspot_term::loop_watch	2444	2444	+0
+marspot_linkify::wrap	2424	2424	+0
+marspot_term::session_start	2336	0	+2336
+marspot_linkify::(small)	2332	2332	+0
+marspot_linkify::addr	2208	2208	+0
+marspot_term::grapheme	2200	2200	+0
+(__DATA,__la_symbol_ptr)	2112	2128	-16
+marspot::commands	2064	2064	+0
+golia_ui_core::(small)	1628	1628	+0
+marspot_peer::(small)	700	716	-16
+core <- marspot_peer	0	0	+0
+crc32fast	0	0	+0
+hashbrown <- marspot_term	0	0	+0
+marspot::pidtree	0	0	+0
+marspot_core::card_slots	0	2384	-2384
+marspot_core::wheel	0	0	+0
+marspot_term::frame_writer	0	0	+0
