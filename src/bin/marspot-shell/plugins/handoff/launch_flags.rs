@@ -9,8 +9,9 @@
 //! the same directory does not take them on.  A row is `seen` when it
 //! was read from the argv of the agent running in the pane, `given`
 //! when it came over the control socket (`pane.keep`, `pane.open`); a
-//! seen argv with none of the flags does not wipe a given row, since a
-//! wrapper may start the agent without them showing, and an agent that
+//! seen argv with none of the flags does not wipe a given row's flags,
+//! since a wrapper may start the agent without them showing (the mode
+//! pair follows every seen argv, `launch_mode.rs`), and an agent that
 //! marspot started with fewer flags than the row holds (a file that was
 //! gone or not looked for in time, a line too long) leaves the row as
 //! it is.
@@ -20,7 +21,7 @@
 //! never reads or writes it (`launch_flags_io.rs`).
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use marspot_proc::ProcId;
@@ -43,6 +44,7 @@ mod check;
 #[path = "launch_mode.rs"]
 mod mode;
 pub(crate) use carry::{for_pane, for_start};
+pub(crate) use mode::own_dropped;
 
 /// Rows kept at most: well above the session cap times the agents.
 pub(crate) const ROWS_CAP: usize = 256;
@@ -190,8 +192,17 @@ pub(super) fn started(t: &mut Table, from: u64, sid: u64, agent: Agent, words: V
 /// True when anything changed.
 pub(crate) fn put(rows: &mut Vec<Row>, sid: u64, agent: Agent, source: Source, words: Vec<String>) -> bool {
     let at = rows.iter().position(|r| r.sid == sid && r.agent == agent);
+    let words = match at {
+        Some(i) if rows[i].source == Source::Given && source == Source::Seen && mode::split(&words).0.is_empty() => {
+            let kept = mode::over_given(&rows[i].words, &words);
+            if !kept.is_empty() {
+                return std::mem::replace(&mut rows[i].words, kept) != rows[i].words;
+            }
+            kept
+        }
+        _ => words,
+    };
     match (at, words.is_empty()) {
-        (Some(i), _) if rows[i].source == Source::Given && source == Source::Seen && words.is_empty() => false,
         (Some(i), true) => {
             rows.remove(i);
             true
@@ -224,8 +235,12 @@ pub(crate) fn seen(t: &mut Table, sid: u64, agent: Agent, words: Vec<String>) ->
 
 /// The flags given for pane `sid`'s `agent` over the control socket,
 /// already checked by `allow::carried_given`; none takes them away.
+/// The mode the latest argv named stays.
 pub(crate) fn give(sid: u64, agent: Agent, words: Vec<String>) {
-    apply(move |t| put(&mut t.rows, sid, agent, Source::Given, words).then_some(sid));
+    apply(move |t| {
+        let mode = t.rows.iter().find(|r| r.sid == sid && r.agent == agent).is_some_and(|r| mode::split(&r.words).1);
+        put(&mut t.rows, sid, agent, Source::Given, mode::with(words, mode)).then_some(sid)
+    });
 }
 
 /// A pane opened again as `to` for the kept pane `from`: its flags go
@@ -269,22 +284,6 @@ pub(crate) fn note<'a>(obs: &'a Observation, agent: Agent, front: impl Fn(&'a Se
         }
         changed
     });
-}
-
-/// The carried flags of `words`, without the MCP config marspot gives
-/// every claude it starts: that one is added again on its own.
-pub(crate) fn own_dropped(agent: Agent, words: &[String]) -> Vec<String> {
-    let mut kept = mode::carried(agent, words);
-    let own = marspot_term::paths::state_root().join("claude-mcp.json");
-    let mut i = 0;
-    while i + 1 < kept.len() {
-        if kept[i] == "--mcp-config" && Path::new(&kept[i + 1]) == own {
-            kept.drain(i..i + 2);
-        } else {
-            i += 2;
-        }
-    }
-    kept
 }
 
 #[cfg(test)]

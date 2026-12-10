@@ -9,11 +9,17 @@
 //! pane did.  An argv naming default carries it too, so a pane marspot
 //! started that way keeps it across the next start.  No other mode is
 //! ever carried.
+//!
+//! The pair sits last in a row's words.  It follows the latest argv
+//! seen in the pane alone: flags given over the control socket keep it,
+//! and an argv that names no mode, or another one, clears it.
+
+use std::path::Path;
 
 use super::{Agent, allow, kind};
 
-const FLAG: &str = "--permission-mode";
-const DEFAULT: &str = "default";
+pub(super) const FLAG: &str = "--permission-mode";
+pub(super) const DEFAULT: &str = "default";
 
 /// The mode the last `--permission-mode` of `words` names, before `--`.
 fn named(words: &[String]) -> Option<&str> {
@@ -42,3 +48,52 @@ pub(crate) fn carried(agent: Agent, words: &[String]) -> Vec<String> {
     }
     kept
 }
+
+/// The carried flags of `words`, without the MCP config marspot gives
+/// every claude it starts: that one is added again on its own.
+pub(crate) fn own_dropped(agent: Agent, words: &[String]) -> Vec<String> {
+    let mut kept = carried(agent, words);
+    let own = marspot_term::paths::state_root().join("claude-mcp.json");
+    let mut i = 0;
+    while i + 1 < kept.len() {
+        if kept[i] == "--mcp-config" && Path::new(&kept[i + 1]) == own {
+            kept.drain(i..i + 2);
+        } else {
+            i += 2;
+        }
+    }
+    kept
+}
+
+/// A row's `words` split into its listed flags and whether it holds the
+/// mode pair.
+pub(super) fn split(words: &[String]) -> (Vec<String>, bool) {
+    let mut main = Vec::with_capacity(words.len());
+    let mut mode = false;
+    for pair in words.chunks(2) {
+        if pair == [FLAG, DEFAULT] {
+            mode = true;
+        } else {
+            main.extend_from_slice(pair);
+        }
+    }
+    (main, mode)
+}
+
+/// `main` with the mode pair last when `mode`.
+pub(super) fn with(mut main: Vec<String>, mode: bool) -> Vec<String> {
+    if mode {
+        main.extend([FLAG.to_string(), DEFAULT.to_string()]);
+    }
+    main
+}
+
+/// A given row's `given` words after an argv `seen` with none of the
+/// listed flags: the given flags stay, the mode is the argv's.
+pub(super) fn over_given(given: &[String], seen: &[String]) -> Vec<String> {
+    with(split(given).0, split(seen).1)
+}
+
+#[cfg(test)]
+#[path = "launch_mode_tests.rs"]
+mod tests;

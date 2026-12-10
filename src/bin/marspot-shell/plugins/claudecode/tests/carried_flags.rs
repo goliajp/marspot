@@ -85,3 +85,28 @@ fn a_pane_started_in_auto_mode_comes_back_in_default_mode() {
         }
     }
 }
+
+/// Flags given over the control socket (`pane.keep`, `pane.open`) for a
+/// pane seen in auto mode, even none, leave its mode: the next switch
+/// still starts claude with `--permission-mode default`.
+#[test]
+fn flags_given_after_an_auto_argv_keep_the_default_mode() {
+    use crate::observe::{Observation, Proc, Session, tests::{entry, row}};
+    let _state = sandbox_state_dir();
+    fn front(s: &Session) -> Option<&Proc> {
+        s.descendants.iter().find(|p| p.row.pid == 30)
+    }
+    let sid = 93;
+    std::fs::create_dir_all(marspot_term::session_registry::session_dir(sid)).unwrap();
+    let table = marspot_proc::ProcTable::from_rows(vec![row(10, 1, "zsh"), row(30, 10, "claude")]);
+    let words: std::sync::Arc<[String]> = ["claude", "--permission-mode", "auto"].map(String::from).to_vec().into();
+    let obs = Observation::from_parts(std::time::Instant::now(), table, vec![(entry(sid, 1, 10), true)], move |r| (r.pid == 30).then(|| words.clone()));
+    launch_flags::note(&obs, Agent::Claude, front);
+    let cycle = || line(profile_cycle_op(Some(&resume_word()), "u-1", true, 4, fid(4242), None, 4200, None, &known(), sid).unwrap());
+    launch_flags::give(sid, Agent::Claude, ["--add-dir", "/w/x"].map(String::from).to_vec());
+    let given = cycle();
+    assert!(given.contains(" --add-dir /w/x --permission-mode default -- "), "{given}");
+    launch_flags::give(sid, Agent::Claude, Vec::new());
+    let none = cycle();
+    assert!(none.contains(" --permission-mode default -- ") && !none.contains("/w/x"), "{none}");
+}
