@@ -118,6 +118,11 @@ fn runs(world: World, seeds: &[u64]) -> Vec<[[[f64; 9]; 3]; 2]> {
 /// The world's table and whether it passes.
 fn check(world: World, seeds: &[u64]) -> bool {
     let rows = runs(world, seeds);
+    for (k, r) in seeds.iter().zip(&rows) {
+        let f = |x: &[[f64; 9]; 3]| x.iter().flatten().map(|v| format!("{v:.3}")).collect::<Vec<_>>().join(",");
+        println!("CHECKB-SEED,{},{k},today,{}", world.name, f(&r[0]));
+        println!("CHECKB-SEED,{},{k},planner,{}", world.name, f(&r[1]));
+    }
     let cap = 7.0 * Limits::STEADY.fleet_per_day as f64;
     let mut pass = true;
     for (wk, name) in ["week 1", "week 2", "both"].iter().enumerate() {
