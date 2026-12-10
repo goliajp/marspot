@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1565"  # the account-copy Enter is judged on the copy appearing, not on a redraw within 2 s
+shell   = "0.7.1568"  # the account copy is found when its first message is larger than 256 KB
 core    = "0.12.990"  # an unnamed shadow pane is named by its directory, never by ?
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock
