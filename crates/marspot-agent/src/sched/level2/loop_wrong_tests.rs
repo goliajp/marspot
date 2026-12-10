@@ -13,7 +13,7 @@
 use super::loop_diag::{self, REFUSED, SWITCHES};
 use super::loop_kinds::World;
 use super::loop_world::{Policy, STEP, WEEK, run_in};
-use super::loop_wrong::{self, OUT, PLANS, PlanRec, USE, Use};
+use super::loop_wrong::{self, CONTRAST, OUT, PLANS, PlanRec, USE, Use};
 use super::H2;
 
 const PLANNER: Policy = Policy::Planner { bias: 1.0, short: 1.0, shell: false };
@@ -31,13 +31,14 @@ struct Run {
     plans: Vec<PlanRec>,
     used: Vec<Use>,
     out: Vec<(i64, usize, bool)>,
+    contrast: Vec<(i64, [f64; 9])>,
 }
 
 fn one(seed: u64, world: World, policy: Policy) -> Run {
     loop_diag::reset(true);
     loop_wrong::reset();
     run_in(seed, policy, world);
-    let r = Run { sw: SWITCHES.with(|s| s.take()), rf: REFUSED.with(|s| s.take()), plans: PLANS.with(|s| s.take()), used: USE.with(|s| s.take()), out: OUT.with(|s| s.take()) };
+    let r = Run { sw: SWITCHES.with(|s| s.take()), rf: REFUSED.with(|s| s.take()), plans: PLANS.with(|s| s.take()), used: USE.with(|s| s.take()), out: OUT.with(|s| s.take()), contrast: CONTRAST.with(|s| s.take()) };
     loop_diag::reset(false);
     loop_wrong::reset();
     r
@@ -98,11 +99,22 @@ struct T {
     last_kind: [[f64; 4]; 2],
     last_gap: [f64; 2],
     renew_b: [[f64; 4]; 2],
+    /// Every refusal of the week by pane, and by what ran out: the
+    /// restricted window, the week.
+    pane: [f64; 8],
+    out: [f64; 2],
+    /// Searches of the week: `loop_wrong::CONTRAST` summed.
+    contrast: [f64; 9],
 }
 
 fn tally(r: &Run) -> T {
     let mut t = T::default();
     let plan_before = |at: i64| r.plans.iter().rev().find(|p| p.now <= at);
+    for (_, c) in r.contrast.iter().filter(|c| counted(c.0)) {
+        for (a, b) in t.contrast.iter_mut().zip(c) {
+            *a += b;
+        }
+    }
     for s in r.sw.iter().filter(|s| counted(s.at)) {
         let Some(p) = plan_before(s.at) else { continue };
         t.sw += 1.0;
@@ -131,6 +143,8 @@ fn tally(r: &Run) -> T {
             if s.to == x.on && x.at - s.at < SPAN { 2 } else if s.to == x.on { 3 } else { 4 }
         } else if f.is_some() { 5 } else { 6 };
         t.all[c] += 1.0;
+        t.pane[x.k] += 1.0;
+        t.out[usize::from(!r.out.iter().any(|o| o.0 == x.at && o.1 == x.k && o.2))] += 1.0;
         if let (2 | 3, Some(s)) = (c, last_sw) {
             let h = (x.at - s.at) as f64 / 3600.0;
             let b = [1.0, 3.0, 6.0, 12.0, 24.0, 48.0].iter().position(|&e| h < e).unwrap_or(6);
@@ -227,6 +241,7 @@ fn diag_wrong_target() {
     let seeds: Vec<u64> = (1000..1020).chain(7000..7020).collect();
     let worlds = match std::env::var("DIAG_WORLDS").as_deref() {
         Ok("all") => vec![World::OLD, World::BASE, World::PURE, World::SLACK],
+        Ok("pure") => vec![World::PURE],
         _ => vec![World::SLACK],
     };
     for world in worlds {
@@ -245,6 +260,9 @@ fn diag_wrong_target() {
             let f = |t: &T| t.all.iter().map(|v| format!("{v:.0}")).collect::<Vec<_>>().join(",");
             println!("DIAGSEED,{},{k},today,{}", world.name, f(a));
             println!("DIAGSEED,{},{k},planner,{}", world.name, f(b));
+            let g = |t: &T| t.pane.iter().chain(&t.out).map(|v| format!("{v:.0}")).collect::<Vec<_>>().join(",");
+            println!("DIAGPANE,{},{k},today,{}", world.name, g(a));
+            println!("DIAGPANE,{},{k},planner,{}", world.name, g(b));
         }
         let sum = |f: fn(&T) -> f64| ts.iter().map(f).sum::<f64>() / n;
         println!(
@@ -255,6 +273,8 @@ fn diag_wrong_target() {
             w = world.name
         );
         let all: Vec<String> = (0..7).map(|i| format!("{:.2}", sum_i(&ts, i) / n)).collect();
+        let con: Vec<String> = (0..9).map(|i| format!("{:.2}", ts.iter().map(|t| t.contrast[i]).sum::<f64>() / n)).collect();
+        println!("{w}: CONTRAST searches, differ, money plan's target refusals, idle refuses the pane earlier/same hour or later/never, ranked less money refusals, money pts, ranked moves nobody: {}", con.join(" "), w = world.name);
         let since: Vec<String> = (0..7).map(|i| format!("{:.2}", ts.iter().map(|t| t.since[i]).sum::<f64>() / n)).collect();
         let since_t: Vec<String> = (0..7).map(|i| format!("{:.2}", today.iter().map(|t| t.since[i]).sum::<f64>() / n)).collect();
         println!("{w}: target refusals by hours since the move (<1, 1-3, 3-6, 6-12, 12-24, 24-48, 48+) planner {} today {}", since.join(" "), since_t.join(" "), w = world.name);

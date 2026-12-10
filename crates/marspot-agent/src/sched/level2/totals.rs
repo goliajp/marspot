@@ -35,6 +35,27 @@ impl Totals {
     /// the plan alone once the idle plan is fixed, so ranking by it first
     /// keeps the order transitive.
     pub fn excess(&self, idle_refusals: u16) -> u16 {
+        #[cfg(test)]
+        if no_rank() {
+            return 0;
+        }
         self.target_refusals.saturating_sub(idle_refusals.saturating_sub(self.refusals))
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Diagnostic: the excess is 0 on this thread, so the search ranks by
+    /// money as it did before target refusals were counted.  Unset, it
+    /// reads `DIAG_NO_RANK` from the environment.
+    pub(super) static NO_RANK: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+pub(super) fn no_rank() -> bool {
+    NO_RANK.with(|o| {
+        let v = o.get().unwrap_or_else(|| std::env::var_os("DIAG_NO_RANK").is_some());
+        o.set(Some(v));
+        v
+    })
 }
