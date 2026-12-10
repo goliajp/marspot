@@ -165,6 +165,22 @@ pub(super) fn bound_choice(meta: &super::BindMeta) -> super::CliChoice {
     super::CliChoice { effort: read.effort.or(pushed.effort), ..read }
 }
 
+/// The model and effort the claude in pane `sid` reports through the
+/// status-line hook, and when the hook last wrote them.
+pub(in crate::plugins) fn pane_observed(sid: u64) -> Option<(Option<String>, Option<String>, SystemTime)> {
+    let obs = crate::observe::shared().latest();
+    let claude = super::pane_claude(obs.session(sid)?)?;
+    let (uuid, _, _) = pushed_session_for_pid(claude.row.pid)?;
+    let at = std::fs::metadata(model_push_dir().join(&uuid)).and_then(|m| m.modified()).ok()?;
+    let c = pushed_choice(&uuid);
+    Some((c.model, c.effort, at))
+}
+
+/// Whether `effort` is a level claude's `--effort` takes.
+pub(in crate::plugins) fn effort_ok(effort: &str) -> bool {
+    super::model::cli_effort_ok(effort)
+}
+
 /// The model the claude in pane `sid` runs on, by its hook record.
 pub(in crate::plugins) fn pane_model(sid: u64) -> Option<String> {
     let obs = crate::observe::shared().latest();

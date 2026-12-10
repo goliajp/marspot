@@ -35,6 +35,7 @@ pub(super) fn started(parent: u64, caller: &str, agent: AgentKind) -> Started {
         conv: None, root: None, stop_at: None,
         class: Some(marspot_peer::envelope::Mode::Prompting),
         cwd: None, pane: String::new(),
+        choice: Default::default(),
     }
 }
 

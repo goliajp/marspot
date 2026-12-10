@@ -160,6 +160,7 @@ mod tests {
                 class: None,
                 cwd: None,
                 pane: String::new(),
+                choice: Default::default(),
             },
             0,
         );
