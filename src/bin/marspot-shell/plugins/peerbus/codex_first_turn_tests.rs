@@ -10,7 +10,7 @@ use marspot_peer::panes::{self, Table};
 use super::codex_mail::codex_fallback::Owed;
 
 use super::codex_mail::READ_TRIES;
-use super::codex_mail_tests::{CODEX, Claude, SID, T, World, content, pump, send, world};
+use super::codex_mail_tests::{ASKER, CODEX, Claude, SID, T, World, content, pump, send, world};
 use super::worker::Worker;
 
 fn question(from: &Claude, id: &str) -> String {
@@ -363,12 +363,60 @@ fn an_asker_whose_pane_closed_is_answered_untold() {
     pump(&mut w, 1);
     follow(&w0, &mut w, r#"[{"id":"t1","status":"inProgress","items":[{"type":"userMessage","clientId":"q-mute"}]}]"#);
     w.reconcile_codex();
-    w.pane_table.retain(|p| p.sid == Some(SID));
-    let me = std::process::id() as i32;
-    let table = Table { owner: w.owner.clone(), pid: me, proc_start: marspot_peer::proc::lstart(me).unwrap(), panes: w.pane_table.clone() };
-    panes::write(&table).unwrap();
+    close_asker(&mut w);
     note(&w0, &mut w, &ended("t1"));
     assert!(told(&w0).is_empty(), "{:?}", told(&w0));
     w.teardown();
     assert!(told(&w0).is_empty(), "{:?}", told(&w0));
+}
+
+/// The asker's pane closes: the pane table no longer lists it.
+fn close_asker(w: &mut Worker) {
+    w.pane_table.retain(|p| p.sid == Some(SID));
+    let me = std::process::id() as i32;
+    let table = Table { owner: w.owner.clone(), pid: me, proc_start: marspot_peer::proc::lstart(me).unwrap(), panes: w.pane_table.clone() };
+    panes::write(&table).unwrap();
+}
+
+/// The asker's pane closed and its address went with it; the turn that
+/// took its question up ends with text: the relay fails, and the
+/// answering session is told nothing of it.
+#[test]
+fn a_relay_that_fails_for_an_asker_whose_pane_closed_is_untold() {
+    let w0 = world();
+    let asker = Claude::start(&w0, "asker-1");
+    let mut w = handed_around_the_record(&w0, &asker, "q-said");
+    follow(&w0, &mut w, r#"[{"id":"t1","status":"inProgress","items":[{"type":"userMessage","clientId":"q-said"},{"type":"agentMessage","text":"nine","phase":null}]}]"#);
+    w.reconcile_codex();
+    close_asker(&mut w);
+    std::fs::remove_file(w0.addr(ASKER)).unwrap();
+    note(&w0, &mut w, &ended("t1"));
+    assert!(asker.next(1).is_none(), "the address is gone");
+    assert!(told(&w0).is_empty(), "{:?}", told(&w0));
+}
+
+/// More answers wait for an address than are kept, and the asker of the
+/// one pushed out has closed: the answering session is told nothing.
+#[test]
+fn a_held_answer_pushed_out_for_an_asker_whose_pane_closed_is_untold() {
+    let w0 = world();
+    let asker = Claude::start(&w0, "asker-1");
+    let mut w = handed_around_the_record(&w0, &asker, "q-0");
+    follow(&w0, &mut w, r#"[{"id":"t1","status":"inProgress","items":[{"type":"userMessage","clientId":"q-0"},{"type":"agentMessage","text":"nine","phase":null}]}]"#);
+    w.reconcile_codex();
+    let owe = |w: &mut Worker, id: &str, turn: &str| {
+        let o = Owed { id: id.into(), address: w0.addr(ASKER), name: "asker#4751".into(), turn: Some(turn.into()) };
+        w.bindings.get_mut(&SID).unwrap().turns.fallback.owe(o);
+    };
+    for i in 1..16 {
+        owe(&mut w, &format!("q-{i}"), "t1");
+    }
+    close_asker(&mut w);
+    w.pane_table.iter_mut().find(|p| p.sid == Some(SID)).unwrap().address = None;
+    note(&w0, &mut w, &ended("t1"));
+    owe(&mut w, "q-16", "t2");
+    note(&w0, &mut w, &said("t2", "ten"));
+    note(&w0, &mut w, &ended("t2"));
+    assert!(told(&w0).is_empty(), "{:?}", told(&w0));
+    assert!(asker.next(1).is_none());
 }
