@@ -4,7 +4,7 @@ use super::*;
 /// every machine.  It changes with the policies and is then recorded
 /// again; a machine that reads another has a decision resting on its
 /// platform.
-const RECORDED: [(&str, Kind, u64, i64, u64); 2] = [("short", Kind::Today, 7, 7, 0x5dc7_11b0_b5c1_454c), ("short", Kind::Planner, 7, 1, 0xd1c9_419d_074d_015a)];
+const RECORDED: [(&str, Kind, u64, i64, u64); 2] = [("short", Kind::Today, 7, 7, 0x5dc7_11b0_b5c1_454c), ("short", Kind::Planner, 7, 1, 0x1999_09d7_b667_3aa7)];
 
 fn short_script(hours: i64) -> Script {
     let mut s = synth::generate(&synth::SHORT, 3, (hours as usize).div_ceil(168));
@@ -54,6 +54,23 @@ fn sched_sim_today_passed_every_two_seconds_and_at_events_and_due_agree() {
 fn sched_sim_planner_passed_every_two_seconds_and_at_events_and_due_agree() {
     // the planner's passes every two seconds are dear in a debug build
     dense_agrees(Kind::Planner, 3 * 24);
+}
+
+/// A pass whose actions moved a pane asks for a pass the second after:
+/// the planner planned it on the panes before the move, and a standing
+/// switch of a pane moved off the account that refused it no longer
+/// holds at the next scan.  A later pass is not held to it.
+#[test]
+fn sched_sim_planner_passes_again_after_its_own_moves() {
+    let s = short_script(24);
+    let st = state::State::new(&s);
+    let mut d = policy::Driver::new(Kind::Planner, Limits::STEADY, &s, false);
+    let t = 5000;
+    let (before, later) = (d.due(&st, t), d.due(&st, t + 2));
+    assert!(before.is_none_or(|b| b > t + 1), "{before:?}");
+    d.moved(&st, t);
+    assert_eq!(d.due(&st, t), Some(t + 1));
+    assert_eq!(d.due(&st, t + 2), later);
 }
 
 #[test]

@@ -93,6 +93,8 @@ pub struct Driver {
     cal_stale: Option<bool>,
     /// Each pane's boundary rows, for today's rule's desk.
     desks: Desks,
+    /// The last pass whose own actions moved a pane.
+    moved_at: Option<i64>,
     /// Deciding beside the record without acting (`shadow`).
     pub(super) shadow: Option<super::shadow::Shadow>,
     mover: value_moves::Mover,
@@ -114,12 +116,16 @@ impl Driver {
         planner.cadence = Cadence::Triggers;
         planner.predict = !dense;
         let desks = if kind.today_rule() { s.desks.clone() } else { Desks::default() };
-        Driver { kind, today: Today::default(), desks, planner, limits, seen, watch: Vec::new(), log: Vec::new(), passes: 0, searches: 0, spent: 0.0, split: [0.0; 5], cal: None, cal_panes: Vec::new(), cal_stale: None, shadow: None, mover: value_moves::Mover::new(s) }
+        Driver { kind, today: Today::default(), desks, planner, limits, seen, watch: Vec::new(), log: Vec::new(), passes: 0, searches: 0, spent: 0.0, split: [0.0; 5], cal: None, cal_panes: Vec::new(), cal_stale: None, moved_at: None, shadow: None, mover: value_moves::Mover::new(s) }
     }
 
     /// The next moment a pass has to run though nothing happened: the
     /// policy's own, and for the planner the first moment one of its
-    /// inputs flips with the clock alone (`drive::clock`).
+    /// inputs flips with the clock alone (`drive::clock`), or the second
+    /// after a pass whose actions moved a pane: the planner planned that
+    /// pass on the panes before the move, and a standing switch of a pane
+    /// today's rule moved off the account that refused it no longer holds
+    /// at the shell's next scan.
     pub fn due(&self, st: &State, now: i64) -> Option<i64> {
         match self.kind {
             Kind::Today | Kind::Value | Kind::V5 => self.today.due().into_iter().chain(desk::next_change(st, &self.desks, now)).min(),
@@ -129,7 +135,8 @@ impl Driver {
                 let moves = panes().flat_map(|p| p.rest_moves.iter().chain(&p.planned).copied());
                 let fleet = st.day_moves.iter().copied();
                 let flip = clock::next_flip(now, moves, fleet, [], Some(self.seen.feed.at));
-                self.planner.due().into_iter().chain(flip).min()
+                let after_move = self.moved_at.filter(|&m| m >= now).map(|m| m + 1);
+                self.planner.due().into_iter().chain(flip).chain(after_move).min()
             }
         }
     }
@@ -164,7 +171,8 @@ impl Driver {
     /// Panes were moved after the last pass worked out the speeds asked of
     /// each account: the checks until the next pass ask them of the
     /// accounts the panes are on now, as the shell's next scan would.
-    pub fn moved(&mut self, st: &State) {
+    pub fn moved(&mut self, st: &State, now: i64) {
+        self.moved_at = Some(now);
         let Some((_, quants, asked)) = self.cal.as_mut() else { return };
         for p in self.cal_panes.iter_mut() {
             if let Some(k) = st.ix(p.0) {
