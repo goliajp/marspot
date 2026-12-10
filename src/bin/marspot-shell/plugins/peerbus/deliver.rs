@@ -10,7 +10,7 @@ use marspot_peer::frame::{self, DropReason, Receipt, UserFrame};
 use marspot_term::lx_info;
 
 /// Messages one Codex session accepts per minute.
-const RATE_PER_MIN: usize = 30;
+pub(super) const RATE_PER_MIN: usize = 30;
 /// Longest relay chain accepted.
 const MAX_HOPS: usize = 8;
 
@@ -43,21 +43,45 @@ impl Refusal {
     }
 }
 
-/// Sliding one-minute window.
+/// Ids remembered as handed over by an image before this one.
+const KEEP: usize = 128;
+
+/// Sliding one-minute window over the new messages let in.  A message
+/// handed over again (after an update cut its hand-over short, or after
+/// the session turned it away and the message process tries again) is
+/// what its sender sent once: it is let in and not counted.
 #[derive(Default)]
 pub(super) struct Rate {
-    recent: VecDeque<Instant>,
+    recent: VecDeque<(Instant, Option<String>)>,
+    before: VecDeque<String>,
 }
 
 impl Rate {
-    pub fn admit(&mut self, now: Instant) -> bool {
-        while self.recent.front().is_some_and(|t| now.duration_since(*t) >= Duration::from_secs(60)) {
+    /// Message `id` was handed over to this pane before, by an image
+    /// before this one: when it comes again it is not new.
+    pub fn handed_before(&mut self, id: &str) {
+        if self.before.iter().any(|b| b == id) {
+            return;
+        }
+        if self.before.len() == KEEP {
+            self.before.pop_front();
+        }
+        self.before.push_back(id.to_string());
+    }
+
+    pub fn admit(&mut self, now: Instant, id: Option<&str>) -> bool {
+        while self.recent.front().is_some_and(|(t, _)| now.duration_since(*t) >= Duration::from_secs(60)) {
             self.recent.pop_front();
+        }
+        if let Some(id) = id
+            && (self.before.iter().any(|b| b == id) || self.recent.iter().any(|(_, r)| r.as_deref() == Some(id)))
+        {
+            return true;
         }
         if self.recent.len() >= RATE_PER_MIN {
             return false;
         }
-        self.recent.push_back(now);
+        self.recent.push_back((now, id.map(str::to_string)));
         true
     }
 }
@@ -89,7 +113,7 @@ pub(super) fn admit(f: &UserFrame, rate: &mut Rate, now: Instant) -> Result<Admi
     if env.hop_chain.as_ref().is_some_and(|h| h.len() > MAX_HOPS) {
         return Err(Refusal::TooManyHops);
     }
-    if !rate.admit(now) {
+    if !rate.admit(now, f.msg_id.as_deref()) {
         return Err(Refusal::RateLimited);
     }
     let reply_to = reply_address(f);
@@ -167,7 +191,7 @@ mod tests {
         let f = UserFrame { content: notice.at(&["message", "content"]).and_then(json::Value::str).unwrap().into(), from: None, priority: Priority::Next, msg_id: None };
         assert_eq!(envelope::parse(&admit(&f, &mut rate, Instant::now()).unwrap().text).and_then(|e| e.from_mode), None);
         let mut full = Rate::default();
-        while full.admit(Instant::now()) {}
+        while full.admit(Instant::now(), None) {}
         assert_eq!(admit(&frame_from(Some(Mode::Prompting), "x"), &mut full, Instant::now()), Err(Refusal::RateLimited));
     }
 
@@ -184,10 +208,41 @@ mod tests {
         let mut rate = Rate::default();
         let t0 = Instant::now();
         for _ in 0..RATE_PER_MIN {
-            assert!(rate.admit(t0));
+            assert!(rate.admit(t0, None));
         }
-        assert!(!rate.admit(t0 + Duration::from_secs(59)));
-        assert!(rate.admit(t0 + Duration::from_secs(60)));
+        assert!(!rate.admit(t0 + Duration::from_secs(59), None));
+        assert!(rate.admit(t0 + Duration::from_secs(60), None));
+    }
+
+    /// A message handed over before, by this image or one before it, is
+    /// let in without being counted; a new one is still turned away.
+    #[test]
+    fn a_message_handed_over_again_is_not_counted() {
+        let mut rate = Rate::default();
+        let t0 = Instant::now();
+        rate.handed_before("old");
+        for i in 0..RATE_PER_MIN {
+            assert!(rate.admit(t0, Some(&format!("new-{i}"))));
+        }
+        assert!(rate.admit(t0, Some("old")), "handed over by an image before this one");
+        assert!(rate.admit(t0, Some("new-3")), "let in a minute ago, handed over again");
+        assert!(!rate.admit(t0, Some("new-x")), "a new message is turned away");
+        assert!(!rate.admit(t0, None), "and one without an id");
+    }
+
+    /// The ids remembered as handed over before are bounded.
+    #[test]
+    fn the_ids_handed_over_before_are_bounded() {
+        let mut rate = Rate::default();
+        for i in 0..2 * KEEP {
+            rate.handed_before(&format!("m{i}"));
+        }
+        rate.handed_before("m300");
+        assert_eq!(rate.before.len(), KEEP);
+        let t0 = Instant::now();
+        while rate.admit(t0, None) {}
+        assert!(!rate.admit(t0, Some("m0")), "the oldest went");
+        assert!(rate.admit(t0, Some(&format!("m{}", 2 * KEEP - 1))));
     }
 
     #[test]

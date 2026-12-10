@@ -186,3 +186,28 @@ fn a_thread_that_cannot_be_read_is_read_five_times_then_left_until_followed_anew
     assert_eq!(w.bindings[&SID].read_fails, 1, "a fresh run of reads");
     assert!(w.bindings[&SID].recheck_at.is_some(), "and read again after it");
 }
+
+/// Handing a message over again after an update is the message process
+/// passing on what its sender sent once, not the sender sending more: a
+/// pane whose minute is already full of new messages takes it all the
+/// same, and a new message is still turned away.
+#[test]
+fn a_message_handed_over_again_after_an_update_is_not_counted_against_the_rate() {
+    let w0 = world();
+    let asker = Claude::start(&w0, "asker-1");
+    let mut w = cut_short(&w0, &asker, &["q-95"]);
+    let now = std::time::Instant::now();
+    let rate = &mut w.bindings.get_mut(&SID).unwrap().rate;
+    for i in 0..super::deliver::RATE_PER_MIN {
+        assert!(rate.admit(now, Some(&format!("new-{i}"))), "new message {i} let in");
+    }
+    w.reconcile_codex();
+    pump(&mut w, 1);
+    assert_eq!(w0.daemon.state.lock().unwrap().client_ids, ["q-95"], "handed over again though the minute is full");
+    assert!(wait(|| (w0.phase("q-95").as_deref() == Some("handed")).then_some(())).is_some(), "handed");
+
+    send(&w0.addr(CODEX), &question(&asker, "q-96"));
+    pump(&mut w, 1);
+    assert_eq!(w0.daemon.state.lock().unwrap().client_ids, ["q-95"], "a new message is still turned away");
+    assert!(wait(|| w0.phase("q-96").is_none().then_some(())).is_some(), "and fails");
+}

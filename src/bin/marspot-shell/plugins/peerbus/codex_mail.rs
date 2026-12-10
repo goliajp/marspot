@@ -267,6 +267,7 @@ impl Worker {
             if m.str_at("phase") == Some("started") && m.str_at("session").is_some_and(|s| s != inbox) && m.get("owes").and_then(Value::bool) == Some(true) {
                 // the session that took it up is gone from the pane and
                 // this one never had it: it is handed to this one
+                self.handed_before(sid, id);
                 self.report(sid, obj([("input", "lookup".into()), ("id", id.into()), ("found", false.into()), ("session", inbox.as_str().into())]));
                 continue;
             }
@@ -296,9 +297,21 @@ impl Worker {
             };
             let found = q.iter().any(|c| c == id);
             lx_info!("peerbus.mail.read_back_lookup", "an open hand-over from before this image is looked up", sid = sid, id = id, found = found, queued = q.len(), at = at, born = born);
+            if !found {
+                // the message process hands it over again on this answer
+                self.handed_before(sid, id);
+            }
             self.report(sid, obj([("input", "lookup".into()), ("id", id.into()), ("found", found.into()), ("session", inbox.as_str().into())]));
         }
         recheck
+    }
+
+    /// Message `id`, which an image before this one began handing to
+    /// pane `sid`, is not a new one for the pane's rate when it comes again.
+    fn handed_before(&mut self, sid: u64, id: &str) {
+        if let Some(b) = self.bindings.get_mut(&sid) {
+            b.rate.handed_before(id);
+        }
     }
 
     /// One read of a thread's queue for a read-back pass, counted once
