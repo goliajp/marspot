@@ -16,9 +16,10 @@ use crate::plugins::usage::gemini::Refused;
 
 #[derive(Default)]
 pub(super) struct DialogClock {
-    /// Per pane, while its dialog stays up on the same gemini: the
-    /// gemini's start, the dialog's scope, when it was first seen.
-    since: IdMap<u64, (i64, Scope, i64)>,
+    /// Per pane, while its dialog stays up on the same gemini with no
+    /// write to the session file: the gemini's start, the last write,
+    /// the dialog's scope, when it was first seen.
+    since: IdMap<u64, (i64, Option<SystemTime>, Scope, i64)>,
     /// The refusals standing in the usage feed when the shell started.
     pub(super) before: Vec<Refused>,
 }
@@ -34,11 +35,11 @@ pub(super) struct On {
 impl DialogClock {
     /// The time of the dialog of `scope` on pane `sid`, seen at `now`.
     pub(super) fn at(&mut self, sid: u64, on: &On, scope: &Scope, now: i64) -> i64 {
-        if let Some((_, _, t)) = self.since.get(&sid).filter(|(by, s, _)| *by == on.started && s == scope) {
+        if let Some((_, _, _, t)) = self.since.get(&sid).filter(|(by, w, s, _)| *by == on.started && *w == on.written && s == scope) {
             return *t;
         }
         let t = self.earlier(on, scope, now).unwrap_or(now);
-        self.since.insert(sid, (on.started, scope.clone(), t));
+        self.since.insert(sid, (on.started, on.written, scope.clone(), t));
         t
     }
 

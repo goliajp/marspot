@@ -20,6 +20,8 @@ const NOW: i64 = 1_795_600_800;
 const ID: &str = "11111111-2222-4333-8444-555555555555";
 const PRO: &str = "gemini-3-pro-preview";
 const SID: u64 = 77;
+/// gemini done with its turn, the input box empty.
+const IDLE: &str = "✦ done\n╭────╮\n│ >   Type your message or @path/to/file │\n╰────╯";
 const DIALOG: &str = "│ Usage limit reached for all Pro models. │
 │ Your quota will reset after 2h. │
 │ ● 1. Switch to gemini-3-flash-preview │
@@ -86,7 +88,7 @@ impl World {
         plugin.panes.insert(SID, pane);
         let events = home.join("events");
         plugin.alloc.dir = Some(events.clone());
-        plugin.alloc.screen = |_| None;
+        plugin.alloc.screen = |_| Some(IDLE.into());
         // the user is in another pane
         plugin.alloc.focused = Some(SID + 1);
         World { home, _env: env, plugin, events }
@@ -213,10 +215,12 @@ fn gemini_allocation_a_tool_is_a_child_started_after_gemini() {
 fn gemini_allocation_a_dialog_s_reset_counts_from_when_it_was_first_seen() {
     let mut w = World::new("gemini-wire-reset-after", true);
     w.plugin.alloc.screen = |_| Some("│ Usage limit reached for gemini-3-pro-preview. Your quota will reset after 2h. │\n│ ● 1. Stop │".into());
-    let quiet = Duration::from_secs(120);
-    w.pass_with(AgentAllocation::DryRun, seen(None, quiet), NOW);
-    // the file is written (a footer refresh, say) and the dialog is still up
-    w.pass_with(AgentAllocation::DryRun, seen(None, quiet - Duration::from_secs(1)), NOW + 300);
+    let written = Some(SystemTime::now() - Duration::from_secs(120));
+    w.pass_with(AgentAllocation::DryRun, AllocSeen { written, ..seen(None, Duration::ZERO) }, NOW);
+    // read again (as right before a move) with the dialog still up and
+    // nothing written since
+    w.plugin.alloc.looks.clear();
+    w.pass_with(AgentAllocation::DryRun, AllocSeen { written, ..seen(None, Duration::ZERO) }, NOW + 300);
     let refused = w.rows("refused");
     assert_eq!(refused.len(), 1, "{refused:?}");
     assert!(refused[0].contains(&format!("resets={}", NOW + 7200)), "{}", refused[0]);

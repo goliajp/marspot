@@ -121,14 +121,18 @@ impl Default for AllocPass {
 
 impl AllocPass {
     fn read(&mut self, sid: u64, profile: u8, started: i64, written: Option<SystemTime>, now: i64) -> Look {
-        let got = (self.screen)(sid);
-        let screen = got.as_deref().unwrap_or_default();
+        // a screen that could not be read says nothing of the dialog, and
+        // is not kept: gemini writes nothing while a dialog waits, so a
+        // kept "nothing seen" would stand for the whole quiet stretch
+        let Some(screen) = (self.screen)(sid) else {
+            return Look { started, written, at: now, dialog: None, held: Some("its screen cannot be read"), busy: false, reads: 1 };
+        };
+        let screen = screen.as_str();
         // a gemini just started has not drawn yet, and a dialog then is
         // the one that ended the last
         let shown = (now - started >= DRAWN_S).then(|| from_screen(screen, now)).flatten();
-        // a screen that could not be read says nothing of the dialog
         let dialog = shown.and_then(|d| from_screen(screen, self.dialogs.at(sid, &On { profile, started, written }, &d.scope, now)));
-        if dialog.is_none() && got.is_some() {
+        if dialog.is_none() {
             self.dialogs.gone(sid);
         }
         let held = if asks_approval(screen) {
@@ -138,7 +142,7 @@ impl AllocPass {
         } else {
             None
         };
-        let busy = got.is_some() && dialog.is_none() && held.is_none() && is_busy(screen);
+        let busy = dialog.is_none() && held.is_none() && is_busy(screen);
         let reads = self.looks.get(&sid).filter(|l| l.written == written && l.started == started).map_or(1, |l| l.reads.saturating_add(1));
         let look = Look { started, written, at: now, dialog, held, busy, reads };
         self.looks.insert(sid, look.clone());
@@ -264,8 +268,9 @@ impl GeminiPlugin {
     }
 
     /// The screen read in an earlier pass may be out of date: read it
-    /// again, once, right before a move.  A read that holds the pane
-    /// stands until its session file is written again.
+    /// again, once, right before a move; a screen that cannot be read
+    /// holds the pane.  A read that holds the pane stands until its
+    /// session file is written again.
     fn still_clear(&mut self, sid: u64, started: i64, written: Option<SystemTime>, now: i64) -> bool {
         match self.alloc.looks.get(&sid) {
             Some(l) if l.at == now => l.held.is_none(),
