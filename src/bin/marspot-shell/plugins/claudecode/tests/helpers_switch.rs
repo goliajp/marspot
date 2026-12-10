@@ -15,6 +15,7 @@ fn three_accounts(tag: &str) -> TestHome {
         format!("{{\n  \"oauthAccount\": {{\n    \"emailAddress\": \"{tag}3@example\"\n  }}\n}}"),
     )
     .unwrap();
+    store_login(&home, 3);
     fs::write(
         usage_feed(&home),
         format!(

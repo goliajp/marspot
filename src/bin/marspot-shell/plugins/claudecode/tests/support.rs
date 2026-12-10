@@ -384,6 +384,12 @@ pub(super) fn scan_with(sid: u64, claude_pid: i32, uuid: &str) -> ScanResult {
     }
 }
 
+/// A login stored for profile `n` under `home`, as the CLI writes it
+/// where it has no keychain; no token in it is one.
+pub(super) fn store_login(home: &Path, n: u8) {
+    fs::write(home.join(format!(".claude-profile-{n}/.credentials.json")), r#"{"claudeAiOauth":{"accessToken":"none","expiresAt":1}}"#).unwrap();
+}
+
 /// A temp `HOME` with two profiles: P1 on an account that is out,
 /// P2 on one with room.  One right answer, so a test never has to
 /// argue about which way the pick went.
@@ -396,6 +402,7 @@ pub(super) fn quota_home(tag: &str) -> TestHome {
             format!("{{\n  \"oauthAccount\": {{\n    \"emailAddress\": \"{tag}{n}@example\"\n  }}\n}}"),
         )
         .unwrap();
+        store_login(&home, n);
     }
     fs::write(
         usage_feed(&home),

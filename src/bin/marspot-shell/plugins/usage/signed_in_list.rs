@@ -17,10 +17,12 @@
 //!   resolved through links); last, so it may hold a tab
 //!
 //! Nothing else is printed and the exit status is 0, also when nobody is
-//! logged in anywhere.  Reads the agents' files under `$HOME` and nothing
+//! logged in anywhere.  Reads the agents' files under `$HOME` and, for
+//! each claude profile with an address, the keychain entry its login is
+//! kept in, given at most two seconds per profile to answer; nothing
 //! else: no network, no state directory, no lock, nothing written.  A
-//! token in a login file is looked at only to see that it is there; none
-//! is printed.
+//! token in a login file or the keychain is looked at only to see that
+//! it is there; none is printed.
 
 use std::path::Path;
 

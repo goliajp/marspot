@@ -49,7 +49,8 @@ pub(super) use super::rooms::rooms_for;
 /// Callers only ask for a pane whose model is known.
 ///
 /// A profile the feed cannot speak for is never a destination: a pane
-/// is only moved to an account known to have room for its model.
+/// is only moved to an account known to have room for its model.  A
+/// profile with no stored login has no address, so it is one of these.
 /// An account the feed has a row for but no reading of its week comes
 /// after every account known to have room and before the refused: it
 /// may have a whole week or none, and trying it costs one move where
@@ -219,13 +220,6 @@ mod tests {
 
     /// "Now" for the tests: before every renewal they write.
     const NOW: i64 = 50;
-
-
-
-
-
-
-
 
     fn rooms(spec: &[(u8, &str, f64, i64)]) -> Vec<(u8, Room)> {
         spec.iter()
@@ -530,3 +524,7 @@ mod week_unknown_tests;
 #[cfg(test)]
 #[path = "tests/fable_stranded.rs"]
 mod fable_stranded_tests;
+
+#[cfg(test)]
+#[path = "tests/no_login.rs"]
+mod no_login_tests;

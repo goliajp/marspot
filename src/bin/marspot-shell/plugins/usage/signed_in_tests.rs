@@ -171,3 +171,24 @@ fn signed_in_a_fresh_gemini_profile_on_shared_settings_is_not_logged_in() {
         assert_eq!(who(Agent::Gemini, &ten), Some(String::new()), "{way}");
     }
 }
+
+/// Claude writes the account's address into `.claude.json` before the
+/// login is finished: an address with no stored login is nobody logged
+/// in, in the menus, for a helper and by `who`; it counts once the
+/// login is stored.
+#[test]
+fn signed_in_a_claude_address_without_a_stored_login_is_not_signed_in() {
+    let (dir, _env) = home("signed-in-claude-half");
+    let (nine, ten) = (profile(&dir, Agent::Claude, 9), profile(&dir, Agent::Claude, 10));
+    log_in(Agent::Claude, &nine, "nine");
+    log_in(Agent::Claude, &ten, "ten");
+    std::fs::remove_file(ten.join(".credentials.json")).unwrap();
+    assert_eq!(who(Agent::Claude, &ten), None);
+    assert_eq!(numbers(handoff::signed_in(Agent::Claude)), [9]);
+    assert_eq!(own(Agent::Claude, None), [9]);
+    assert_eq!(offered(Agent::Codex, Agent::Claude), [9]);
+    assert_eq!(number(&picked(Agent::Claude)), Some(9));
+    log_in(Agent::Claude, &ten, "ten");
+    assert_eq!(who(Agent::Claude, &ten), Some("ten".into()));
+    assert_eq!(numbers(handoff::signed_in(Agent::Claude)), [9, 10]);
+}

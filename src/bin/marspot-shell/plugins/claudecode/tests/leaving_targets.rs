@@ -12,6 +12,7 @@ fn three(tag: &str) -> TestHome {
     fs::create_dir_all(home.join(".claude-profile-3/sessions")).unwrap();
     let json = format!("{{\n  \"oauthAccount\": {{\n    \"emailAddress\": \"{tag}3@example\"\n  }}\n}}");
     fs::write(home.join(".claude-profile-3/.claude.json"), json).unwrap();
+    store_login(&home, 3);
     home
 }
 

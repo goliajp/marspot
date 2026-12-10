@@ -74,6 +74,7 @@ impl World {
         // a new size, so the cache sees the change within one second
         let pad = " ".repeat(usize::from(who.n));
         std::fs::write(dir.join(".claude.json"), format!("{body}{pad}")).unwrap();
+        std::fs::write(dir.join(".credentials.json"), r#"{"claudeAiOauth":{"accessToken":"none","expiresAt":1}}"#).unwrap();
     }
 
     /// A feed pass at `at`: each `(n, who)` read with number `n`'s login,
