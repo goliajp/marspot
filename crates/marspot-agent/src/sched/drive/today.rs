@@ -236,7 +236,7 @@ impl Today {
 
     /// A move made at `now` counted against the limits it falls under.
     fn made(&mut self, why: Why, now: i64) {
-        if matches!(why, Why::Plan | Why::Rescue | Why::UOut | Why::Waste) {
+        if matches!(why, Why::Plan | Why::Rescue | Why::UOut) || why.by_waste() {
             self.band.push(now);
         }
         if super::clock::counts_today(why.word()) {

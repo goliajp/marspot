@@ -91,3 +91,5 @@ mod tests;
 mod cost_tests;
 #[cfg(test)]
 mod carry_tests;
+#[cfg(test)]
+mod lapse_cap_tests;

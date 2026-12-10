@@ -368,7 +368,7 @@ pub fn decide(accounts: &[Quant], loads: &[Load], m: Mover, here: u8, kappa: Opt
             let returning = |id: u8| left.iter().any(|(l, h)| *l == id && *h < NO_RETURN_H);
             let allow = |q: &Quant| !q.stale && !returning(q.id) && !(*keeps_restricted && m.class == Class::Plain && q.phi() <= EPS) && (!capped || fill::fills(accounts, loads, q.id));
             let margin = if *speed_known { p.margin } else { 2.0 * p.margin };
-            rest(accounts, loads, m, hi, kappa, &Params { margin, ..*p }, allow).map(|t| (t, Why::Waste))
+            rest(accounts, loads, m, hi, kappa, &Params { margin, ..*p }, allow)
         }
     }
 }
@@ -387,13 +387,17 @@ pub fn keeps_the_rest(q: &Quant, load: &Load, class: Class, kappa: Option<f64>) 
 }
 
 /// Where the resting pane on `accounts[hi]` goes, if moving saves more
-/// than it costs; `loads` count the pane where it is.
-fn rest(accounts: &[Quant], loads: &[Load], m: Mover, hi: usize, kappa: Option<f64>, p: &Params, allow: impl Fn(&Quant) -> bool) -> Option<u8> {
+/// than it costs; `loads` count the pane where it is.  A target whose
+/// five-hour windows until its week renews cannot serve its panes with
+/// this one added is none: past what they carry the panes there wait,
+/// which the forecast does not charge.  A move onto an account that
+/// without it leaves week to lapse at its renewal is `Why::Lapse`.
+fn rest(accounts: &[Quant], loads: &[Load], m: Mover, hi: usize, kappa: Option<f64>, p: &Params, allow: impl Fn(&Quant) -> bool) -> Option<(u8, Why)> {
     let mut others = loads.to_vec();
     others[hi].add_mover(m, -1.0);
     let stays = added(&accounts[hi], &others[hi], m, kappa, MUST_LAST_H, p).cost;
     let cost = p.lambda * switch_cost(m.class, m.tokens);
-    let open = accounts.iter().enumerate().filter(|(i, q)| *i != hi && q.accepts(m.class) && allow(q)).map(|(i, _)| i).collect();
+    let open = accounts.iter().enumerate().filter(|(i, q)| *i != hi && q.accepts(m.class) && allow(q) && carried(q, &others[*i], m)).map(|(i, _)| i).collect();
     let gains: Vec<(usize, f64, bool)> = past_last(accounts, m.class, kappa, open)
         .into_iter()
         .map(|i| (i, added(&accounts[i], &others[i], m, kappa, MUST_LAST_H, p)))
@@ -401,7 +405,16 @@ fn rest(accounts: &[Quant], loads: &[Load], m: Mover, hi: usize, kappa: Option<f
         .map(|(i, a)| (i, stays - a.cost - cost, false))
         .filter(|(_, g, _)| *g > p.margin)
         .collect();
-    best(accounts, &others, m, &gains, |g| -g).map(|i| accounts[i].id)
+    let i = best(accounts, &others, m, &gains, |g| -g)?;
+    let lapses = forecast(&accounts[i], &others[i], None, kappa, accounts[i].t).w7 > EPS;
+    Some((accounts[i].id, if lapses { Why::Lapse } else { Why::Waste }))
+}
+
+/// The five-hour windows of `q` until its week renews serve `load`
+/// with `m` added without the panes there waiting; an account without a
+/// window read always does.
+pub fn carried(q: &Quant, load: &Load, m: Mover) -> bool {
+    q.five.is_none_or(|w| w.carries(load.total() + m.rate, q.t))
 }
 
 /// What mover `m` on `q` takes from the other panes: the week (and for

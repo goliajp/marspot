@@ -36,6 +36,9 @@ pub enum Why {
     /// A resting pane: moving it lowers the expected waste by more than
     /// the move costs (`waste`).
     Waste,
+    /// A `Waste` move whose target, without it, leaves week to lapse at
+    /// its next renewal: what it saves is that week.
+    Lapse,
 }
 
 impl Why {
@@ -47,10 +50,30 @@ impl Why {
             Why::Plan => "plan",
             Why::Rescue => "rescue",
             Why::Waste => "waste",
+            Why::Lapse => "lapse",
         }
     }
 
-    pub const ALL: [Why; 6] = [Why::Out, Why::LeaveEarly, Why::UOut, Why::Plan, Why::Rescue, Why::Waste];
+    pub const ALL: [Why; 7] = [Why::Out, Why::LeaveEarly, Why::UOut, Why::Plan, Why::Rescue, Why::Waste, Why::Lapse];
+
+    /// A resting move of the one objective (`waste`), whatever it saves.
+    pub fn by_waste(self) -> bool {
+        matches!(self, Why::Waste | Why::Lapse)
+    }
+
+    /// This move agrees with one logged as `logged`: a `waste` logged
+    /// before lapse was told apart is either resting move of the
+    /// objective; any other word only itself.
+    pub fn agrees(self, logged: &str) -> bool {
+        self.word() == logged || (logged == "waste" && self.by_waste())
+    }
+
+    /// The same move as a logged one when the inputs were rebuilt rather
+    /// than read back: near the lapse threshold rebuilt loads can flip
+    /// waste and lapse either way, and both act alike.
+    pub fn same_move(self, logged: &str) -> bool {
+        self.agrees(logged) || (self.by_waste() && Why::from_word(logged).is_some_and(Why::by_waste))
+    }
 
     pub fn from_word(w: &str) -> Option<Why> {
         Why::ALL.into_iter().find(|y| y.word() == w)

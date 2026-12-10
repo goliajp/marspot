@@ -54,7 +54,7 @@ impl Allocation {
             self.day_moves.push_back(at);
         }
         let Some(why) = Why::from_word(word) else { return };
-        if matches!(why, Why::Plan | Why::Rescue | Why::UOut | Why::Waste) {
+        if matches!(why, Why::Plan | Why::Rescue | Why::UOut) || why.by_waste() {
             self.band_moves.push_back(at);
         }
         if why.resting()

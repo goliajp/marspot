@@ -96,14 +96,14 @@ pub fn carry_out(s: &Scene, decided: &[Option<(u8, Why)>], d: &Desk, mut left: D
             }
             continue;
         }
-        let Some((to, why)) = decided[i].filter(|(_, w)| matches!(w, Why::Plan | Why::UOut | Why::Rescue) || (*w == Why::Waste && d.waste)) else { continue };
+        let Some((to, why)) = decided[i].filter(|(_, w)| matches!(w, Why::Plan | Why::UOut | Why::Rescue) || (w.by_waste() && d.waste)) else { continue };
         if d.rooms.iter().find(|(n, _)| *n == to).is_none_or(|(_, r)| r.refused_for(m)) {
             continue;
         }
         let short_there = why != Why::UOut && plan.lasts(to, m, plan.speed_of(sid)) < leave::TARGET_H;
         let held: Option<Veto> = gate::core_held(&d.panes[i].facts, d.busy, d.panes[i].resting, short_there, moved_one && !d.dry);
         // a rationed stock still being filled takes its panes past the day's caps
-        let fills = why == Why::Waste && s.inputs(i).is_some_and(|x| crate::quota::fill::fills(&x.accounts, &x.loads, to));
+        let fills = why.by_waste() && s.inputs(i).is_some_and(|x| crate::quota::fill::fills(&x.accounts, &x.loads, to));
         if held.is_some() || d.dry || !(left.rest_ok() || fills) {
             continue;
         }

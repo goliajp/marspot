@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 
 use super::cut::{self, Cut};
 use super::{cascade, differ, live};
+use crate::quota::replay::Why;
 use crate::sched::drive::clock::counts_today;
 use crate::sched::sim::script::WEEK_S;
 use crate::sched::sim::shadow::{self, Shadow};
@@ -43,6 +44,11 @@ pub struct Beside {
     pub carries: Vec<Carry>,
 }
 
+/// The simulated look `got` makes the move the shell logged onto `to` for `why`.
+pub(super) fn same_move(got: &str, to: u8, why: &str) -> bool {
+    get(got, "to").and_then(|v| v.strip_prefix(&format!("P{to}("))?.strip_suffix(')')).is_some_and(|w| w == why || Why::from_word(w).is_some_and(|y| y.same_move(why)))
+}
+
 /// What the record's moves of today's rule give the shadow run.
 fn counts(all: &[(i64, &str, &str)], agent: &str, origin: i64) -> (Vec<i64>, Vec<i64>, Vec<(i64, u64)>) {
     let (mut day, mut band, mut resting) = (Vec::new(), Vec::new(), Vec::new());
@@ -52,7 +58,7 @@ fn counts(all: &[(i64, &str, &str)], agent: &str, origin: i64) -> (Vec<i64>, Vec
         if counts_today(why) {
             day.push(t);
         }
-        if matches!(why, "plan" | "rescue" | "u_out" | "waste") {
+        if matches!(why, "plan" | "rescue" | "u_out" | "waste" | "lapse") {
             band.push(t);
         }
         if why != "out" {
@@ -153,7 +159,7 @@ pub fn beside(text: &str, events: &str, t1: i64) -> Result<Beside, String> {
         };
         b.looked += 1;
         let want = format!("P{to}({why})");
-        let agree = got.contains(&format!(" to={want} "));
+        let agree = same_move(got, *to, why);
         b.same += usize::from(agree);
         let differ = differ::differ(line, got);
         for d in &differ {

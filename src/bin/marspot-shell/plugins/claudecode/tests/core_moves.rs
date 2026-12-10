@@ -80,7 +80,7 @@ fn rebalance_dryrun_writes_the_plan_move_with_its_inputs_and_live_moves() {
     let mut alloc = Allocation::new(events_dir(&marspot::paths::state_root()));
     let result = scan(&plugin, sid, &mut alloc);
     let (to, why, _) = result.alloc.as_ref().unwrap().rest.get(&sid).cloned().expect("the objective moves it");
-    assert_eq!((to, why.word()), (1, "waste"));
+    assert_eq!((to, why.word()), (1, "lapse"));
     let mode = |m| marspot::settings::set_for_test(marspot::settings::Settings { cc_rebalance: m, ..Default::default() });
 
     mode(marspot::settings::Rebalance::DryRun);
@@ -90,7 +90,7 @@ fn rebalance_dryrun_writes_the_plan_move_with_its_inputs_and_live_moves() {
     assert_eq!(would.len(), 1, "{:?}", host.logged.lock().unwrap());
     // the line carries every input: fed back, the same decision comes out
     let inputs = would[0].split_once(") ").unwrap().1;
-    assert_eq!(replay(inputs).unwrap().map(|(t, w)| (t, w.word())), Some((1, "waste")), "{}", would[0]);
+    assert_eq!(replay(inputs).unwrap().map(|(t, w)| (t, w.word())), Some((1, "lapse")), "{}", would[0]);
     plugin.sweep_unusable_profiles(&host, &result);
     assert_eq!(host.logged.lock().unwrap().iter().filter(|(e, _)| e == "rebalance.would_move").count(), 1, "said once");
 
@@ -117,7 +117,7 @@ fn rebalance_dryrun_writes_the_plan_move_with_its_inputs_and_live_moves() {
     let moved: Vec<&str> = text.lines().filter(|l| l.split('\t').nth(3) == Some("moved")).collect();
     assert_eq!(moved.len(), 1, "{text}");
     let detail = moved[0].split('\t').nth(6).unwrap();
-    assert!(detail.starts_with("from=P2 why=waste "), "{detail}");
+    assert!(detail.starts_with("from=P2 why=lapse "), "{detail}");
     assert_eq!(replay(detail).unwrap().map(|(t, _)| t), Some(1));
 
     plugin.sweep_unusable_profiles(&host, &result);
@@ -157,8 +157,8 @@ fn rebalance_waiting_line_follows_the_reason_and_the_rest_gets_one_boundary_line
     plugin.sweep_unusable_profiles(&host, &result);
     let waiting = lines("rebalance.waiting");
     assert_eq!(waiting.len(), 2, "{waiting:?}");
-    assert!(waiting[0].ends_with("P2 → P1 (waste) waits: the user is in it"), "{waiting:?}");
-    assert!(waiting[1].ends_with("P2 → P1 (waste) waits: the machine is overloaded"), "{waiting:?}");
+    assert!(waiting[0].ends_with("P2 → P1 (lapse) waits: the user is in it"), "{waiting:?}");
+    assert!(waiting[1].ends_with("P2 → P1 (lapse) waits: the machine is overloaded"), "{waiting:?}");
     assert!(host.submitted.lock().unwrap().is_empty());
     assert!(lines("rebalance.boundary").is_empty(), "the rest goes on");
 
@@ -166,7 +166,7 @@ fn rebalance_waiting_line_follows_the_reason_and_the_rest_gets_one_boundary_line
     plugin.sweep_unusable_profiles(&host, &result);
     let boundary = lines("rebalance.boundary");
     assert_eq!(boundary.len(), 1, "{boundary:?}");
-    assert!(boundary[0].starts_with("sid=81 P2 → P1 (waste) rest_s="), "{boundary:?}");
+    assert!(boundary[0].starts_with("sid=81 P2 → P1 (lapse) rest_s="), "{boundary:?}");
     assert!(boundary[0].contains(" outcome=held why=overloaded seen=user_here@") && boundary[0].contains(",overloaded@"), "{boundary:?}");
 }
 

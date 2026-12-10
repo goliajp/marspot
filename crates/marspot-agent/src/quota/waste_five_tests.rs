@@ -4,7 +4,7 @@
 //! one is the more pressing.
 
 use super::choose::{MUST_LAST_H, Mover};
-use super::replay::{Inputs, Kind, Why};
+use super::replay::{Inputs, Kind};
 use super::waste::{PARAMS, decide, forecast, pick};
 use super::{Class, EPS, FIVE_FULL, FIVE_H, FiveHour, KAPPA_FABLE, Load, Quant};
 
@@ -90,7 +90,7 @@ fn passes(accounts: &[Quant], mut panes: Vec<(Mover, u8)>) -> (Vec<(usize, u8)>,
             .collect();
         let go = panes.iter().enumerate().find_map(|(i, (m, on))| {
             let (to, why) = decide(accounts, &loads, *m, *on, Some(KAPPA_FABLE), &rest_kind(), 0, &PARAMS)?;
-            assert_eq!(why, Why::Waste);
+            assert!(why.by_waste(), "{why:?}");
             Some((i, to))
         });
         let Some((i, to)) = go else { break };
@@ -231,4 +231,21 @@ fn alloc_waste_a_full_p11_keeps_its_panes_while_its_window_has_room() {
     let accounts = vec![p10, p11(Some(P11_FIVE))];
     let loads = vec![Load::default(), Load { restricted: 0.0, plain: fill - 0.002 }];
     assert_eq!(decide(&accounts, &loads, m, 11, Some(KAPPA_FABLE), &rest_kind(), 0, &PARAMS), None);
+}
+
+/// What a window carries until the week renews: the running window over
+/// what is left of it, then a full one over each five hours, a renewal
+/// already passed being a full window from now.
+#[test]
+fn alloc_waste_five_hour_windows_carry_a_steady_speed_until_the_renewal() {
+    // 0.29 over the first 4.926 h, then 0.29 over five hours
+    assert!(P11_FIVE.carries(FIVE_FULL / FIVE_H, P11_T));
+    assert!(!P11_FIVE.carries(FIVE_FULL / FIVE_H + 1e-4, P11_T));
+    // a week renewing inside the running window needs only that window
+    assert!(P11_FIVE.carries(FIVE_FULL / 4.0, 4.0) && !P11_FIVE.carries(FIVE_FULL / 3.9, 4.0));
+    // a last window cut short by the renewal carries more an hour
+    let late = FiveHour { left: FIVE_FULL, renews_h: 0.5, full: FIVE_FULL };
+    assert!(late.carries(FIVE_FULL / 2.0, 2.5) && !late.carries(FIVE_FULL / 2.0, 6.0));
+    let renewed = FiveHour { left: 0.0, renews_h: 0.0, full: FIVE_FULL };
+    assert!(renewed.carries(FIVE_FULL / FIVE_H, 100.0));
 }

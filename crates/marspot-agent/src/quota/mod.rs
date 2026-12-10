@@ -162,6 +162,16 @@ impl FiveHour {
     pub fn out_of_reach(&self, rate: f64) -> bool {
         rate * FIVE_H < self.full - EPS
     }
+
+    /// The running window and every one after it until `until_h` serve
+    /// work drawing `rate` an hour without its panes waiting.  A renewal
+    /// already passed is a full window running from now, as `forecast`
+    /// reads it; every later window is a full one of at most five hours,
+    /// so at one speed the first full one decides for all of them.
+    pub fn carries(&self, rate: f64, until_h: f64) -> bool {
+        let (left, first) = if self.renews_h > EPS { (self.left.max(0.0), self.renews_h.min(FIVE_H)) } else { (self.full, FIVE_H) };
+        rate * first.min(until_h) <= left + EPS && (until_h <= first || rate * FIVE_H.min(until_h - first) <= self.full + EPS)
+    }
 }
 
 impl Quant {

@@ -83,5 +83,10 @@ pub fn follows(sim: &str, table: &str, sid: u64, t: i64, want: (u8, &str), shell
     let skip = matches!(x.kind, Kind::Out { .. }).then_some(i);
     x.loads = loads_split(&x.accounts, &split, skip);
     let got = x.decide_by(&x.plan(), Rule::of_line(sim));
-    got.is_some_and(|(to, why)| to == want.0 && why.word() == want.1)
+    decides(got, want)
+}
+
+/// The decision rebuilt from the shell's split is the logged move.
+pub(super) fn decides(got: Option<(u8, Why)>, want: (u8, &str)) -> bool {
+    got.is_some_and(|(to, why)| to == want.0 && why.same_move(want.1))
 }
