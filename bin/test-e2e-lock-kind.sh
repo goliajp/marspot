@@ -90,6 +90,16 @@ for t in measure-app-footprint.sh measure-latency.sh measure-pane-control.sh mea
       MAX_WAIT=1 BUILD_TIMEOUT=1 SUITE_TIMEOUT=1; ! suite_lock $t 2>/dev/null && ! has_budget $t"
 done
 check "a budgeted measurement keeps its budget" bash -c "source '$ROOT/bin/_e2e-suites.sh'; has_budget test-idle-wakeups.sh"
+# what record_result says of a suite's exit 1
+exit1_says() {
+  bash -c "source '$ROOT/bin/_e2e-suites.sh'; source '$ROOT/bin/_e2e-remote-lib.sh'; drop_sandbox() { :; }
+    HOST=h MAX_WAIT=1 SUITE_TIMEOUT=1; suite=$1 suite_rc=1 left_rc=0 left_why= left_ls= secs=1 current_sd=/x
+    results=(); kept_sds=(); record_result 2>&1 >/dev/null"
+}
+check "a measure tool's exit 1 is its own failure, not a budget" \
+  test "$(exit1_says measure-latency.sh)" = 'FAIL: measure-latency.sh: exit 1 (state dir kept: h:/x)'
+check "a budgeted measurement's exit 1 is over budget" \
+  test "$(exit1_says test-idle-wakeups.sh)" = 'FAIL: test-idle-wakeups.sh: over budget, measured on a quiet host (state dir kept: h:/x)'
 check "bench is taken only where the runner grants it" \
   bash -c "source '$ROOT/bin/_e2e-hosts.sh'; (bench_host_check mini3 x) && ! (bench_host_check mini2 x 2>/dev/null) && ! (bench_host_check mini x 2>/dev/null)"
 kind test-first.sh 'gui --max-wait 3600 --until +15m\ marspot-job\ e2e\ test-first.sh --key marspot:e2e:test-first' 'bin/_bounded.sh 900'
