@@ -143,8 +143,10 @@ pub(super) fn fit(sid: u64, line: &str, words: &[String]) -> (String, Vec<String
     if full.len() <= MAX_PAYLOAD {
         return (full, words.to_vec());
     }
-    marspot::lx_warn!("launch_flags.too_long", &format!("pane {sid}: the line with its flags is {} B, over {MAX_PAYLOAD} B; started without them", full.len()));
-    (with(line, &[]), Vec::new())
+    marspot::lx_warn!("launch_flags.too_long", &format!("pane {sid}: the line with its flags is {} B, over {MAX_PAYLOAD} B; started with its mode only", full.len()));
+    // without its mode the agent would take its settings' default
+    let perm = super::mode::split(words).1;
+    (with(line, &perm), perm)
 }
 
 /// What to do once a line with `typed` of pane `from`'s `record` is
