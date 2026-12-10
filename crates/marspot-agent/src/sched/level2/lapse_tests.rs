@@ -126,7 +126,9 @@ fn lapsing(other: Account, week: f64, left: f64) -> Vec<Account> {
 fn eval<'a, 'b>(i: &'a Input<'b>, g: &'a Grid) -> Eval<'a, 'b> {
     let ctx = Ctx::new(i, g);
     let sim = Sim::new(&ctx);
-    Eval { ctx, sim, charge: 0.0, tally: Tally::default() }
+    let mut e = Eval { ctx, sim, charge: 0.0, tally: Tally::default(), idle_refusals: 0 };
+    e.idle_refusals = e.cost(&vec![Sched::STAY; i.panes.len()]).totals.refusals;
+    e
 }
 
 /// Panes whose schedule takes them to account index 1 first.

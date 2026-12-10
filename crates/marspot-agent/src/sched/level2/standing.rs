@@ -8,8 +8,11 @@
 //! one only when its money is lower by more than `max(0.05 points, 25%
 //! of the switch's gain)` summed over the switches it changes, or it
 //! costs no more and saves a quarter of a stall hour (the selector's own
-//! rule between money and efficiency), or when the standing one no
-//! longer holds (a pane gone or moved, a target that fails a filter).
+//! rule between money and efficiency), or it moves fewer panes onto an
+//! account that then refuses them for the restricted window, net of the
+//! refusals it averts against doing nothing (`Totals::excess`), or when
+//! the standing one no longer holds (a pane gone or moved, a target that
+//! fails a filter).
 //!
 //! A switch whose window is open is committed: it is not re-targeted
 //! for a better score, only cancelled when its target fails a filter or
@@ -252,7 +255,7 @@ impl Standing {
         let gain_of = |x: &(u64, u8, u8)| candidate.switches.iter().chain(&timed.switches).find(|s| (s.sid, s.to, s.order) == *x).map_or(0.0, |s| s.gain);
         let bar: f64 = changed.iter().map(|x| MIN_GAIN.max(self.inertia.unwrap_or(INERTIA) * gain_of(x))).sum();
         let (c, t) = (&candidate.totals, &timed.totals);
-        if c.money < t.money - bar || (c.money <= t.money + 1e-9 && c.eff <= t.eff - MIN_GAIN_EFF) || averts {
+        if c.money < t.money - bar || (c.money <= t.money + 1e-9 && c.eff <= t.eff - MIN_GAIN_EFF) || averts || c.excess(candidate.idle.refusals) < t.excess(timed.idle.refusals) {
             return self.adopt(candidate, &new, digest, now);
         }
         self.retime(timed, now);

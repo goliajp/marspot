@@ -55,6 +55,8 @@ pub(super) struct Sim {
     /// panes on it (`key`), `DIRTY` once a pane moved on or off it.
     known: Vec<u8>,
     at: Placed,
+    /// Per pane, it is on the account its schedule last moved it to.
+    moved: Vec<bool>,
     /// Panes refused at one moment, and the accounts that take each
     /// class then, reused.
     due: Vec<usize>,
@@ -74,7 +76,7 @@ pub(super) struct Sim {
 impl Sim {
     pub fn new(c: &Ctx) -> Sim {
         let n = c.input.accounts.len();
-        Sim { r: vec![0.0; n], f: vec![0.0; n], plain: vec![0.0; n], renewed: vec![false; n], renewed_f: vec![false; n], load: vec![[0.0; 2]; n], five: vec![Window::NONE; n], lapsed: vec![0.0; n], known: vec![DIRTY; n], at: Placed::new(n), due: Vec::new(), open_to: [Vec::new(), Vec::new()], empty: vec![None; n], refused: Vec::new(), trace: Vec::new(), runs: 0, j: Run::default() }
+        Sim { r: vec![0.0; n], f: vec![0.0; n], plain: vec![0.0; n], renewed: vec![false; n], renewed_f: vec![false; n], load: vec![[0.0; 2]; n], five: vec![Window::NONE; n], lapsed: vec![0.0; n], known: vec![DIRTY; n], at: Placed::new(n), moved: Vec::new(), due: Vec::new(), open_to: [Vec::new(), Vec::new()], empty: vec![None; n], refused: Vec::new(), trace: Vec::new(), runs: 0, j: Run::default() }
     }
 
     fn reset(&mut self, c: &Ctx, scheds: &[Sched], band: usize) {
@@ -89,6 +91,8 @@ impl Sim {
             self.lapsed[j] = 0.0;
         }
         self.at.reset(c.input, &c.grid.on, scheds, band);
+        self.moved.clear();
+        self.moved.resize(c.input.panes.len(), false);
         self.known.iter_mut().for_each(|k| *k = DIRTY);
         self.refused.clear();
         self.trace.clear();
@@ -251,6 +255,7 @@ impl Sim {
             self.j.switch_lost += p.lost_work;
             self.j.switches += 1;
             self.place(c, k, Some(to));
+            self.moved[k] = true;
         }
     }
 
