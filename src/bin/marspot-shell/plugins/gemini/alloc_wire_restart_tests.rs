@@ -117,6 +117,22 @@ fn gemini_dialog_after_a_write_is_a_refusal_of_its_own() {
     assert_eq!(p.read(SID, 1, STARTED, at_unix(SEEN + 300), SEEN + 900).dialog.map(|d| d.at), Some(SEEN + 600));
 }
 
+/// A session file bound only after the dialog was first seen is not a
+/// write after it when its last write came before: the dialog keeps
+/// its time; a file written after the dialog makes it another refusal.
+#[test]
+fn gemini_dialog_keeps_its_time_when_its_session_file_is_found_later() {
+    let mut p = AllocPass { screen: |_| Some(NO_RESET.into()), ..AllocPass::default() };
+    assert_eq!(p.read(SID, 1, STARTED, None, SEEN).dialog.map(|d| d.at), Some(SEEN));
+    assert_eq!(p.read(SID, 1, STARTED, at_unix(SEEN - 60), SEEN + 20).dialog.map(|d| d.at), Some(SEEN), "bound later, written before");
+    assert_eq!(p.read(SID, 1, STARTED, at_unix(SEEN - 60), SEEN + 40).dialog.map(|d| d.at), Some(SEEN));
+    assert_eq!(p.read(SID, 1, STARTED, at_unix(SEEN + 30), SEEN + 60).dialog.map(|d| d.at), Some(SEEN + 60), "written since");
+
+    let mut p = AllocPass { screen: |_| Some(NO_RESET.into()), ..AllocPass::default() };
+    assert_eq!(p.read(SID, 1, STARTED, None, SEEN).dialog.map(|d| d.at), Some(SEEN));
+    assert_eq!(p.read(SID, 1, STARTED, at_unix(SEEN + 10), SEEN + 20).dialog.map(|d| d.at), Some(SEEN + 20), "bound later, written after");
+}
+
 /// A refusal in the feed whose stated reset has passed by the time its
 /// dialog is read again no longer stands: the dialog then is another
 /// refusal, timed when it is seen.
