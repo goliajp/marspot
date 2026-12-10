@@ -97,7 +97,7 @@ pub(super) fn steer(host: &dyn PluginHost, tally: &mut Stranding, sid: u64, (fro
     {
         tally.told = Some((t.to, t.at));
         tally.delivered = t.delivered;
-        let line = format!("sid={sid} P{from} → P{} late_s={} noticed_s={} gone={}", t.to, late_s(t.at, refused_at, now), now - t.at, u8::from(gone(t.to)));
+        let line = format!("sid={sid} P{from} → P{} account=P{account} late_s={} noticed_s={} gone={}", t.to, late_s(t.at, refused_at, now), now - t.at, u8::from(gone(t.to)));
         host.log(LogLevel::Info, "sched.switch.late_after_refusal", &line);
     }
     damped(tally.told, decision, gone)

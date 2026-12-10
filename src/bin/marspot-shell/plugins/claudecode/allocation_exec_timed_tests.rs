@@ -30,7 +30,7 @@ fn allocation_exec_switches_a_minute_after_the_notice_over_a_turn_work_and_helpe
     assert_eq!(o, vec![order(NOW)], "mid-turn, with a process under claude and helpers");
     let running = "running=tasks=0/oldest_s=-/child=1/helpers=1/turn=1";
     let line = log.iter().find(|(t, _)| *t == "sched.switch.order").map(|(_, l)| l.clone()).unwrap_or_default();
-    assert_eq!(line, format!("sid=441 P3 → P7 noticed_s={NOTICE_S} {running}"));
+    assert_eq!(line, format!("sid=441 P3 → P7 account=P3 noticed_s={NOTICE_S} {running}"));
     let sw = events(&a, "switch");
     assert!(sw.len() == 1 && sw[0].detail == format!("to=P7 ordered noticed_s={NOTICE_S} {running}"), "{sw:?}");
     assert!(x.notices.iter().all(|n| n.1), "the order answers the notice");
