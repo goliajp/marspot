@@ -13,7 +13,7 @@
 #
 # Opens a window and is a measurement, so it runs on the runner, inside
 # the console session, alone:
-#   E2E_LOCK=bench REMOTE_NAME=<own name> bin/test-e2e-remote.sh measure-app-footprint.sh
+#   bin/test-e2e-remote.sh measure-app-footprint.sh
 # bin/bench.sh --full runs it the same way.
 set -uo pipefail
 trap 'exit 1' HUP INT TERM

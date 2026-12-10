@@ -4,7 +4,7 @@
 #
 # Opens real windows and is a measurement, so it runs on the runner,
 # alone, in a build with the timing compiled in:
-#   E2E_LOCK=bench E2E_FEATURES=latency-trace REMOTE_NAME=<own name> \
+#   E2E_FEATURES=latency-trace \
 #     E2E_ENV="LAT_ROUNDS=4" bin/test-e2e-remote.sh measure-latency.sh
 #
 # One run is one sandbox app: it types LAT_KEYS keys into the first

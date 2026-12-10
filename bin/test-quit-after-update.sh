@@ -43,8 +43,8 @@
 #
 # QAU_BUSY=N starts N busy loops for the run (each ends itself after
 # QAU_BUSY_SECS, default 900, and is also stopped by pid at the end):
-# the race is lost far more often on a loaded machine.  Take the host's
-# bench lock when using it (E2E_LOCK=bench).  QAU_COUNT=1 is for
+# the race is lost far more often on a loaded machine; the suite runs in
+# its usual gui hold, beside other jobs' load.  QAU_COUNT=1 is for
 # counting, not for passing: a refused quit is recorded, the sandbox app
 # is stopped and opened again, and the run goes on to the next round;
 # at the end it reports how many quits were refused.

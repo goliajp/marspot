@@ -23,8 +23,8 @@
 #   E2E_EXCLUSIVE="test-session-ownership.sh" bin/test-e2e-remote.sh test-session-ownership.sh
 #                                                  # one of the suites that must have the
 #                                                  # Dock to themselves: run under gui, and
-#                                                  # again alone under bench when another
-#                                                  # job's window showed up in its own
+#                                                  # again in a gui hold of its own when
+#                                                  # another job's window showed up in it
 #
 # The update suites sign their feed with a key generated for the run;
 # the build they test accepts it only with the `test-update-key` feature
@@ -36,12 +36,14 @@
 #                           at a time per host beside heavy jobs, which a
 #                           measurement waits for; a measuring suite takes
 #                           `bench` on the bench host only, whatever HOST
-#                           says, and `E2E_LOCK=bench` takes it for
-#                           every suite and builds inside that hold.  A
-#                           passing suite whose check in its gui hold
-#                           could not be read runs once more alone under
-#                           `bench`, its result added to the local record
-#                           of isolated reruns; one that gets no such hold
+#                           says, where `E2E_LOCK=bench` takes it for
+#                           every suite and builds inside that hold (the
+#                           window hosts grant no bench).  A passing
+#                           suite whose check in its gui hold could not
+#                           be read runs once more in a gui hold of its
+#                           own, its result and the host's load1 added to
+#                           the local record of isolated reruns; one that
+#                           gets no such hold
 #                           in time is UNDECIDED, and needing a fourth in
 #                           one run fails it (bin/_e2e-lock-kind.sh)
 #   - not beside our own  : a suite starts only while no other job of

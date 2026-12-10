@@ -32,6 +32,7 @@ source "$ROOT/bin/_lib.sh"
 source "$ROOT/bin/_lock-mark.sh"
 REMOTE_NAME="${REMOTE_NAME:-bench-marspot}"
 HOST="${HOST:-$(marspot_host bench "$REMOTE_NAME")}"
+bench_host_check "$HOST" "the multi-pane measurement"
 REMOTE_DIR="work/$REMOTE_NAME"
 OUT_DIR="$ROOT/bench/remote-runs/multi-$(date -u +%Y%m%dT%H%M%SZ)"
 (( $# > 0 )) || { sed -n '2,14p' "$0"; exit 2; }

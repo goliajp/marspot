@@ -62,6 +62,7 @@ source "$ROOT/bin/_lib.sh"
 source "$ROOT/bin/_lock-mark.sh"
 REMOTE_NAME="${REMOTE_NAME:-bench-marspot}"
 HOST="${HOST:-$(marspot_host bench "$REMOTE_NAME")}"
+bench_host_check "$HOST" "the cross-terminal measurement"
 # remote-sync always lands in ~/work/<name>, so that is where the
 # run has to look.
 REMOTE_DIR="work/$REMOTE_NAME"

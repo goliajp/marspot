@@ -16,6 +16,18 @@
 E2E_WINDOW_HOSTS="mini2"
 E2E_MEASURE_WINDOW_HOSTS="mini3"
 
+# The runners that grant `bench-lock bench` (each runner's
+# /usr/local/etc/bench-lock.roles); the others refuse it with exit 2
+BENCH_LOCK_HOSTS="mini3 firefly"
+
+# bench_host_check <host> <what>: exits 2 naming the host when it grants
+# no bench hold, before anything is synced or started
+bench_host_check() {
+  [[ " $BENCH_LOCK_HOSTS " == *" $1 "* ]] && return 0
+  echo "refusing to run $2 on '$1': only $BENCH_LOCK_HOSTS grant bench-lock bench" >&2
+  exit 2
+}
+
 # e2e_hosts <gui|bench>: the allowed hosts for that kind of window job
 e2e_hosts() {
   case "${1:-}" in
