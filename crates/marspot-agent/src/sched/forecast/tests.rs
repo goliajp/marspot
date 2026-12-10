@@ -204,7 +204,7 @@ fn logged_max(msg: &str) -> usize {
 fn forecast_parts_fit_the_log_line_at_their_widest() {
     assert!(logged_max(&"x".repeat(line::PART_MAX)) <= marspot_term::logx::MAX_LINE, "{}", logged_max(&"x".repeat(line::PART_MAX)));
     let mut fc = build(&Facts::default(), T0, &[]);
-    fc.helpers = (0..AGENTS_CAP).map(|k| HelperLife { agent: format!("gemini-{k:02}"), finished: HELPERS_CAP, p75_s: u32::MAX }).collect();
+    fc.helpers = (0..AGENTS_CAP).map(|k| HelperLife { agent: format!("helper-{k:02}"), finished: HELPERS_CAP, p75_s: u32::MAX }).collect();
     fc.panes = (0..PANES_CAP as u64)
         .map(|k| Pane {
             sid: u64::MAX - k,
@@ -241,7 +241,7 @@ fn forecast_parts_fit_the_log_line_at_their_widest() {
 #[test]
 fn forecast_lines_carry_every_pane_in_parts_the_log_keeps_whole() {
     let mut fc = build(&Facts::default(), T0, &[]);
-    fc.helpers = vec![HelperLife { agent: "claude".into(), finished: 12, p75_s: 1200 }, HelperLife { agent: "codex".into(), finished: 3, p75_s: 600 }];
+    fc.helpers = vec![HelperLife { agent: "agent-a".into(), finished: 12, p75_s: 1200 }, HelperLife { agent: "agent-b".into(), finished: 3, p75_s: 600 }];
     fc.panes = (0..60u64)
         .map(|k| Pane {
             sid: 1_000_000 + k * 7919,
@@ -260,7 +260,7 @@ fn forecast_lines_carry_every_pane_in_parts_the_log_keeps_whole() {
         assert!(l.len() <= line::PART_MAX, "{l}");
         assert!(l.starts_with(&format!("part={}/{} ", k + 1, lines.len())), "{l}");
     }
-    assert!(lines[0].contains("helpers=2 helper=claude:1200s/12 helper=codex:600s/3") && lines.iter().any(|l| l.contains(" panes=60/51")), "{lines:?}");
+    assert!(lines[0].contains("helpers=2 helper=agent-a:1200s/12 helper=agent-b:600s/3") && lines.iter().any(|l| l.contains(" panes=60/51")), "{lines:?}");
     let got = line::panes(lines.iter().map(String::as_str));
     assert_eq!(got.len(), fc.panes.len());
     // a ten-thousandth of a point an hour, the clean rate to four places
