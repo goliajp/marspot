@@ -76,17 +76,24 @@ pub(crate) fn reconcile() -> Vec<String> {
 ///
 /// Profile directories commonly symlink one shared `skills`;
 /// canonicalising means it is written once rather than once per
-/// profile.
+/// profile.  A profile directory without a `skills` is skipped: the
+/// profile script links `skills` in only after it has made the
+/// directory, and a real directory created in between would make it
+/// put the link inside that directory instead.
 fn skills_dirs(home: &Path, gemini_home: Option<&Path>) -> Vec<PathBuf> {
     // `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and `KIMI_CODE_HOME` name the
     // config directory itself; `GEMINI_CLI_HOME` names a home with
     // `.gemini` inside
     let mut configs: Vec<PathBuf> = gemini_home.map(|g| g.join(AgentKind::Gemini.home_name())).into_iter().collect();
+    let mut profiles: Vec<PathBuf> = Vec::new();
     for k in AgentKind::ALL {
         configs.push(home.join(k.home_name()));
         let config = |d: PathBuf| if k == AgentKind::Gemini { d.join(k.home_name()) } else { d };
-        configs.extend(k.profile_dirs(home).into_iter().map(|(_, d)| config(d)));
+        profiles.extend(k.profile_dirs(home).into_iter().map(|(_, d)| config(d)));
     }
+    configs.extend(profiles.iter().cloned());
+    // the default directory is often a symlink to one of the profiles
+    let profiles: Vec<PathBuf> = profiles.iter().filter_map(|p| p.canonicalize().ok()).collect();
     marspot_sort::all(&mut configs);
     let mut out: Vec<PathBuf> = Vec::new();
     for config in configs {
@@ -95,9 +102,13 @@ fn skills_dirs(home: &Path, gemini_home: Option<&Path>) -> Vec<PathBuf> {
             continue;
         }
         let skills = config.join("skills");
-        // a `skills` that does not exist yet is created in the config
-        // directory; one that does is followed to where it really is
-        let skills = skills.canonicalize().unwrap_or(skills);
+        // one that exists is followed to where it really is; a missing
+        // one is created, except in a profile directory
+        let skills = match skills.canonicalize() {
+            Ok(s) => s,
+            Err(_) if profiles.contains(&config) => continue,
+            Err(_) => skills,
+        };
         if !out.contains(&skills) {
             out.push(skills);
         }
@@ -256,32 +267,73 @@ mod tests {
         }
         std::os::unix::fs::symlink(h.join(".claude-profile-1"), h.join(".claude")).unwrap();
         std::os::unix::fs::symlink(h.join(".codex-profile-1"), h.join(".codex")).unwrap();
+        // the codex profile has no skills yet, also when reached through `.codex`
         let dirs = skills_dirs(&h, None);
-        assert_eq!(dirs, vec![h.join(".claude-shared/skills"), h.join(".codex-profile-1/skills")]);
-        assert_eq!(install_into(&dirs).len(), 12);
+        assert_eq!(dirs, vec![h.join(".claude-shared/skills")]);
+        assert_eq!(install_into(&dirs).len(), 6);
         // reached through either profile, and still a symlink
         assert!(h.join(".claude-profile-2/skills").join(PROFILES).join("profiles.sh").is_file());
         assert!(h.join(".claude-profile-1/skills").symlink_metadata().unwrap().file_type().is_symlink());
+        assert!(!h.join(".codex-profile-1/skills").exists());
+        fs::remove_dir_all(&h).unwrap();
+    }
+
+    /// A new profile directory exists a moment before the profile script
+    /// links its `skills` in; creating one then would make the link land
+    /// inside it.
+    #[test]
+    fn skills_missing_in_a_profile_dir_are_skipped_until_the_symlink_appears() {
+        let h = home();
+        for d in [".claude-shared/skills", ".claude-profile-1", ".claude-profile-11"] {
+            fs::create_dir_all(h.join(d)).unwrap();
+        }
+        std::os::unix::fs::symlink(h.join(".claude-shared/skills"), h.join(".claude-profile-1/skills")).unwrap();
+        assert_eq!(install_into(&skills_dirs(&h, None)).len(), 6);
+        assert!(!h.join(".claude-profile-11/skills").exists());
+        std::os::unix::fs::symlink(h.join(".claude-shared/skills"), h.join(".claude-profile-11/skills")).unwrap();
+        // the shared directory is complete already, so nothing is written twice
+        assert_eq!(skills_dirs(&h, None), vec![h.join(".claude-shared/skills")]);
+        assert!(install_into(&skills_dirs(&h, None)).is_empty());
+        assert!(h.join(".claude-profile-11/skills").symlink_metadata().unwrap().file_type().is_symlink());
+        assert!(!h.join(".claude-shared/skills/skills").exists());
+        assert!(h.join(".claude-profile-11/skills").join(PROFILES).join("SKILL.md").is_file());
+        fs::remove_dir_all(&h).unwrap();
+    }
+
+    /// A profile whose own `skills` is the first to appear gets the
+    /// skills on the pass after it appears.
+    #[test]
+    fn skills_in_a_profile_dir_are_written_once_its_skills_appears() {
+        let h = home();
+        fs::create_dir_all(h.join(".claude-shared/skills")).unwrap();
+        fs::create_dir_all(h.join(".claude-profile-11")).unwrap();
+        assert!(skills_dirs(&h, None).is_empty());
+        assert!(install_into(&skills_dirs(&h, None)).is_empty());
+        std::os::unix::fs::symlink(h.join(".claude-shared/skills"), h.join(".claude-profile-11/skills")).unwrap();
+        assert_eq!(install_into(&skills_dirs(&h, None)).len(), 6);
+        assert!(install_into(&skills_dirs(&h, None)).is_empty());
+        assert!(installed(&h.join(".claude-shared/skills")).0.is_file());
         fs::remove_dir_all(&h).unwrap();
     }
 
     #[test]
     fn skills_for_kimi_sit_in_each_kimi_home() {
         let h = home();
-        for d in [".kimi-code", ".kimi-code-profile-2"] {
+        for d in [".kimi-code", ".kimi-code-profile-2/skills", ".kimi-code-profile-3"] {
             fs::create_dir_all(h.join(d)).unwrap();
         }
         let dirs = skills_dirs(&h, None);
         assert_eq!(dirs, vec![h.join(".kimi-code/skills"), h.join(".kimi-code-profile-2/skills")]);
         install_into(&dirs);
         assert!(installed(&h.join(".kimi-code-profile-2/skills")).0.is_file());
+        assert!(!h.join(".kimi-code-profile-3/skills").exists());
         fs::remove_dir_all(&h).unwrap();
     }
 
     #[test]
     fn skills_for_gemini_sit_one_level_down() {
         let h = home();
-        for d in [".gemini", ".gemini-profile-2/.gemini", ".gemini-profile-3", "g/.gemini"] {
+        for d in [".gemini", ".gemini-profile-2/.gemini/skills", ".gemini-profile-3", ".gemini-profile-4/.gemini", "g/.gemini"] {
             fs::create_dir_all(h.join(d)).unwrap();
         }
         let dirs = skills_dirs(&h, Some(&h.join("g")));
@@ -292,6 +344,7 @@ mod tests {
         install_into(&dirs);
         assert!(installed(&h.join(".gemini-profile-2/.gemini/skills")).0.is_file());
         assert!(!h.join(".gemini-profile-3/.gemini").exists());
+        assert!(!h.join(".gemini-profile-4/.gemini/skills").exists());
         fs::remove_dir_all(&h).unwrap();
     }
     /// The pane-control skill goes to all four agents, each into its
