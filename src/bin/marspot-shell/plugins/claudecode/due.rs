@@ -54,7 +54,8 @@ impl ClaudecodePlugin {
             || !self.dormant.is_empty()
             || !self.armed.is_empty()
             || !self.monitors.is_empty()
-            || !self.wake_ends.lock().unwrap().is_empty();
+            || !self.wake_ends.lock().unwrap().is_empty()
+            || self.relaunch_pending();
         let Some((sent, hook, changes)) = self.quiet.sent.filter(|_| !in_flight) else {
             return TickDue::Cadence;
         };

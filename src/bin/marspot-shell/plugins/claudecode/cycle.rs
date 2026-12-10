@@ -260,7 +260,19 @@ impl ClaudecodePlugin {
             shelld_sid,
         )
         .map(|op| op.card(cycle_card(&meta, next_profile, &choice, why)))
-        .map(|op| arm_trust(op, &meta, next_profile, shelld_sid)) else {
+        .map(|op| arm_trust(op, &meta, next_profile, shelld_sid))
+        .map(|op| {
+            let started = |terminate_at, resume_at| cycle_relaunch::Started {
+                meta: meta.clone(),
+                to: next_profile,
+                say: say.clone(),
+                choice: choice.clone(),
+                shell: shell_pid_for(shelld_sid),
+                terminate_at,
+                resume_at,
+            };
+            self.track_switch(shelld_sid, op, started)
+        }) else {
             host.log(
                 LogLevel::Warn,
                 "cycle.no_command",
@@ -289,6 +301,7 @@ impl ClaudecodePlugin {
         super::limit_panel::close_first(host, shelld_sid, next_profile);
         if let Err(e) = host.submit_pty_op(shelld_sid, op) {
             host.log(LogLevel::Warn, "cycle.submit_failed", &format!("pane {shelld_sid}: {e}"));
+            self.untrack_switch(shelld_sid);
             return false;
         }
         self.rules.cycled(shelld_sid, meta.claude);
@@ -299,7 +312,7 @@ impl ClaudecodePlugin {
 }
 
 /// The switch's script with folder trust carried to `next_profile`, its dialogs answered (only the account ones when where claude ran is not known) and its copy traced.
-fn arm_trust(op: pty_op::PtyOp, meta: &BindMeta, next_profile: u8, sid: u64) -> pty_op::PtyOp {
+pub(super) fn arm_trust(op: pty_op::PtyOp, meta: &BindMeta, next_profile: u8, sid: u64) -> pty_op::PtyOp {
     use super::switch_trust::{Before, CopyTrace, arm, arm_unplaced, ran_in_bypass};
     let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else { return arm_unplaced(op, None) };
     let config = meta.config_dir.clone().map_or_else(|| home.join(".claude"), PathBuf::from);

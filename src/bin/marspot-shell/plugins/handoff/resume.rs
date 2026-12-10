@@ -27,3 +27,11 @@ pub(crate) fn after_quota_warning(ended: Option<&str>) -> String {
         }
     })
 }
+
+/// What to say to a session started again on the account it was on,
+/// after a switch to account `to` left the pane without it.
+pub(crate) fn after_failed_switch(to: &str) -> String {
+    format!(
+        "换到账号 {to} 没有成功，会话已经在原来的账号上重新打开。如果有刚被打断的工作请继续，如果是 idle 状态请保持"
+    )
+}

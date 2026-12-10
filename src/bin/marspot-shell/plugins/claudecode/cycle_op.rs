@@ -89,6 +89,76 @@ pub(super) fn profile_cycle_op_in(
     choice: &CliChoice,
     sid: u64,
 ) -> Option<pty_op::PtyOp> {
+    let held = pty_op::Job::new();
+    // What the person had typed and not sent. Read before claude is
+    // taken down, handed back once the new one is reading input.
+    // Switching accounts is bookkeeping; it is not a reason to throw
+    // away someone's half-written sentence.
+    let mut op = pty_op::PtyOp::new("cc.profile_cycle")
+        .hold_screen(true)
+        .badge(format!("→ P{next_profile}"))
+        // Whatever the person had typed travels; the sentence this script
+        // says does not. It is on the command line now and never reaches
+        // the composer, but a copy an older build left there would travel.
+        .step(pty_op::Step::capture_composer(Arc::clone(&held)).disowning(resume_word()))
+        .step(pty_op::Step::settle(HOLD_SETTLE).named("hold_settle"))
+        .step(
+            pty_op::Step::terminate(claude, libc::SIGTERM)
+                .escalate_after(Duration::from_secs(3), libc::SIGKILL),
+        );
+    // The same way the pane's own claude is taken down — a signal, and
+    // gone before the resume is typed, because `claude --resume` checks
+    // for a live holder the moment it starts.  Its transcript is the
+    // conversation; the resume below picks it up.
+    if let Some(id) = background_holder.filter(|h| h.pid != claude.pid) {
+        op = op.step(
+            pty_op::Step::terminate(id, libc::SIGTERM)
+                .escalate_after(Duration::from_secs(3), libc::SIGKILL)
+                .named("stop_background"),
+        );
+    }
+    resume_in(op, config_dir, say, uuid, has_transcript, shell_pid, project_dir, choice, sid, Some(held))
+}
+
+/// Start claude again on `uuid` under `profile`, in a pane whose switch
+/// ended with claude gone: the line at the shell, then the wait for
+/// claude to draw. Nothing to take down and no composer to carry.
+pub(super) fn relaunch_op(
+    say: Option<&str>,
+    uuid: &str,
+    has_transcript: bool,
+    profile: u8,
+    shell_pid: i32,
+    project_dir: Option<&str>,
+    choice: &CliChoice,
+    sid: u64,
+) -> Option<pty_op::PtyOp> {
+    let op = pty_op::PtyOp::new("cc.cycle_relaunch")
+        .hold_screen(true)
+        .badge(format!("→ P{profile}"))
+        .card(pty_op::card::Card::restore("claude", choice.model.as_deref(), project_dir, uuid));
+    let home = std::env::var_os("HOME")?;
+    let config_dir = profiles::profile_dir(std::path::Path::new(&home), profile);
+    resume_in(op, &config_dir, say, uuid, has_transcript, shell_pid, project_dir, choice, sid, None)
+}
+
+/// `op`, then the line that resumes `uuid` with claude's config in
+/// `config_dir` typed at the shell, the wait for claude to draw, and
+/// `held` given back.
+fn resume_in(
+    op: pty_op::PtyOp,
+    config_dir: &std::path::Path,
+    say: Option<&str>,
+    uuid: &str,
+    has_transcript: bool,
+    shell_pid: i32,
+    // where the session lives, so resuming it does not move it
+    project_dir: Option<&str>,
+    // the model and effort it was running with
+    choice: &CliChoice,
+    sid: u64,
+    held: Option<Arc<pty_op::Job>>,
+) -> Option<pty_op::PtyOp> {
     // No uuid, no cycle: without a name for the session there is no
     // way to tell "nothing to resume" from "a conversation we failed
     // to find", and resuming *nothing* in the second case would drop
@@ -150,38 +220,10 @@ pub(super) fn profile_cycle_op_in(
         cmd = cmd.arg("--").quoted_arg(word);
     }
     let line = cmd.to_bytes()?;
-    // What the person had typed and not sent. Read before claude is
-    // taken down, handed back once the new one is reading input.
-    // Switching accounts is bookkeeping; it is not a reason to throw
-    // away someone's half-written sentence.
-    let held = pty_op::Job::new();
-    let mut op = pty_op::PtyOp::new("cc.profile_cycle")
-        .hold_screen(true)
-        .badge(format!("→ P{next_profile}"))
-        // Whatever the person had typed travels; the sentence this script
-        // says does not. It is on the command line now and never reaches
-        // the composer, but a copy an older build left there would travel.
-        .step(pty_op::Step::capture_composer(Arc::clone(&held)).disowning(resume_word()))
-        .step(pty_op::Step::settle(HOLD_SETTLE).named("hold_settle"))
-        .step(
-            pty_op::Step::terminate(claude, libc::SIGTERM)
-                .escalate_after(Duration::from_secs(3), libc::SIGKILL),
-        );
-    // The same way the pane's own claude is taken down — a signal, and
-    // gone before the resume is typed, because `claude --resume` checks
-    // for a live holder the moment it starts.  Its transcript is the
-    // conversation; the resume below picks it up.
-    if let Some(id) = background_holder.filter(|h| h.pid != claude.pid) {
-        op = op.step(
-            pty_op::Step::terminate(id, libc::SIGTERM)
-                .escalate_after(Duration::from_secs(3), libc::SIGKILL)
-                .named("stop_background"),
-        );
-    }
-    flags.op(
-        // Same guard as the reclaim's: a claude that replaced the one
-        // taken down would get the resume line typed into its prompt.
-        op.shell_line_unless(shell_pid, line, "resume", pty_op::Step::stop_if_process(shell_pid, looks_like_claudecode))
+    // Same guard as the reclaim's: a claude that replaced the one
+    // taken down would get the resume line typed into its prompt.
+    let op = op
+        .shell_line_unless(shell_pid, line, "resume", pty_op::Step::stop_if_process(shell_pid, looks_like_claudecode))
             // Wait for the new claude to draw, exactly as the
             // reclamation does.  The hand-written version settled for a
             // flat 600 ms and unfroze onto whatever was there — fine for
@@ -231,12 +273,14 @@ pub(super) fn profile_cycle_op_in(
                     // composer is left unrestored, not typed mid-redraw
                     .or_drawn_late()
                     .named("first_frame"),
-            )
-            // Their sentence last. If there was one, it goes back and
-            // the run ends there -- a pane with someone mid-thought in
-            // it does not also need to be told the quota came back.
-            .step(pty_op::Step::restore_composer(held)),
-    )
+            );
+    // Their sentence last. If there was one, it goes back and the run
+    // ends there -- a pane with someone mid-thought in it does not also
+    // need to be told the quota came back.
+    flags.op(match held {
+        Some(held) => op.step(pty_op::Step::restore_composer(held)),
+        None => op,
+    })
 }
 
 /// The card over a pane whose claude moves from its account to
