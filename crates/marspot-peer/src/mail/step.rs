@@ -26,6 +26,10 @@ pub enum Input {
     ThreadRead { pane: String, turn: String, ids: Vec<String>, opened: Vec<String>, ended: bool, text: Option<String>, who: Option<Who> },
     SessionChanged { pane: String, session: String },
     PaneClosed { pane: String },
+    /// The shell closed the session in `pane` for good (a helper it
+    /// stopped): what it never started on fails now, without waiting for
+    /// the pane to be missed for long enough to count as closed.
+    PaneEnded { pane: String },
     Busy { pane: String, since: Option<Ms> },
     /// Send idle notice `line` for subscription `sub` to subscriber `to`.
     IdleNotice { sub: String, to: String, line: String },
@@ -128,6 +132,7 @@ impl Mail {
             }
             Input::SessionChanged { pane, session } => self.session_changed(&mut cx, &pane, &session),
             Input::PaneClosed { pane } => self.pane_closed(&mut cx, &pane),
+            Input::PaneEnded { pane } => self.pane_ended(&mut cx, &pane),
             Input::Busy { pane, since } => self.panes.entry(pane).or_default().busy_since = since,
             Input::Names(names) => self.names.extend(names),
             Input::Silent(panes) => self.silent = panes.into_iter().collect(),

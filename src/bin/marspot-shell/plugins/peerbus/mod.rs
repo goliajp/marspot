@@ -60,6 +60,9 @@ mod names;
 mod notice_mail;
 mod others;
 mod pair;
+pub(in crate::plugins) mod pane_ended;
+#[cfg(test)]
+mod pane_ended_tests;
 mod peer_age;
 mod records;
 mod seen;
@@ -120,6 +123,13 @@ impl PeerbusPlugin {
     }
 }
 
+/// Which marspot wrote a record or a pane table: the sandbox and the
+/// installed app share the registry and must not clear each other's.
+fn owner() -> String {
+    let root = marspot_term::paths::state_root();
+    root.canonicalize().unwrap_or(root).to_string_lossy().into_owned()
+}
+
 static SENDER: std::sync::Mutex<Option<SyncSender<Event>>> = std::sync::Mutex::new(None);
 
 fn connect(sender: Option<SyncSender<Event>>) {
@@ -174,10 +184,7 @@ impl Plugin for PeerbusPlugin {
     }
 
     fn start(&mut self, host: &dyn PluginHost) -> Result<(), PluginError> {
-        // Which marspot wrote a record: the sandbox and the installed
-        // app share the registry and must not clear each other's.
-        let root = marspot_term::paths::state_root();
-        let owner = root.canonicalize().unwrap_or(root).to_string_lossy().into_owned();
+        let owner = owner();
         // what an update staged is for the image it started, and the
         // hook and MCP settings written from here on name its path
         if let Err(e) = marspot_term::updater::promote_pending_peer() {

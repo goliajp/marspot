@@ -72,6 +72,8 @@ mod hold_tests;
 #[cfg(test)]
 mod own_sender_tests;
 #[cfg(test)]
+mod pane_ended_tests;
+#[cfg(test)]
 mod reply_limits_tests;
 #[cfg(test)]
 mod reply_tests;

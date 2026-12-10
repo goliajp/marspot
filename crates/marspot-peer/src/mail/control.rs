@@ -192,6 +192,7 @@ fn report(v: &Value) -> Result<Input, String> {
         "session_changed" => Input::SessionChanged { pane: name(v, "pane")?, session: name(v, "session")? },
         "refused" => Input::Refused { id: id(v, "id")?, reason: name(v, "reason")? },
         "pane_closed" => Input::PaneClosed { pane: name(v, "pane")? },
+        "pane_ended" => Input::PaneEnded { pane: name(v, "pane")? },
         "busy" => Input::Busy { pane: name(v, "pane")?, since: v.get("since").and_then(Value::i64) },
         "kick" => Input::Kick,
         other => return Err(format!("unknown input {other:?}")),

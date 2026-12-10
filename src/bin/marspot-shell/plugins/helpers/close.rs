@@ -28,6 +28,8 @@ pub(super) fn close(s: &Arc<Shared>, sid: u64) -> bool {
 pub(super) fn close_then(s: &Arc<Shared>, sid: u64, closed: impl FnOnce()) -> bool {
     let epoch = s.epoch();
     s.note_own_conv(sid);
+    // read while the pane is still in the table
+    let address = crate::plugins::peerbus::pane_ended::address_of(sid);
     let until = Instant::now() + Duration::from_secs(60);
     let failed = loop {
         match with_port(None, |p| p.close(sid)) {
@@ -46,6 +48,10 @@ pub(super) fn close_then(s: &Arc<Shared>, sid: u64, closed: impl FnOnce()) -> bo
         return false;
     }
     closed();
+    // what was sent to it and never taken up fails now, its senders told
+    if let Some(a) = &address {
+        crate::plugins::peerbus::pane_ended::tell(a);
+    }
     s.record(sid, Event::Stopped { exited: false });
     s.sweep_dirs();
     true
