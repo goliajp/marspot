@@ -50,6 +50,7 @@ pub(super) fn serve(acc: &mut [(Quant, i64)], panes: &mut [P], demand: [f64; 2],
         q.f -= served_a;
         let served_b = b.min(q.r.max(0.0));
         q.r -= served_b;
+        super::loop_wrong::used(now, k, p.on, served_a, served_b);
         p.used.add(now, Class::Restricted, served_a);
         p.used.add(now, Class::Plain, served_b);
         p.ctx = loop_price::grown(p.ctx, served_a + served_b, pricing);
@@ -65,6 +66,8 @@ pub(super) fn serve(acc: &mut [(Quant, i64)], panes: &mut [P], demand: [f64; 2],
                 w.unmet_att += short;
             }
             if !p.stalled {
+                super::loop_diag::refused(now, k, p.on);
+                super::loop_wrong::out(now, k, q.r > 1e-12);
                 p.stalled = true;
                 w.refusals += 1;
                 w.refusals_r += usize::from(p.restricted);

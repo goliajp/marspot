@@ -186,6 +186,7 @@ pub(super) fn step(pl: &mut Planner, (lim, pricing): (super::Limits, super::loop
         let obs = Obs { now, input: i, refused, offers: 0, outside, digest: Some(now as u64), today: None };
         FRAMES.with(|f| f.borrow_mut().as_mut().map(|v| v.push(Frame::of(&obs))));
         drive::Policy::step(pl, &obs, &mut Actions::default());
+        super::loop_wrong::record(i, &pl.standing, now, read.acc);
     });
 }
 

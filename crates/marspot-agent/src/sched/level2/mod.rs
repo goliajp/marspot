@@ -274,6 +274,7 @@ impl Sched {
 #[cfg(test)] mod lapse_tests;
 #[cfg(test)] mod last_pct_tests;
 #[cfg(test)] mod loop_credits;
+#[cfg(test)] mod loop_diag;
 #[cfg(test)] mod loop_digest_tests;
 #[cfg(test)] mod loop_due_tests;
 #[cfg(test)] mod loop_gauge;
@@ -287,6 +288,8 @@ impl Sched {
 #[cfg(test)] mod loop_terms_tests;
 #[cfg(test)] mod loop_tests;
 #[cfg(test)] mod loop_world;
+#[cfg(test)] mod loop_wrong;
+#[cfg(test)] mod loop_wrong_tests;
 #[cfg(test)] mod objective_tests;
 #[cfg(test)] mod oracle_tests;
 #[cfg(test)] mod replay_world;

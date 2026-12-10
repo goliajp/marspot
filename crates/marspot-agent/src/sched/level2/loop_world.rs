@@ -242,6 +242,7 @@ pub(super) fn run_world(seed: u64, policy: Policy, lim: super::Limits, pricing: 
         if short[0] + short[1] > 1e-12 {
             last_unmet = Some(now);
         }
+        super::loop_diag::pending(now, &planner.standing);
         side.gauge.served(short);
         if let Some(c) = &mut side.credits {
             let (paid, unmet) = c.step(now, demand[1], STEP);
