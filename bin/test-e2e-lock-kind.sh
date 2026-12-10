@@ -154,16 +154,16 @@ git -C "$REC" worktree add -q "$T/rec-wt" -b wt
 (# shellcheck source=bin/_e2e-attempt.sh
   source "$ROOT/bin/_e2e-attempt.sh"
   ROOT="$T/rec-wt" HOST=h1
-  rerun_when="2026-11-30 01:02 JST" rerun_why="dock: a|b" rerun_window="shared-window 1 2"
+  rerun_when="2026-11-30 01:02 JST" rerun_why="dock: a|b" rerun_window="shared-window 1 2" rerun_route="gui on h1"
   note_rerun test-a.sh "FAIL  3s  test-a.sh  (exit 1|2)"
   rerun_when="2026-11-30 01:09 JST"
   note_rerun test-b.sh "PASS  4s  test-b.sh") >"$T/rec.out"
 F="$REC/.dev/research/e2e-isolated-reruns.md"
 check "the record is in the main checkout, not the worktree" test -f "$F"
 check "its header is written once" test "$(grep -c '^| 日期 | suite |' "$F")" -eq 1
-check "the row escapes |" grep -qF '| 2026-11-30 01:02 JST | test-a.sh on h1 | dock: a\|b | shared-window 1 2 | FAIL  3s  test-a.sh  (exit 1\|2) |' "$F"
+check "the row escapes |" grep -qF '| 2026-11-30 01:02 JST | test-a.sh on h1 | dock: a\|b | shared-window 1 2 | gui on h1: FAIL  3s  test-a.sh  (exit 1\|2) |' "$F"
 check "rows are appended" test "$(grep -c '^| 2026-11-30' "$F")" -eq 2
-check "the result is said too" grep -qF '==> isolated rerun of test-b.sh on h1: PASS  4s  test-b.sh' "$T/rec.out"
+check "the result is said too" grep -qF '==> isolated rerun of test-b.sh on h1 (gui on h1): PASS  4s  test-b.sh' "$T/rec.out"
 
 # run_driver SCENARIO [SUITE...]: the suites (both stand-ins by default),
 # the far side's lock and check stood in
@@ -208,12 +208,12 @@ check "the first gui hold was let go before the rerun's" \
 check "no bench hold was taken" bash -c "! grep -q 'holding bench' '$S/events'"
 check "the host's load was asked for" grep -qF 'sysctl -n vm.loadavg' "$S/ssh.log"
 check "no hold was taken inside another" bash -c "! grep -q 'nested=1' '$S/events'"
-check "the rerun is said, with why and who" grep -q '==> isolated rerun: .* test-first.sh on stub.invalid: first run unreadable (dock probe: index 3 before and after); window: shared-window (holding at check: 4242); load1 not read' "$S/driver.log"
+check "the rerun is said, with why and who" grep -q '==> isolated rerun: .* test-first.sh on stub.invalid: first run unreadable (unknown: dock probe: index 3 before and after); window: shared-window (holding at check: 4242); load1 not read; running it again in a gui hold of its own$' "$S/driver.log"
 check "the suite passed on the solo run" grep -qE 'PASS  [0-9]+s  test-first.sh  \(solo rerun under gui' "$S/driver.log"
 check "the second suite held gui" grep -q 'holding gui nested=0 --max-wait 2 --until +15m marspot-job e2e test-second.sh --key marspot:e2e:test-second$' "$S/events"
 check "the first run's sandbox went" bash -c "! ls -d '$S'/tmp/msp-e2e-*-1 2>/dev/null"
-check "the rerun's result is said" grep -qE '==> isolated rerun of test-first.sh on stub.invalid: PASS  [0-9]+s  test-first.sh$' "$S/driver.log"
-check "a row went into the record" grep -qE '^\| [0-9-]+ [0-9:]+ JST \| test-first.sh on stub.invalid \| dock probe: index 3 before and after \| shared-window \(holding at check: 4242\); load1 at rerun not read \| PASS  [0-9]+s  test-first.sh \|$' "$(rec_of lock-rerun)"
+check "the rerun's result is said" grep -qE '==> isolated rerun of test-first.sh on stub.invalid \(gui on stub.invalid\): PASS  [0-9]+s  test-first.sh$' "$S/driver.log"
+check "a row went into the record" grep -qE '^\| [0-9-]+ [0-9:]+ JST \| test-first.sh on stub.invalid \| unknown: dock probe: index 3 before and after \| shared-window \(holding at check: 4242\); load1 at rerun not read \| gui on stub.invalid: PASS  [0-9]+s  test-first.sh \|$' "$(rec_of lock-rerun)"
 check "each hold ran its check before it was let go" check_in_holds "$S/events"
 # every login that names a .clean file, less the sandbox removals, is a hold's own command
 check "the check's result was read from the hold's output, no later login" \
@@ -266,7 +266,7 @@ check "the solo rerun asked for gui" grep -q 'bench-lock gave up gui --max-wait 
 check "the suite is UNDECIDED" grep -q 'UNDECIDED  test-first.sh  (first run unreadable' "$S/driver.log"
 check "the next suite still ran, and passed" grep -qE '==> PASS  [0-9]+s  test-second.sh' "$S/driver.log"
 check "no state dir of the rerun was left" bash -c "! ls -d '$S'/tmp/msp-e2e-*-1r 2>/dev/null"
-check "the record has it as undecided" grep -qE '^\| .* \| test-first.sh on stub.invalid \| .* \| UNDECIDED: no gui hold within 1800s \|$' "$(rec_of lock-undecided)"
+check "the record has it as undecided" grep -qE '^\| .* \| test-first.sh on stub.invalid \| .* \| gui on stub.invalid: UNDECIDED: no gui hold within 1800s \|$' "$(rec_of lock-undecided)"
 ((failed > before_case)) && dump lock-undecided
 
 echo "lock-failed: the suite itself failed with its check unreadable: no rerun"
@@ -294,7 +294,7 @@ check "a failure, not a lock that was never got" grep -q 'FAIL: test-first.sh: e
 check "the left check stopped the run" grep -q '==> test-first.sh left something on stub.invalid .*; starting no other suite' "$S/driver.log"
 check "the second suite never ran" bash -c "! grep -q 'test-second.sh' '$S/events'"
 check "the rerun's sandbox is kept" bash -c "ls -d '$S'/tmp/msp-e2e-*-1r >/dev/null 2>&1"
-check "the record has the failure" grep -qE '\| FAIL  [0-9]+s  test-first.sh  \(exit 75, but left something' "$(rec_of lock-own75)"
+check "the record has the failure" grep -qE '\| gui on stub.invalid: FAIL  [0-9]+s  test-first.sh  \(exit 75, but left something' "$(rec_of lock-own75)"
 ((failed > before_case)) && dump lock-own75
 
 echo "lock-cap: a fourth solo rerun in one run is a stop"

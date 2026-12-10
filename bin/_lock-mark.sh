@@ -40,7 +40,9 @@ lock_until() {
 #   marspot:e2e:bench-SUITE          a suite whose bench hold builds first
 #                                    (the bench host's measuring run,
 #                                    E2E_LOCK=bench)
-#   marspot:e2e:isolated-SUITE       its solo rerun under bench
+#   marspot:e2e:isolated-SUITE       its solo rerun under gui, same host
+#   marspot:e2e:isolated-bench-SUITE its solo rerun under bench on the
+#                                    bench host, built in the hold
 #   marspot:e2e:embed-launchd        bin/test-embed-launchd.sh
 #   marspot:release:update-test      bin/test-release-update.sh
 #   marspot:release:fresh-install    bin/test-fresh-install.sh

@@ -6,17 +6,22 @@
 # BUILD_TIMEOUT and SUITE_TIMEOUT set.
 #
 #   gui   : every window suite, the ones named in E2E_EXCLUSIVE too, and
-#           the solo rerun (rerun_lock).  One gui job per host at a time,
-#           beside heavy jobs (builds, tests); a bench waits for it as for
-#           a heavy one.  A suite named in E2E_EXCLUSIVE still needs a Dock
-#           nobody else opens windows on: when its in-hold check could not
-#           be read (clean=2) it is run once more in a gui hold of its own
+#           the solo rerun on the same host (rerun_lock).  One gui job per
+#           host at a time, beside heavy jobs (builds, tests); a bench
+#           waits for it as for a heavy one.  A suite named in
+#           E2E_EXCLUSIVE still needs a Dock nobody else opens windows on:
+#           when its in-hold check could not be read (clean=2) it is run
+#           once more in a gui hold of its own
 #   bench : a measuring suite, only in the bench host's measuring run,
 #           which sets E2E_LOCK=bench and builds every suite inside that
-#           hold.  Refused anywhere else: the runners grant bench only to
-#           the bench host (/usr/local/etc/bench-lock.roles; the window
-#           hosts refuse it from 2026-12-17), and the window hosts are
-#           never held whole, other projects' simulators run there too
+#           hold; and the solo rerun of a suite whose check could not be
+#           read because the host was too slow (rerun_class load), in a
+#           measuring run of that one suite (E2E_RERUN_ON_BENCH,
+#           rerun_bench_lock).  Refused anywhere else: the runners grant
+#           bench only to the bench host (/usr/local/etc/bench-lock.roles;
+#           the window hosts refuse it from 2026-12-17), and the window
+#           hosts are never held whole, other projects' simulators run
+#           there too
 #   heavy : only the build, which test-e2e-remote.sh takes itself
 #
 # Every hold is taken by its own ssh login, never inside another: bench
@@ -120,11 +125,13 @@ suite_lock() {
     echo "refusing to run $1 outside the bench host's measuring run" >&2
     return 2
   fi
-  if [[ ${E2E_LOCK:-} == bench ]] && ((!${measure_run:-0})); then
-    echo "refusing E2E_LOCK=bench outside the bench host's measuring run" >&2
+  if [[ ${E2E_LOCK:-} == bench || ${E2E_RERUN_ON_BENCH:-} == 1 ]] && ((!${measure_run:-0})); then
+    echo "refusing E2E_LOCK=bench or E2E_RERUN_ON_BENCH outside the bench host's measuring run" >&2
     return 2
   fi
-  if [[ ${E2E_LOCK:-} == bench ]]; then
+  if [[ ${E2E_RERUN_ON_BENCH:-} == 1 ]]; then
+    rerun_bench_lock "$1"
+  elif [[ ${E2E_LOCK:-} == bench ]]; then
     lock="bench --max-wait $MAX_WAIT $(suite_until "$1" "$BUILD_TIMEOUT") $(lock_key e2e "bench-${1%.sh}")"
     run="bin/_build_then.sh $BUILD_TIMEOUT $SUITE_TIMEOUT ${E2E_FEATURES:--} $1"
   else
@@ -132,14 +139,82 @@ suite_lock() {
   fi
 }
 
-# rerun_lock SUITE: sets lock and run for the one solo rerun of a suite
-# whose check in its gui hold could not be read.  What makes that check
-# unreadable is another job's windows and Dock tiles, and a gui hold is
-# the one window job a host runs at a time; the host's load is written
-# into the record of reruns (rerun_alone) to tell a busy machine apart
+# rerun_lock SUITE: sets lock and run for the one solo rerun on the same
+# host of a suite whose check in its gui hold could not be read for
+# another job's windows, apps or Dock tiles, or for a reason not known
+# (rerun_class screen or unknown).  A gui hold is the one window job a
+# host runs at a time; the host's load is written into the record of
+# reruns (rerun_alone)
 rerun_lock() {
   run="bin/_bounded.sh $SUITE_TIMEOUT bin/$1"
   lock="gui --max-wait 1800 $(suite_until "$1" 0 "isolated rerun") $(lock_key e2e "isolated-${1%.sh}")"
+}
+
+# rerun_bench_lock SUITE: sets lock and run for the solo rerun of a suite
+# whose check could not be read because the host was too slow (rerun_class
+# load), in the bench host's measuring run of that suite
+# (E2E_RERUN_ON_BENCH): bench, so no other job runs beside it, built inside
+# the hold and launched from the bench copy's run/<run-id>/, which goes
+# before the hold is let go (bin/_build_then.sh, E2E_BENCH_RUN): the only
+# programs that host lets open a window, and only while the hold lasts
+rerun_bench_lock() {
+  lock="bench --max-wait 1800 $(suite_until "$1" "$BUILD_TIMEOUT" "isolated rerun") $(lock_key e2e "isolated-bench-${1%.sh}")"
+  run="bin/_build_then.sh $BUILD_TIMEOUT $SUITE_TIMEOUT ${E2E_FEATURES:--} $1"
+}
+
+# The reasons an in-hold check gives for not being read (its `unread:`
+# lines, bin/_e2e-suite-clean.py) that say the host was too slow: a log
+# query or the sandbox's stop that did not finish in its time, the Dock
+# logging a line later than the probe waited for
+RERUN_LOAD_RE="^(tcc log: log show did not finish|dock log: log show gave no output|stop: the stop of the sandbox exited 124"
+RERUN_LOAD_RE+="|dock: tiles at once: the suite's tile at .* came before the Dock logged the probe's tile gone"
+RERUN_LOAD_RE+="|dock probe (before|after) the suite: the Dock logged no tile (removal|for the probe) within 15 s)"
+# The reasons that name another job's window, app, Dock tile, Dock or lock
+# take on the host: screen contention, which a gui hold is the lock for
+RERUN_SCREEN_RE="another job|foreground (system )?app added|a Dock other than|index fell|the Dock restarted"
+RERUN_SCREEN_RE+="|lock take in the start second|registration outside|more than one tile|not settled"
+
+# rerun_class LEFT_LS: why the first run's check could not be read: screen
+# (a reason names another job's window, app or Dock tile, or an exclusive
+# suite saw a foreign app, whatever else was unread beside it), load
+# (every reason is the host being slow, RERUN_LOAD_RE), or unknown
+# (anything else, or no reason given)
+rerun_class() {
+  local why line load=0 other=0
+  if [[ $1 =~ (^|$'\n')info:\ foreign\ app ]]; then
+    echo screen
+    return 0
+  fi
+  why="$(sed -n 's/^unread: //p' <<<"$1")"
+  if [[ -z $why ]]; then
+    echo unknown
+    return 0
+  fi
+  while IFS= read -r line; do
+    if [[ $line =~ $RERUN_SCREEN_RE ]]; then
+      echo screen
+      return 0
+    fi
+    if [[ $line =~ $RERUN_LOAD_RE ]]; then load=1; else other=1; fi
+  done <<<"$why"
+  if ((load && !other)); then echo load; else echo unknown; fi
+}
+
+# The window suites whose solo rerun may go to the bench host: each was
+# read, with everything it sources and runs, and launches nothing but the
+# copies a bench run puts in its run/<run-id>/ (DEV_TARGET, marspot_bin,
+# MARSPOT_BENCH_BIN_DIR), the only programs that host lets open a window.
+# A suite is added only after the same reading; matching its text for
+# target paths cannot tell, a helper it sources may name them (the four
+# Dock suites' bin/_ownership-lib.sh launches $ROOT/target/release and
+# builds a bundle under /tmp).  Of the default window suites only
+# test-idle-exit-codes.sh qualifies, as it launches no marspot binary at
+# all; every other one sets its binaries to $ROOT/target/release
+BENCH_RUNNABLE=(test-idle-exit-codes.sh)
+
+# bench_runnable SUITE: SUITE is in BENCH_RUNNABLE
+bench_runnable() {
+  [[ " ${BENCH_RUNNABLE[*]} " == *" ${1:?suite} "* ]]
 }
 
 # wants_rerun SUITE LOCK SUITE_RC LEFT_RC LEFT_LS: the first run was

@@ -25,19 +25,28 @@
 # measure_split: takes the measuring suites out of SUITES into
 # MEASURE_SUITES.  When only measuring suites were asked for, this run
 # becomes the measuring run itself (measure_run=1) instead, on the bench
-# host; it exits 2 when that host is the window host
+# host; it exits 2 when that host is the window host.  E2E_RERUN_ON_BENCH=1
+# (set only by the solo rerun of bin/_e2e-attempt.sh) makes the run of its
+# one window suite a measuring run too
 measure_split() {
   local s rest=() window
   MEASURE_SUITES=()
   measure_run=0
-  for s in "${SUITES[@]}"; do
-    if is_measurement "$s"; then MEASURE_SUITES+=("$s"); else rest+=("$s"); fi
-  done
-  ((${#MEASURE_SUITES[@]})) || return 0
-  if ((${#rest[@]})); then
-    SUITES=("${rest[@]}")
-    [[ -z ${HOST:-} ]] || echo "==> HOST=$HOST is for the window suites; ${MEASURE_SUITES[*]} go to the bench host" >&2
-    return 0
+  if [[ ${E2E_RERUN_ON_BENCH:-} == 1 ]]; then
+    if ((${#SUITES[@]} != 1)) || is_measurement "${SUITES[0]}"; then
+      echo "refusing E2E_RERUN_ON_BENCH for '${SUITES[*]}': it reruns one window suite" >&2
+      exit 2
+    fi
+  else
+    for s in "${SUITES[@]}"; do
+      if is_measurement "$s"; then MEASURE_SUITES+=("$s"); else rest+=("$s"); fi
+    done
+    ((${#MEASURE_SUITES[@]})) || return 0
+    if ((${#rest[@]})); then
+      SUITES=("${rest[@]}")
+      [[ -z ${HOST:-} ]] || echo "==> HOST=$HOST is for the window suites; ${MEASURE_SUITES[*]} go to the bench host" >&2
+      return 0
+    fi
   fi
   measure_run=1
   MEASURE_SUITES=()
