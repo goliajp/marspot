@@ -74,6 +74,7 @@ fn trust_question(dir: &str) -> Question {
         appears: 0,
         yes_takes: 0,
         on_yes: None,
+        foot: None,
     }
 }
 
@@ -92,6 +93,7 @@ fn bypass_question() -> Question {
         appears: 0,
         yes_takes: 0,
         on_yes: None,
+        foot: None,
     }
 }
 
@@ -285,3 +287,5 @@ mod bounds;
 mod account_copy;
 #[path = "switch_account_copy_slow.rs"]
 mod account_copy_slow;
+#[path = "switch_account_recorded.rs"]
+mod account_recorded;

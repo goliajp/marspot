@@ -157,11 +157,14 @@ fn choice(text: &str) -> &str {
 
 /// The choices at the bottom of the screen: the row they start on, the
 /// choices, the one the cursor is on, and whether "Enter to confirm"
-/// is under them.
+/// is under them.  The confirm line may follow the last choice with no
+/// row between: claude drawing a dialog at the foot of a full screen
+/// loses the blank rows above it to the bottom edge.
 fn choices(rows: &[&str]) -> Option<(usize, Vec<String>, usize, bool)> {
     let at = rows.iter().rposition(|r| r.starts_with(MARKERS))?;
     let first = rows[..at].iter().rposition(|r| r.is_empty()).map_or(0, |i| i + 1);
-    let end = rows[at..].iter().position(|r| r.is_empty()).map_or(rows.len(), |i| at + i);
+    let ends = |r: &&str| r.is_empty() || r.to_ascii_lowercase().starts_with("enter to confirm");
+    let end = rows[at..].iter().position(ends).map_or(rows.len(), |i| at + i);
     let block = &rows[first..end];
     if block.len() > MAX_OPTIONS || block.iter().filter(|r| r.starts_with(MARKERS)).count() != 1 {
         return None;

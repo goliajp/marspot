@@ -8,6 +8,7 @@
 use std::sync::Arc;
 
 use super::account_copy::{DOWN, ENTER, UP, copy_question, keys, owner_question};
+use super::account_recorded::{recorded_copy, recorded_owner};
 use super::*;
 use crate::plugins::claudecode::switch_trust::CopyTrace;
 use crate::plugins::claudecode::switch_trust::copy_trace::{CHUNK, COPY_SHOWS_WITHIN, READ_PER_CHECK};
@@ -123,6 +124,23 @@ fn switch_account_copy_slow_the_question_up_while_its_copy_is_written_is_waited_
     assert_eq!(ran.freed.as_ref().map(|f| f.end), Some(BusyEnd::Done));
     assert!(after_last_key(&ran) >= 5_000, "ended {} ms after the Enter", after_last_key(&ran));
     assert!(!ran.logs.iter().any(|l| l.contains("again")), "{:?}", ran.logs);
+}
+
+/// Pane 437's own screens, its question at the foot of a full screen:
+/// the Enter on "Continue" draws nothing for 3 s while the copy is
+/// written, and the switch still reaches the conversation.
+#[test]
+fn switch_account_copy_slow_the_recorded_screens_are_answered() {
+    let f = Fixture::new("copyrec", &[4, 6]);
+    let dir = transcripts(&f);
+    let copy = writes_copy(&dir);
+    let sure = move || Question { yes_takes: 3_000, on_yes: Some(copy), ..recorded_copy() };
+    let ran = run_dialogs(op_with(&f, trace(&dir)), CLAUDE, move || vec![recorded_owner(0), sure()]);
+    reached_the_conversation(&ran);
+    assert_eq!(ran.keys, keys(&[DOWN, DOWN, ENTER, UP, ENTER]), "{:?}", ran.logs);
+    assert_eq!(ran.freed.as_ref().map(|f| f.end), Some(BusyEnd::Done));
+    assert!(after_last_key(&ran) >= 3_000, "ended {} ms after the Enter", after_last_key(&ran));
+    assert!(!ran.logs.iter().any(|l| l.contains("answer it in the pane")), "{:?}", ran.logs);
 }
 
 /// No copy appears, or only a transcript that is not this session's
