@@ -27,7 +27,7 @@ pub(super) fn defaults(home: &Path) -> Defaults {
 
 /// The lines of the table whose header is exactly `header`; the
 /// top-level keys for an empty header.
-fn table<'a>(text: &'a str, header: &'a str) -> impl Iterator<Item = &'a str> {
+pub(super) fn table<'a>(text: &'a str, header: &'a str) -> impl Iterator<Item = &'a str> {
     let mut inside = header.is_empty();
     text.lines().map(str::trim).filter(move |line| {
         if line.starts_with('[') {
@@ -39,11 +39,11 @@ fn table<'a>(text: &'a str, header: &'a str) -> impl Iterator<Item = &'a str> {
 }
 
 /// The value of `key` in a table's lines, as written.
-fn value<'a>(mut lines: impl Iterator<Item = &'a str>, key: &str) -> Option<&'a str> {
+pub(super) fn value<'a>(mut lines: impl Iterator<Item = &'a str>, key: &str) -> Option<&'a str> {
     lines.find_map(|l| Some(l.strip_prefix(key)?.trim_start().strip_prefix('=')?.trim()))
 }
 
-fn string(v: &str) -> Option<&str> {
+pub(super) fn string(v: &str) -> Option<&str> {
     let inner = v.strip_prefix('"')?.strip_suffix('"')?;
     (!inner.is_empty() && !inner.contains(['"', '\\'])).then_some(inner)
 }

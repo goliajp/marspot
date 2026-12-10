@@ -24,6 +24,7 @@ mod config;
 mod context;
 mod extra;
 mod hand_off;
+mod mode;
 mod pane;
 mod peer;
 mod quota;
