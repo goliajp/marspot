@@ -15,6 +15,7 @@ const FED: i64 = 1_793_836_800;
 fn log_in(home: &Path, n: u8, mail: &str) {
     fs::create_dir_all(home.join(format!(".claude-profile-{n}/sessions"))).unwrap();
     fs::write(home.join(format!(".claude-profile-{n}/.claude.json")), format!("{{\n  \"oauthAccount\": {{\n    \"emailAddress\": \"{mail}\"\n  }}\n}}")).unwrap();
+    store_login(home, n);
 }
 
 /// P3 and P7 logged in to one account with 70% of its week left; P1 and

@@ -111,6 +111,7 @@ fn helpers_switch_a_helper_goes_where_the_allocation_sends_it() {
     let home = quota_home(tag);
     fs::create_dir_all(home.join(".claude-profile-3/sessions")).unwrap();
     fs::write(home.join(".claude-profile-3/.claude.json"), format!(r#"{{"oauthAccount": {{"emailAddress": "{tag}3@example"}}}}"#)).unwrap();
+    store_login(&home, 3);
     let now = rooms::unix_now();
     let row = |n: u8, status: &str, u7: f64, renews: i64| {
         format!(

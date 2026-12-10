@@ -112,6 +112,7 @@ fn a_refused_pane_on_a_second_number_takes_over_the_notice_its_account_was_given
     // P7 is a second login of P1's account, which the executor names P1
     fs::create_dir_all(home.join(".claude-profile-7/sessions")).unwrap();
     fs::write(home.join(".claude-profile-7/.claude.json"), "{\n  \"oauthAccount\": {\n    \"emailAddress\": \"steer-second1@example\"\n  }\n}").unwrap();
+    store_login(&home, 7);
     let host = FakeHost::new(home.join("state"));
     let sid = 81u64;
     let mut meta = pane_on_p1(&home, "u-81");

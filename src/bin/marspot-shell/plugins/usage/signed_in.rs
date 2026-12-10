@@ -1,5 +1,7 @@
 //! Whether someone is logged in to an agent's account, and who, as its
-//! own CLI's files in the account's directory say.
+//! own CLI's files in the account's directory say; for claude also the
+//! keychain entry the CLI keeps the login in, given at most two seconds
+//! per profile to answer.
 //!
 //! Read again at every question: a login made a moment ago counts at
 //! once.  No token is kept or returned.
@@ -16,7 +18,11 @@ use crate::plugins::{claudecode, codex, gemini, kimi};
 /// its login names, empty where it names none; `None` when nobody is.
 pub(in crate::plugins) fn who(agent: Agent, home: &Path) -> Option<String> {
     match agent {
-        Agent::Claude => claudecode::email_in(&home.join(".claude.json")),
+        Agent::Claude => {
+            // the address is written before the login is finished
+            let user = home.parent().unwrap_or(home);
+            claudecode::email_in(&home.join(".claude.json")).filter(|_| claudecode::login_stored(home, user) != Some(false))
+        }
         Agent::Codex => {
             let login = super::codex(home, 0);
             (login.logged_in == Some(true)).then(|| codex::account_id_of(home).unwrap_or_default())
@@ -72,7 +78,10 @@ pub(in crate::plugins) mod fixture {
             std::fs::write(file, text).unwrap();
         };
         match agent {
-            Agent::Claude => put(home.join(".claude.json"), format!("{{\n  \"oauthAccount\": {{\n    \"accountUuid\": \"id-{who}\",\n    \"emailAddress\": \"{who}\"\n  }}\n}}\n")),
+            Agent::Claude => {
+                put(home.join(".claude.json"), format!("{{\n  \"oauthAccount\": {{\n    \"accountUuid\": \"id-{who}\",\n    \"emailAddress\": \"{who}\"\n  }}\n}}\n"));
+                put(home.join(".credentials.json"), r#"{"claudeAiOauth":{"accessToken":"none","expiresAt":1}}"#.into());
+            }
             Agent::Codex => put(home.join("auth.json"), format!(r#"{{"tokens":{{"refresh_token":"none","account_id":"{who}"}}}}"#)),
             Agent::Kimi => {
                 put(home.join("credentials/kimi-code.json"), format!(r#"{{"access_token":"none","refresh_token":"x.{}.x","expires_at":1}}"#, claims_of(who)));
