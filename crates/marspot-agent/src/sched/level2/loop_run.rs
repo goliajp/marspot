@@ -105,6 +105,10 @@ impl Loop {
         }
     }
 
+    pub(super) fn gauge(&self) -> &Gauge {
+        &self.side.gauge
+    }
+
     /// The run's two weeks are over.
     pub(super) fn done(&self) -> bool {
         self.now >= 2 * WEEK

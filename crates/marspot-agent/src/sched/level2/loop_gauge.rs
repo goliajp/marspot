@@ -76,6 +76,11 @@ impl Gauge {
         self.short.push(short);
     }
 
+    /// Short demand by step and the Fable lapses logged so far.
+    pub(super) fn fable_parts(&self) -> (&[[f64; 2]], &[Lapse]) {
+        (&self.short, &self.fable)
+    }
+
     /// The charged lapses and the total, into `w`.
     pub(super) fn finish(&self, w: &mut Week) {
         let p = Params::STEADY;
