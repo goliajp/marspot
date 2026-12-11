@@ -46,6 +46,9 @@ struct P {
 pub(super) struct Run {
     pub switches: usize,
     pub planned: Vec<(i64, u64, u8, u8)>,
+    /// Of `planned`, when each switch the fleet's day counts was taken:
+    /// those that do not avert a refusal (`level2::Switch::exempt`).
+    pub counted: Vec<i64>,
     pub refusals: Vec<(i64, u8, u64)>,
     pub unmet: f64,
     pub p3_phi_taken: f64,
@@ -226,6 +229,9 @@ impl W {
             p.stalled = false;
             self.run.switches += 1;
             self.run.planned.push((now, s.sid, s.from, s.to));
+            if !s.exempt {
+                self.run.counted.push(now);
+            }
         }
     }
 
@@ -262,7 +268,7 @@ impl W {
                 }
             })
             .collect();
-        let day = self.run.planned.iter().filter(|x| now - x.0 < 86_400).count();
+        let day = self.run.counted.iter().filter(|at| now - **at < 86_400).count();
         let i = Input { accounts: &accounts, panes: &panes, young: [0.0; 2], window_full: KAPPA_FABLE, pi: l1.pi, fleet_left: FLEET_PER_DAY.saturating_sub(day), notices_left: NOTICES_PER_HOUR, stale_feed: false, limits: crate::sched::level2::Limits::STEADY };
         level2::plan(&i, None)
     }
