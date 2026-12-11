@@ -280,6 +280,7 @@ impl Sched {
 #[cfg(test)] mod loop_diag;
 #[cfg(test)] mod loop_digest_tests;
 #[cfg(test)] mod loop_due_tests;
+#[cfg(test)] mod loop_fork;
 #[cfg(test)] mod loop_gauge;
 #[cfg(test)] mod loop_kinds;
 #[cfg(test)] mod loop_match;
