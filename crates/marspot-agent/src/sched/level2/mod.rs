@@ -274,6 +274,7 @@ impl Sched {
 #[cfg(test)] mod gap_tests;
 #[cfg(test)] mod lapse_tests;
 #[cfg(test)] mod last_pct_tests;
+#[cfg(test)] mod loop_checkb_diag_tests;
 #[cfg(test)] mod loop_checkb_tests;
 #[cfg(test)] mod loop_credits;
 #[cfg(test)] mod loop_diag;
