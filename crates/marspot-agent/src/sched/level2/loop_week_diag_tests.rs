@@ -1,6 +1,7 @@
 //! Diagnostic: one seed's counted week refusal by refusal under both
 //! policies (`DIAG_SEED`, default 1001; `DIAG_SHELL=1` drives the
-//! planner as the shell).  For each refusal: when, pane, account, what
+//! planner as the shell; `DIAG_SALT` picks the reading errors' stream,
+//! default 0, the gate's).  For each refusal: when, pane, account, what
 //! ran out, the account as it was, the pane's last switch, where the
 //! refusal sent it, and for the planner the last plan before it: the
 //! pane's path, whether its runs refused the pane, the account as read.
@@ -65,6 +66,7 @@ fn one(seed: u64, policy: Policy, name: &str) {
 fn diag_week_refusals() {
     let seed = std::env::var("DIAG_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(1001);
     let shell = std::env::var("DIAG_SHELL").as_deref() == Ok("1");
+    super::loop_run::READ_SALT.set(std::env::var("DIAG_SALT").ok().and_then(|s| s.parse().ok()).unwrap_or(0));
     one(seed, Policy::Today { bias: 1.0 }, "today");
     one(seed, Policy::Planner { bias: 1.0, short: 1.0, shell }, "planner");
 }
