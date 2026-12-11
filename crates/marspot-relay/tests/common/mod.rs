@@ -46,11 +46,18 @@ pub fn cert(dir: &std::path::Path) -> (Vec<u8>, Vec<u8>) {
 }
 
 pub fn free_port() -> u16 {
-    let u = UdpSocket::bind("127.0.0.1:0").unwrap();
-    let p = u.local_addr().unwrap().port();
-    // the same number free for TCP too, for the mux listener next to it
-    drop(TcpListener::bind(("127.0.0.1", p)).unwrap());
-    p
+    // the same number free for TCP too, for the mux listener next to it;
+    // a port free for UDP can be held over TCP by a test in another
+    // process, so the next one is tried
+    loop {
+        let u = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let p = u.local_addr().unwrap().port();
+        match TcpListener::bind(("127.0.0.1", p)) {
+            Ok(_) => return p,
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => continue,
+            Err(e) => panic!("binding {p} over TCP: {e}"),
+        }
+    }
 }
 
 pub fn dir(name: &str) -> PathBuf {
