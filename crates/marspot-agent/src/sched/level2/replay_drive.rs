@@ -13,7 +13,7 @@ use super::fx::Bound;
 use super::input::ATTENDED_S;
 use super::super::route::{Newcomer, RefusedTo, Routing};
 use super::super::{H2, Input, Kind, Limits};
-use super::{W, Watch};
+use super::{Look, W, Watch};
 use crate::quota::choose::{MUST_LAST_H, Mover};
 use crate::quota::replay::Kind as Decision;
 use crate::quota::waste::{self, PARAMS};
@@ -50,6 +50,7 @@ impl W {
         let told: Vec<(u64, u8, i64)> = self.panes.iter().filter_map(|(sid, p)| p.noticed.map(|(at, to)| (*sid, to, until(at)))).collect();
         let held: Vec<drive::Watch> = self.watch.iter().map(|w| drive::Watch { sid: w.sid, from: w.from, to: w.to, w: w.w }).collect();
         self.planner.hold(&holds(told, &held, now));
+        self.out.passes += 1;
         let ran = self.planner.pass(&Obs { now, input: &input, refused: self.refused, offers: 0, outside: &b.outside, digest: Some(now as u64), today: None });
         self.refused = false;
         self.out.full += usize::from(ran.due.is_some());
@@ -101,6 +102,8 @@ impl W {
     /// deadline.
     pub(super) fn execute(&mut self, at: i64, lim: &Limits) {
         for w in self.watch.clone() {
+            let k = self.out.looks.len();
+            self.out.looks.push(Look { pass: self.out.passes, at, sid: w.sid, from: w.from, to: w.to, exempt: w.w.exempt, ..Look::default() });
             let Some(p) = self.panes.get_mut(&w.sid).filter(|p| p.on == w.from && !p.stalled) else { continue };
             if w.w.open_at > at {
                 continue;
@@ -110,16 +113,21 @@ impl W {
                 p.noticed = None;
                 continue;
             }
+            self.out.looks[k].act = true;
             let others = self.panes.iter().filter(|(sid, p)| **sid != w.sid && p.noticed.is_some()).count();
             let today = self.out.planned.iter().filter(|x| at - x.0 < DAY_S).count() + others;
             if told.is_none() && today >= lim.fleet_per_day {
+                self.out.looks[k].capped = true;
                 continue;
             }
             let watched = Watched { noticed_at: told.map(|n| n.0), ..w.w };
             let would = exec::decide(&watched, &At { at, typed_at: None });
             self.out.diag[match would { Would::Wait => 0, Would::Notify => 1, Would::Switch => 2 }] += 1;
             match would {
-                Would::Switch if self.open(w.to) => self.switch(at, w.sid, w.to, Some((Kind::Notice, w.w.exempt))),
+                Would::Switch if self.open(w.to) => {
+                    self.out.looks[k].made = true;
+                    self.switch(at, w.sid, w.to, Some((Kind::Notice, w.w.exempt)));
+                }
                 Would::Notify => {
                     self.panes.get_mut(&w.sid).expect("the pane").noticed = Some((at, w.to));
                     self.out.notices += 1;

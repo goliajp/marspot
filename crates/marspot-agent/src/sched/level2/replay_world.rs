@@ -132,6 +132,27 @@ pub(super) struct Out {
     /// its deadline put later, a notice left for another target, and the
     /// committed switches ended for their gain and for any other reason.
     pub churn: BTreeMap<u64, [usize; 7]>,
+    /// Passes run, and what the executor saw of each watched switch at
+    /// each of its looks.
+    pub passes: usize,
+    pub looks: Vec<Look>,
+}
+
+/// One watched switch at one look of the executor: the pass that handed
+/// it over, whether the executor would act on it now (its window open,
+/// the pane on `from`, not stalled, nobody at it), whether the fleet's
+/// daily limit held it there, and whether it was made there.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Look {
+    pub pass: usize,
+    pub at: i64,
+    pub sid: u64,
+    pub from: u8,
+    pub to: u8,
+    pub exempt: bool,
+    pub act: bool,
+    pub capped: bool,
+    pub made: bool,
 }
 
 /// One committed switch whose window the last pass left open.
@@ -319,5 +340,8 @@ mod tests;
 mod lapse_tests;
 #[path = "replay_drive.rs"]
 mod drive;
+#[cfg(test)]
+#[path = "replay_propose.rs"]
+mod propose;
 #[path = "replay_input.rs"]
 mod input;

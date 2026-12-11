@@ -6,6 +6,7 @@ use std::collections::HashMap;
 
 use super::super::Limits;
 use super::fx::{Fx, fixture, refused_today};
+use super::propose::{most_in_a_day, proposals};
 use super::{Mode, Out, run, run_holding};
 
 const JST: i64 = 9 * 3600;
@@ -36,6 +37,15 @@ struct Sum {
     /// From the first recorded boundary on, a day: planned switches,
     /// those the fleet's limit counts, and every change of account.
     late_per_day: (f64, f64, f64),
+    /// Most switches the planner proposed in any 24 hours, before the
+    /// executor's daily limit held any back: not exempt, exempt; and the
+    /// most it made in any 24 hours.
+    proposed_day: (usize, usize),
+    planned_day: usize,
+    /// Switches proposed, not exempt and exempt, and of them those the
+    /// daily limit held back and that were never made.
+    proposed: (usize, usize),
+    held: (usize, usize),
     /// Most planned switches of one pane in one JST day, and of every change.
     pane_day: usize,
     pane_day_all: usize,
@@ -55,6 +65,7 @@ fn per_pane_day(v: impl Iterator<Item = (i64, u64)>) -> usize {
 }
 
 fn sum(fx: &Fx, o: &Out) -> Sum {
+    let props = proposals(&o.looks);
     let mut within_hour = 0;
     for (k, a) in o.moves.iter().enumerate() {
         within_hour += o.moves[k + 1..].iter().filter(|b| b.1 == a.1 && (b.0 - a.0).abs() < 3600).count();
@@ -77,6 +88,10 @@ fn sum(fx: &Fx, o: &Out) -> Sum {
             let n = |c: usize| c as f64 / d;
             (n(o.planned.iter().filter(|x| late(x.0)).count()), n(o.planned.iter().filter(|x| late(x.0) && !x.5).count()), n(o.moves.iter().filter(|x| late(x.0)).count()))
         },
+        proposed_day: (most_in_a_day(props.iter().filter(|p| !p.exempt).map(|p| p.at)), most_in_a_day(props.iter().filter(|p| p.exempt).map(|p| p.at))),
+        planned_day: most_in_a_day(o.planned.iter().map(|x| x.0)),
+        proposed: (props.iter().filter(|p| !p.exempt).count(), props.iter().filter(|p| p.exempt).count()),
+        held: (props.iter().filter(|p| p.held && !p.exempt).count(), props.iter().filter(|p| p.held && p.exempt).count()),
         pane_day: per_pane_day(o.planned.iter().map(|x| (x.0, x.1))),
         pane_day_all: per_pane_day(o.moves.iter().copied()),
         within_hour,
@@ -99,7 +114,7 @@ fn days(fx: &Fx) -> f64 {
 fn report(fx: &Fx, name: &str, s: &Sum) {
     let d = days(fx);
     println!(
-        "{name}: fable lapsed {:.1} pts, stranded by the week cap {:.1} pts ({:.1} of it for want of the reserve other models took), phi taken {:.1} pts ({:.1} while another account had other-model room), unmet {:.1} pts, planned {} ({:.1}/day, counted {:.1}/day), all switches {} ({:.1}/day), refusals {}, before boundaries planned {} refusals {}, from boundaries a day planned {:.1} counted {:.1} all {:.1}, most planned per pane per day {} (all changes {}), changes of one pane within an hour {}, notices {}, full searches {}",
+        "{name}: fable lapsed {:.1} pts, stranded by the week cap {:.1} pts ({:.1} of it for want of the reserve other models took), phi taken {:.1} pts ({:.1} while another account had other-model room), unmet {:.1} pts, planned {} ({:.1}/day, counted {:.1}/day), all switches {} ({:.1}/day), refusals {}, before boundaries planned {} refusals {}, from boundaries a day planned {:.1} counted {:.1} all {:.1}, most proposed in any 24 hours {} (exempt {}, most made {}), proposed {} (exempt {}), held back by the daily limit {:.1}/day (exempt {:.1}/day), most planned per pane per day {} (all changes {}), changes of one pane within an hour {}, notices {}, full searches {}",
         s.lapsed,
         s.stranded,
         s.lost_reserve,
@@ -117,6 +132,13 @@ fn report(fx: &Fx, name: &str, s: &Sum) {
         s.late_per_day.0,
         s.late_per_day.1,
         s.late_per_day.2,
+        s.proposed_day.0,
+        s.proposed_day.1,
+        s.planned_day,
+        s.proposed.0,
+        s.proposed.1,
+        s.held.0 as f64 / d,
+        s.held.1 as f64 / d,
         s.pane_day,
         s.pane_day_all,
         s.within_hour,
@@ -217,7 +239,7 @@ fn loses_no_more_fable_than_today(fx: &Fx, name: &str, s: &Sum) {
 /// no more refusals and no more Fable lost for want of the reserve than
 /// today's rule, for balanced and full no more Fable lost in all either,
 /// and each profile's daily limit on switches where it holds (steady's
-/// planned switches, full's changes of account).  The three tests below
+/// proposed switches in any 24 hours, full's changes of account a day).  The three tests below
 /// assert the queued bar beside these and are ignored until their queue
 /// row is closed.  One test per profile keeps each inside the runner's
 /// per-test limit in a debug build.
@@ -233,7 +255,27 @@ fn sched_replay_steady_holds_its_bars_but_the_queued_one() {
     refuses_no_more_than_today(&fx, "steady", &s);
     let t = today(&fx);
     assert!(s.lost_reserve <= t.lost_reserve + 1e-9, "steady: {:.1} Fable points lost for want of the reserve against today's {:.1}", s.lost_reserve, t.lost_reserve);
-    assert!(s.late_per_day.0 <= Limits::STEADY.fleet_per_day as f64, "{:.1} planned switches a day ({:.1} counted by the fleet's limit)", s.late_per_day.0, s.late_per_day.1);
+    proposes_at_most_the_fleets_day(&fx, &s);
+}
+
+/// Steady's daily limit read on the plan, not on what the executor let
+/// through: at most `fleet_per_day` switches the planner proposed in any
+/// 24 hours, exempt ones not counted, before the executor's own limit
+/// held any back.  What was made in 24 hours cannot pass the limit (the
+/// executor stops there), so it measures nothing of the plan; the
+/// switches held back are the plan asking for more than the day allows.
+fn proposes_at_most_the_fleets_day(fx: &Fx, s: &Sum) {
+    let d = days(fx);
+    println!(
+        "steady: most proposed in any 24 hours {} (exempt {}), most made {}, held back by the daily limit {:.1}/day (exempt {:.1}/day), from boundaries a day planned {:.1}",
+        s.proposed_day.0,
+        s.proposed_day.1,
+        s.planned_day,
+        s.held.0 as f64 / d,
+        s.held.1 as f64 / d,
+        s.late_per_day.0
+    );
+    assert!(s.proposed_day.0 <= Limits::STEADY.fleet_per_day, "{} switches proposed in 24 hours", s.proposed_day.0);
 }
 
 #[test]
@@ -274,9 +316,7 @@ fn sched_replay_balanced_lapses_at_most_ninety_five_percent_of_today() {
 fn sched_replay_steady_refuses_no_more_than_today_and_plans_eight_a_day() {
     let (fx, s) = profile(Limits::STEADY);
     no_worse_than_today(&fx, "steady", &s);
-    // every planned switch counts against the bar; the ones the fleet's
-    // limit counts are reported beside it
-    assert!(s.late_per_day.0 <= Limits::STEADY.fleet_per_day as f64, "{:.1} planned switches a day ({:.1} counted by the fleet's limit)", s.late_per_day.0, s.late_per_day.1);
+    proposes_at_most_the_fleets_day(&fx, &s);
 }
 
 /// Full changes one pane's account twice within an hour once on these
