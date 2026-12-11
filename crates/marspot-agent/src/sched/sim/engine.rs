@@ -62,6 +62,9 @@ pub fn run(cfg: &Config) -> Outcome {
     r.drv.probe(cfg.probe);
     r.drv.ask(cfg.ask);
     cfg.five.inspect(|w| super::five::init(&mut r.st, w, cfg.world, cfg.seed));
+    if !cfg.fives.is_empty() {
+        super::five::start(&mut r.st, cfg.fives);
+    }
     r.seed_events();
     while let Some((t, ev)) = r.st.q.pop() {
         if t >= s.end {

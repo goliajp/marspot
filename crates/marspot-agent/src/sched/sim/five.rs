@@ -14,7 +14,7 @@
 use super::r#gen::rng::Stream;
 use super::state::State;
 use super::world::{BASE, World};
-use crate::quota::Quant;
+use crate::quota::{FiveHour, Quant};
 use crate::sched::level2::v5::{FIVE_FULL, Five, Fives};
 
 const EPS: f64 = 1e-12;
@@ -64,6 +64,29 @@ pub fn init(st: &mut State, w: &FiveWorld, world: &str, seed: u64) {
         let j = left.remove(s.below(left.len()));
         let renew = 1 + (s.uniform() * FIVE_S as f64) as i64;
         st.five[j] = Some(Acct { left: w.full, renew, full: w.full });
+    }
+}
+
+/// A window as a record read it at its start: account, share used,
+/// when it ends (simulated seconds).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Start {
+    pub id: u8,
+    pub used: f64,
+    pub renew: i64,
+}
+
+/// Gives the accounts `list` names the window read, a full one being
+/// the measured one; each renews whole every five hours from its end.
+pub fn start(st: &mut State, list: &[Start]) {
+    st.five = st.windowed.iter().map(|a| list.iter().find(|s| s.id == a.id).map(|s| Acct { left: (1.0 - s.used).clamp(0.0, 1.0) * FIVE_FULL, renew: s.renew, full: FIVE_FULL })).collect();
+}
+
+/// The windows on the readings today's rule is given, read at `at`, as
+/// the shell's feed carries them.
+pub fn show(st: &State, at: i64, quants: &mut [Quant]) {
+    for (q, a) in quants.iter_mut().zip(&st.five) {
+        q.five = a.map(|a| FiveHour { left: a.left, renews_h: (a.renew - at) as f64 / 3600.0, full: a.full });
     }
 }
 
