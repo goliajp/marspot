@@ -139,6 +139,33 @@ fn sched_level2_limits_hold_the_pane_and_the_fleet() {
     assert!(held.switches.iter().filter(|s| s.sid == 11).all(|s| s.t_open >= 3.0 - 1e-9), "{:?}", held.switches);
 }
 
+/// A switch is exempt only when it leaves an account that runs out
+/// within `EXEMPT_H` of it, read from the account's deadline, never
+/// chosen: the plain pane leaving P1's reserve (P1 lasts a hundred
+/// hours) is counted, and with the fleet's day spent the plan holds it;
+/// panes leaving an account about to run out are exempt and move on a
+/// spent day all the same.
+#[test]
+fn sched_level2_an_ordinary_move_is_never_exempt_and_a_spent_day_holds_it() {
+    let mut a = [acct(1, 0.4, 0.4, 100.0), acct(2, 0.6, 0.0, 120.0)];
+    a[0].spare = 0.0;
+    let p = [pane(10, 1, false, 0.0, 0.004)];
+    let open = plan(&input(&a, &p), None);
+    assert_eq!(targets(&open, 10), vec![2]);
+    assert!(open.switches.iter().all(|s| !s.exempt), "{:?}", open.switches);
+    let mut i = input(&a, &p);
+    i.fleet_left = 0;
+    let spent = plan(&i, None);
+    assert!(spent.switches.is_empty(), "{:?}", spent.switches);
+    let a = [acct(1, 0.02, 0.0, 100.0), acct(2, 0.6, 0.0, 120.0)];
+    let p = [pane(10, 1, false, 0.0, 0.006), pane(11, 1, false, 0.0, 0.002), pane(12, 1, false, 0.0, 0.004)];
+    let mut i = input(&a, &p);
+    i.fleet_left = 0;
+    let averts = plan(&i, None);
+    assert_eq!(averts.switches.len(), 3, "{:?}", averts.switches);
+    assert!(averts.switches.iter().all(|s| s.exempt), "{:?}", averts.switches);
+}
+
 #[test]
 fn sched_level2_plan_ids_chain_and_repeat() {
     let s = [(1, 2, 0), (3, 4, 1)];
