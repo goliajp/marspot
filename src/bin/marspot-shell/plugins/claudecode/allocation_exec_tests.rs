@@ -81,7 +81,7 @@ fn events(a: &Allocation, kind: &str) -> Vec<super::super::allocation_events::Ev
     a.events.read_since(NOW - 10, NOW + 7 * 86_400).into_iter().filter(|e| e.kind == kind).collect()
 }
 
-fn order(noticed_at: i64) -> Order { Order { sid: 441, from: 3, to: 7, noticed_at: Some(noticed_at) } }
+fn order(noticed_at: i64) -> Order { Order { sid: 441, from: 3, to: 7, noticed_at: Some(noticed_at), exempt: false } }
 
 #[test]
 fn allocation_exec_shadow_a_and_b_rehearse_a_notice_then_a_switch_and_count_the_pair() {
@@ -197,6 +197,33 @@ fn allocation_exec_c_switches_only_unattended_panes_up_to_the_profiles_fleet_day
         deliver(&y);
         assert_eq!(y.step(&mut b, &snap(NOW + 60 + NOTICE_S, &panes), &holds, &sc, &mut log).len(), n);
     }
+    let _ = fs::remove_dir_all(&r);
+}
+
+/// The fleet's day counts and holds only the switches that do not avert
+/// a refusal: with two a day, two counted panes and the two exempt ones
+/// are told and ordered, the third counted one waits; an order made
+/// counts for the next scan only when it is not exempt.
+#[test]
+fn allocation_exec_c_neither_counts_nor_holds_an_exempt_switch_by_the_fleet_day() {
+    let r = root("exempt-day");
+    let sids = [1u64, 2, 3, 4, 5];
+    let exempt = |sid: u64| sid == 3 || sid == 4;
+    let panes: Vec<(u64, u8, bool)> = sids.iter().map(|s| (*s, 3, true)).collect();
+    let holds: IdMap<u64, Hold> = sids.iter().map(|s| (*s, hold(false, false))).collect();
+    let ws: Vec<Watch> = sids.iter().map(|s| Watch { w: Watched { exempt: exempt(*s), ..watch_of(*s).w }, ..watch_of(*s) }).collect();
+    let lim = Limits { fleet_per_day: 2, ..Limits::BALANCED };
+    let (mut x, mut a) = (exec_at(&r, at(Step::C), Step::E), Allocation::new(events_dir(&r)));
+    let mut log = Vec::new();
+    let sc = Scan { watches: &ws, lim: &lim, unforeseen: 0, refused: &[], waits: &[], setting_live: true, person: Person::default(), full: 0 };
+    x.step(&mut a, &snap(NOW + 60, &panes), &holds, &sc, &mut log);
+    let told: Vec<u64> = events(&a, "told").iter().map(|e| e.sid).collect();
+    assert_eq!(told, [1, 2, 3, 4], "the third counted pane waits for the day: {log:?}");
+    deliver(&x);
+    let orders = x.step(&mut a, &snap(NOW + 60 + NOTICE_S, &panes), &holds, &sc, &mut log);
+    let got: Vec<(u64, bool)> = orders.iter().map(|o| (o.sid, o.exempt)).collect();
+    assert_eq!(got, [(1, false), (2, false), (3, true), (4, true)]);
+    assert_eq!(x.today(5, NOW + 60 + NOTICE_S), 2, "the exempt orders on their way take none of the day");
     let _ = fs::remove_dir_all(&r);
 }
 

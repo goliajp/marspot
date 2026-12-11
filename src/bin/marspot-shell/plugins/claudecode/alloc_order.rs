@@ -4,7 +4,8 @@
 //! An order is a timed restart whose notice went out a minute before:
 //! it is made while switching is set to live, whatever runs in the
 //! pane, unless a move is already on its way, the target refused the
-//! pane since the scan or the day's switches are used up.  Its start is
+//! pane since the scan or the day's switches are used up, which holds
+//! no order that averts a refusal (`Order::exempt`).  Its start is
 //! reported back to the executor, and so is each pass its countdown
 //! runs, for the executor to order it again on its next scan.
 
@@ -38,7 +39,7 @@ impl ClaudecodePlugin {
         let pane = self.resting(status.as_ref(), o.sid, meta, result, in_flight, None);
         let refused = plan.rooms().iter().find(|(n, _)| *n == o.to).is_none_or(|(_, r)| r.refused_for(model));
         let line = format!("sid={} P{from} → P{} account=P{} timed", o.sid, o.to, o.from);
-        if let Some(v) = order_veto(&pane, refused).or((!self.day_left.order_ok()).then_some(Veto::DayFull)) {
+        if let Some(v) = order_veto(&pane, refused).or((!o.exempt && !self.day_left.order_ok()).then_some(Veto::DayFull)) {
             host.log(LogLevel::Info, "sched.switch.held", &format!("{line}: {}", v.phrase()));
             return false;
         }
@@ -61,7 +62,8 @@ impl ClaudecodePlugin {
         self.rebalanced.insert(o.sid, (Instant::now(), o.to));
         plan.place(o.to, model, plan.speed_of(o.sid));
         view.placed(o.sid, o.to);
-        self.record_moved(host, o.sid, from, o.to, allocation_view::class_of_judged(model), "plan", None, None);
+        let why = if o.exempt { marspot_agent::sched::drive::clock::EXEMPT_ORDER } else { "plan" };
+        self.record_moved(host, o.sid, from, o.to, allocation_view::class_of_judged(model), why, None, None);
         true
     }
 }

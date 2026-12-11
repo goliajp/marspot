@@ -170,7 +170,7 @@ fn rebalance_a_pane_on_the_second_number_leaves_the_short_account_by_the_plan_s_
     SAID.with(|s| s.borrow_mut().clear());
     let now = crate::plugins::claudecode::rooms::unix_now();
     let (orders, log) = executor_orders(&result, now);
-    assert_eq!(orders, [Order { sid: 80, from: 3, to: 5, noticed_at: Some(now) }], "{log:?}");
+    assert_eq!(orders, [Order { sid: 80, from: 3, to: 5, noticed_at: Some(now), exempt: false }], "{log:?}");
     let said = SAID.with(|s| s.borrow().clone());
     assert!(said.len() == 1 && (said[0].0, said[0].1) == (80, 7) && said[0].2.contains("从账号 P7 切换到 P5"), "{said:?}");
     let ordered: Vec<&String> = log.iter().filter(|(t, _)| *t == "sched.switch.order").map(|(_, l)| l).collect();

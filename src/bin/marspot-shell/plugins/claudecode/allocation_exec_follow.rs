@@ -69,7 +69,7 @@ impl Exec {
         for (o, r) in std::mem::take(&mut self.landing) {
             let landed = snap.panes.iter().any(|p| p.sid == o.sid && p.profile == o.to);
             if landed || now - r.at > RESUME_S {
-                self.land(o.sid, &r, landed.then_some(now), o.noticed_at, max);
+                self.land(&o, &r, landed.then_some(now), max);
             } else {
                 self.landing.push((o, r));
             }
@@ -80,7 +80,7 @@ impl Exec {
                 Some(r) => {
                     let landed = bound == Some(x.order.to);
                     if landed || now - r.at > RESUME_S {
-                        self.land(x.order.sid, r, landed.then_some(now), x.order.noticed_at, max);
+                        self.land(&x.order, r, landed.then_some(now), max);
                     } else if self.landing.len() < CAP {
                         self.landing.push((x.order, *r));
                     }
@@ -99,6 +99,7 @@ impl Exec {
             }
         }
         self.done.retain(|d| now - d.at < 7 * DAY_S);
+        self.counted.retain(|at| now - at < DAY_S);
         self.notices.retain(|n| now - n.0 < DAY_S);
         counting
     }
@@ -110,14 +111,20 @@ impl Exec {
         orders.extend(again);
     }
 
-    fn land(&mut self, sid: u64, r: &Started, resumed_at: Option<i64>, noticed_at: Option<i64>, max: marspot_agent::sched::level2::ladder::Step) {
+    fn land(&mut self, o: &super::Order, r: &Started, resumed_at: Option<i64>, max: marspot_agent::sched::level2::ladder::Step) {
         // the notice was delivered and the pane works again on its target
-        if resumed_at.is_some() && noticed_at.is_some_and(|n| r.at - n >= NOTICE_S) {
+        if resumed_at.is_some() && o.noticed_at.is_some_and(|n| r.at - n >= NOTICE_S) {
             self.ladder.switched(r.at, max);
         }
         if self.done.len() >= CAP {
             self.done.pop_front();
         }
-        self.done.push_back(Done { sid, at: r.at, resumed_at, noticed_at });
+        self.done.push_back(Done { sid: o.sid, at: r.at, resumed_at, noticed_at: o.noticed_at });
+        if !o.exempt {
+            if self.counted.len() >= CAP {
+                self.counted.pop_front();
+            }
+            self.counted.push_back(r.at);
+        }
     }
 }

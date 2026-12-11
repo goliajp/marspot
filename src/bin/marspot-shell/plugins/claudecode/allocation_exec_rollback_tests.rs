@@ -102,7 +102,7 @@ fn allocation_exec_rolls_back_on_a_notice_followed_by_no_switch_or_cancel() {
     let mut log = Vec::new();
     scan(&mut x, &mut a, &snap(NOW, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log);
     // the executor has no room for another order, so neither switches nor cancels
-    let fill = |i: u64| Pending { order: Order { sid: 1000 + i, from: 3, to: 7, noticed_at: None }, at: NOW + NOTICE_ANSWER_S + 10 };
+    let fill = |i: u64| Pending { order: Order { sid: 1000 + i, from: 3, to: 7, noticed_at: None, exempt: false }, at: NOW + NOTICE_ANSWER_S + 10 };
     x.pending = (0..CAP as u64).map(fill).collect();
     scan(&mut x, &mut a, &snap(NOW + NOTICE_ANSWER_S, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log);
     assert_eq!(x.ladder.step, Step::C, "still inside the minute and the typing grace");
@@ -171,7 +171,7 @@ fn allocation_exec_a_retargeted_notice_that_meets_typing_rolls_nothing_back() {
         orders = scan(&mut x, &mut a, &snap(NOW + t, &[(441, 3, true)]), &typed(NOW + t), &[eight], &mut log);
         assert!(x.ladder.rolled.is_none(), "at {t}");
     }
-    assert_eq!(orders, vec![Order { sid: 441, from: 3, to: 8, noticed_at: Some(NOW + 30) }]);
+    assert_eq!(orders, vec![Order { sid: 441, from: 3, to: 8, noticed_at: Some(NOW + 30), exempt: false }]);
     let _ = fs::remove_dir_all(&r);
 }
 

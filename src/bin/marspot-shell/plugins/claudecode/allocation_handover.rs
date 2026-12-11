@@ -91,7 +91,7 @@ impl super::allocation_adapter::Allocation {
         let left = DayLeft::at(fleet_cap, crate::plugins::allocation::waste::PARAMS.per_day, self.day_moves.len() + self.day_pending.len());
         let counted = |why: &crate::plugins::allocation::replay::Why| marspot_agent::sched::drive::clock::counts_today(why.word());
         let rest = view.into_iter().flat_map(|v| v.rest.iter()).filter(|(_, (_, why, _))| counted(why)).map(|(sid, _)| *sid);
-        let sids: Vec<u64> = if self.live { rest.chain(orders.iter().map(|o| o.sid)).collect() } else { Vec::new() };
+        let sids: Vec<u64> = if self.live { rest.chain(orders.iter().filter(|o| !o.exempt).map(|o| o.sid)).collect() } else { Vec::new() };
         (self.day_pending.hand(sids), left)
     }
 }

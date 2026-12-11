@@ -99,13 +99,15 @@ const DAY_S: i64 = 86_400;
 pub(super) use marspot_agent::sched::drive::Watch;
 
 /// A switch for the main thread to make; `noticed_at`: when the notice
-/// the session received went out.
+/// the session received went out; `exempt`: it averts a refusal, and the
+/// fleet's daily limit neither counts nor holds it (`level2::Switch::exempt`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::plugins::claudecode) struct Order {
     pub sid: u64,
     pub from: u8,
     pub to: u8,
     pub noticed_at: Option<i64>,
+    pub exempt: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -151,6 +153,9 @@ pub(super) struct Exec {
     /// Dry-run records written in the last day.
     written: written::Written,
     done: VecDeque<Done>,
+    /// When each switch of the last day that the fleet's daily limit
+    /// counts started: `done`'s but the exempt ones.
+    counted: VecDeque<i64>,
     /// Notices sent: when, whether answered, the pane.
     notices: VecDeque<(i64, bool, u64)>,
     pending: Vec<Pending>,
@@ -188,7 +193,7 @@ impl Exec {
         let held = Held::from_gate(text.as_deref().unwrap_or_default());
         let saved = text.unwrap_or_default();
         let said = (ladder.words(), 0);
-        Exec { ladder, path, saved, said, start, setting_live: false, top: LADDER_MAX, capped: LADDER_MAX, noticed: IdMap::default(), told_seeded: false, written: written::Written::default(), done: VecDeque::new(), notices: VecDeque::new(), pending: Vec::new(), landing: Vec::new(), cancelled: Vec::new(), handed: handed::Handed::default(), held, dropped: 0 }
+        Exec { ladder, path, saved, said, start, setting_live: false, top: LADDER_MAX, capped: LADDER_MAX, noticed: IdMap::default(), told_seeded: false, written: written::Written::default(), done: VecDeque::new(), counted: VecDeque::new(), notices: VecDeque::new(), pending: Vec::new(), landing: Vec::new(), cancelled: Vec::new(), handed: handed::Handed::default(), held, dropped: 0 }
     }
 
     /// Every notice sent so far was taken by its inbox (a test pane has

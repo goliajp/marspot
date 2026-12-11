@@ -63,10 +63,12 @@ impl Exec {
     }
 
     /// Switches made, ordered, on their way or held by a notice today,
-    /// other than `sid`'s.
-    fn today(&self, sid: u64, now: i64) -> usize {
-        let held = self.noticed.iter().filter(|(s, n)| **s != sid && n.sent).count();
-        self.done.iter().filter(|d| now - d.at < DAY_S).count() + self.pending.len() + self.landing.len() + held
+    /// other than `sid`'s, that the fleet's daily limit counts: an exempt
+    /// one is not, as the planner counts them.
+    pub(super) fn today(&self, sid: u64, now: i64) -> usize {
+        let held = self.noticed.iter().filter(|(s, n)| **s != sid && n.sent && !n.exempt).count();
+        let on_way = self.pending.iter().map(|x| &x.order).chain(self.landing.iter().map(|x| &x.0)).filter(|o| !o.exempt).count();
+        self.counted.iter().filter(|at| now - **at < DAY_S).count() + on_way + held
     }
 
     #[allow(clippy::too_many_arguments)] // one decision and what it acts on
@@ -84,8 +86,8 @@ impl Exec {
                 }
                 return None;
             }
-            // a notice holds its place in the day
-            if told.is_none() && self.today(w.sid, now) >= day_cap {
+            // a notice holds its place in the day; an exempt switch takes none
+            if told.is_none() && !w.w.exempt && self.today(w.sid, now) >= day_cap {
                 return None;
             }
         }
@@ -101,7 +103,7 @@ impl Exec {
                 }
                 self.noticed.remove(&w.sid);
                 self.answered(w.sid);
-                let order = Order { sid: w.sid, from: w.from, to: w.to, noticed_at: Some(at) };
+                let order = Order { sid: w.sid, from: w.from, to: w.to, noticed_at: Some(at), exempt: w.w.exempt };
                 self.pending.push(Pending { order, at: now });
                 a.event(now, w.sid, "switch", Some(p.profile), p.class, format!("to=P{} ordered noticed_s={} running={running}", w.to, now - at), log);
                 log.push(("sched.switch.order", format!("sid={} P{} → P{} account=P{} noticed_s={} running={running}", w.sid, p.number, w.to, w.from, now - at)));
@@ -125,7 +127,7 @@ impl Exec {
             a.event(now, w.sid, "switch", Some(p.profile), p.class, format!("to=P{was} cancelled why=retargeted told=1"), log);
             log.push(("sched.switch.cancelled", format!("sid={} P{} → P{was} account=P{} why=retargeted told=1", w.sid, p.number, p.profile)));
         }
-        let n = Noticed::new(w.from, w.to, now, true);
+        let n = Noticed { exempt: w.w.exempt, ..Noticed::new(w.from, w.to, now, true) };
         say::notice(w.sid, claude_pid, p.number, w.to, Arc::clone(&n.delivered));
         handed::tell(handed::Told { sid: w.sid, from: w.from, to: w.to, at: now, delivered: Arc::clone(&n.delivered) });
         self.noticed.insert(w.sid, n);

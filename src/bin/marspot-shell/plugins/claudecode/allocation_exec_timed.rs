@@ -38,11 +38,13 @@ pub(super) struct Noticed {
     pub logged: bool,
     /// Read back after a start: it keeps its switch without the plan.
     pub kept: bool,
+    /// Its switch averts a refusal: the fleet's daily limit does not count it.
+    pub exempt: bool,
 }
 
 impl Noticed {
     pub(super) fn new(from: u8, to: u8, at: i64, sent: bool) -> Noticed {
-        Noticed { from, to, at, sent, delivered: Arc::default(), logged: false, kept: false }
+        Noticed { from, to, at, sent, delivered: Arc::default(), logged: false, kept: false, exempt: false }
     }
 
     /// The session received it.

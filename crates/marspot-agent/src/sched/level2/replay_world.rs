@@ -91,6 +91,8 @@ pub(super) struct P {
     pub ctx: u64,
     /// A notice went out for a switch to this account.
     pub noticed: Option<(i64, u8)>,
+    /// That switch averts a refusal: the fleet's daily limit does not count it.
+    pub noticed_exempt: bool,
     /// The last recorded boundary with the user at it.
     pub user_at: Option<i64>,
 }
@@ -249,7 +251,7 @@ impl W {
         let mut used = PaneUse::default();
         used.watched(at);
         self.facts.seen(at, sid);
-        self.panes.insert(sid, P { on, class, busy: false, used, stalled: false, opened_at: None, planned: Vec::new(), moved_at: None, left: None, ctx: 0, noticed: None, user_at: None });
+        self.panes.insert(sid, P { on, class, busy: false, used, stalled: false, opened_at: None, planned: Vec::new(), moved_at: None, left: None, ctx: 0, noticed: None, noticed_exempt: false, user_at: None });
     }
 
     fn event(&mut self, at: i64, ev: Ev) {

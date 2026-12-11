@@ -205,7 +205,7 @@ fn rebalance_one_switch_left_is_one_switch_made_between_a_timed_order_and_a_rest
     result.new_models.insert(timed, "opus-5-5".into());
     result.sessions_seen.push(timed);
     result.new_activity.insert(timed, CcActivity::Working);
-    result.plan_orders = vec![crate::plugins::claudecode::allocation_exec::Order { sid: timed, from: 2, to: 1, noticed_at: None }];
+    result.plan_orders = vec![crate::plugins::claudecode::allocation_exec::Order { sid: timed, from: 2, to: 1, noticed_at: None, exempt: false }];
     // both caps at eight, seven switches made today
     result.day_left = marspot_agent::sched::drive::day::DayLeft::at(8, 8, 7);
     marspot::settings::set_for_test(marspot::settings::Settings { cc_rebalance: marspot::settings::Rebalance::Live, ..Default::default() });
@@ -220,6 +220,17 @@ fn rebalance_one_switch_left_is_one_switch_made_between_a_timed_order_and_a_rest
     plugin.rebalanced.clear();
     plugin.sweep_unusable_profiles(&host, &result);
     assert_eq!(host.submitted.lock().unwrap().len(), 1, "the day is full: the timed order waits for the next day");
+
+    // an order that averts a refusal is not held by the day, and takes none of it
+    result.plan_orders[0].exempt = true;
+    plugin.rebalanced.clear();
+    plugin.sweep_unusable_profiles(&host, &result);
+    let made: Vec<u64> = host.submitted.lock().unwrap().iter().map(|(s, _)| *s).collect();
+    assert_eq!(made, [sid, timed], "{:?}", host.logged.lock().unwrap());
+    assert_eq!(plugin.day_left, marspot_agent::sched::drive::day::DayLeft::NONE);
+    let dir = super::super::allocation_adapter::events_dir(&marspot::paths::state_root());
+    let text: String = fs::read_dir(&dir).unwrap().map(|e| fs::read_to_string(e.unwrap().path()).unwrap()).collect();
+    assert!(text.lines().any(|l| l.split('\t').nth(3) == Some("moved") && l.contains("why=plan_exempt")), "{text}");
 }
 
 /// The resting pane on P2 and the busy one beside it, moves counting
@@ -252,7 +263,7 @@ fn countdown_a_timed_order_counts_down_across_fresh_scans_and_is_made() {
     let (_home, host, mut plugin, mut alloc) = counting_pair();
     let ordered = |plugin: &ClaudecodePlugin, alloc: &mut Allocation| {
         let mut result = scan(plugin, 81, alloc);
-        result.plan_orders = vec![crate::plugins::claudecode::allocation_exec::Order { sid: BESIDE, from: 2, to: 1, noticed_at: None }];
+        result.plan_orders = vec![crate::plugins::claudecode::allocation_exec::Order { sid: BESIDE, from: 2, to: 1, noticed_at: None, exempt: false }];
         result
     };
     let submitted_80 = |host: &FakeHost| host.submitted.lock().unwrap().iter().filter(|(s, _)| *s == BESIDE).count();

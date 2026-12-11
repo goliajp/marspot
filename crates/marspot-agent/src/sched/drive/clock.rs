@@ -21,13 +21,18 @@ pub const STALE_FEED_S: i64 = 15 * 60;
 /// today's rule and the executor's switch.  A move that avoids or follows
 /// a refusal does not, as the planner counts its own (`exempt`): off an
 /// account that is out (`out`), a refused helper's (`helper`), off an
-/// account that will not last two hours (`leave_early`).  Counted, a
+/// account that will not last two hours (`leave_early`), the planner's
+/// order that averts a refusal (`EXEMPT_ORDER`).  Counted, a
 /// morning of refusals used up the day's allowance and left a renewing
 /// account's quota to lapse.  A person's own move by the badge (`badge`)
 /// does not count either.
 pub fn counts_today(word: &str) -> bool {
-    !matches!(word, "badge" | "out" | "helper" | "leave_early")
+    !matches!(word, "badge" | "out" | "helper" | "leave_early" | EXEMPT_ORDER)
 }
+
+/// The reason of a move the planner ordered that averts a refusal
+/// within two hours (`level2::Switch::exempt`); `plan` the others.
+pub const EXEMPT_ORDER: &str = "plan_exempt";
 
 /// The moment `at` counts inside a window of `span` seconds at `now`.
 pub fn within(now: i64, at: i64, span: i64) -> bool {
@@ -67,6 +72,7 @@ mod tests {
         }
         assert!(!counts_today("helper"), "a refused helper's move");
         assert!(!counts_today("leave_early"), "a move off an account that will not last two hours");
+        assert!(!counts_today(EXEMPT_ORDER) && counts_today("plan"), "the planner's orders as the planner counts them");
         assert!(!counts_today("out"), "a forced move off an account that is out");
         assert!(!counts_today("badge"), "a person's own move");
     }

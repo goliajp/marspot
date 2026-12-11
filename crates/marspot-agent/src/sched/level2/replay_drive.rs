@@ -97,9 +97,10 @@ impl W {
     /// window is open: the live decision, with the ladder at the step
     /// that switches unattended panes.  A pane with the user at it is
     /// neither told nor switched, and one already told is told the switch
-    /// is off; a pane not yet told is not told once the day's switches
-    /// are made.  The records hold no keystrokes: nobody types at a
-    /// deadline.
+    /// is off; a pane not yet told is not told once the day's counted
+    /// switches are made, unless its switch is exempt, which the day
+    /// neither counts nor holds.  The records hold no keystrokes: nobody
+    /// types at a deadline.
     pub(super) fn execute(&mut self, at: i64, lim: &Limits) {
         for w in self.watch.clone() {
             let k = self.out.looks.len();
@@ -114,9 +115,9 @@ impl W {
                 continue;
             }
             self.out.looks[k].act = true;
-            let others = self.panes.iter().filter(|(sid, p)| **sid != w.sid && p.noticed.is_some()).count();
-            let today = self.out.planned.iter().filter(|x| at - x.0 < DAY_S).count() + others;
-            if told.is_none() && today >= lim.fleet_per_day {
+            let others = self.panes.iter().filter(|(sid, p)| **sid != w.sid && p.noticed.is_some() && !p.noticed_exempt).count();
+            let today = self.out.planned.iter().filter(|x| at - x.0 < DAY_S && !x.5).count() + others;
+            if told.is_none() && !w.w.exempt && today >= lim.fleet_per_day {
                 self.out.looks[k].capped = true;
                 continue;
             }
@@ -129,7 +130,8 @@ impl W {
                     self.switch(at, w.sid, w.to, Some((Kind::Notice, w.w.exempt)));
                 }
                 Would::Notify => {
-                    self.panes.get_mut(&w.sid).expect("the pane").noticed = Some((at, w.to));
+                    let p = self.panes.get_mut(&w.sid).expect("the pane");
+                    (p.noticed, p.noticed_exempt) = (Some((at, w.to)), w.w.exempt);
                     self.out.notices += 1;
                 }
                 _ => {}

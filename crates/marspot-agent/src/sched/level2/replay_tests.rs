@@ -285,6 +285,22 @@ fn sched_replay_full_holds_its_bars_but_the_queued_one() {
     assert!(s.late_per_day.2 <= Limits::FULL.fleet_per_day as f64, "{:.1} switches a day", s.late_per_day.2);
 }
 
+/// Steady's switch of 488 onto P1 averts a refusal: the fleet's day
+/// neither counts nor holds it.  While the replay's executor counted
+/// exempt switches the day's cap held 488's switch off P8 onto P1 (gain
+/// 0.38) from +62 h to +74.85 h; now 488 reaches P1 at +62.5 h (by way
+/// of P5, the day having let an earlier exempt switch go).
+#[test]
+fn sched_replay_steady_holds_no_exempt_switch_by_the_fleet_day() {
+    let fx = fixture();
+    let o = run(&fx, Mode::Planner(Limits::STEADY));
+    let h = |at: i64| (at - fx.t0) as f64 / 3600.0;
+    let of: Vec<(f64, u8, u8, bool)> = o.planned.iter().filter(|x| x.1 == 488).map(|x| (h(x.0), x.2, x.3, x.5)).collect();
+    println!("488's planned switches (hours, from, to, exempt): {of:?}");
+    let first = of.iter().find(|x| x.2 == 1).copied();
+    assert!(first.is_some_and(|(at, _, _, exempt)| exempt && at < 63.0), "488 onto P1: {first:?}");
+}
+
 /// From the first recorded boundary on balanced changes accounts 17.1
 /// times a day against its 16 (6.4 on the old replay).
 #[test]
