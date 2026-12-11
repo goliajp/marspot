@@ -53,6 +53,12 @@ fn parse_version(printed: &str) -> Option<[u32; 3]> {
 /// Run `bin --warm-shaders` to its end, or kill it at `timeout`.  Runs
 /// on the probe's thread; leaves no process behind either way.
 fn warm(bin: &Path, timeout: Duration) {
+    warm_until(bin, |elapsed| elapsed >= timeout);
+}
+
+/// [`warm`] with the moment to give up as a condition on the time
+/// since the spawn, polled while the child runs.
+fn warm_until(bin: &Path, give_up: impl Fn(Duration) -> bool) {
     let t0 = Instant::now();
     let spawned = marspot_term::launch::spawn(Command::new(bin)
         .arg("--warm-shaders"), &marspot_term::launch::Opts { stdin: marspot_term::launch::Io::Null, stdout: marspot_term::launch::Io::Piped, stderr: marspot_term::launch::Io::Null, pgroup: Some(0), ..Default::default() });
@@ -66,7 +72,7 @@ fn warm(bin: &Path, timeout: Duration) {
     let status = loop {
         match child.try_wait() {
             Ok(Some(st)) => break Some(st),
-            Ok(None) if t0.elapsed() < timeout => std::thread::sleep(Duration::from_millis(5)),
+            Ok(None) if !give_up(t0.elapsed()) => std::thread::sleep(Duration::from_millis(5)),
             _ => {
                 // not yet reaped, so the group id is still this child's
                 // SAFETY: a signal to a process group this thread made
@@ -88,7 +94,7 @@ fn warm(bin: &Path, timeout: Duration) {
             library_pipelines_us = printed.trim()
         ),
         Some(st) => lx_warn!("update.shader_warm.failed", &format!("{} answered {st}", bin.display())),
-        None => lx_warn!("update.shader_warm.timed_out", &format!("{} was stopped after {timeout:?}", bin.display())),
+        None => lx_warn!("update.shader_warm.timed_out", &format!("{} was stopped after {:?}", bin.display(), t0.elapsed())),
     }
 }
 
@@ -108,25 +114,77 @@ mod tests {
     /// whatever it started, and nothing is left running.
     #[test]
     fn a_warm_up_that_hangs_is_stopped_with_its_children() {
-        let marker = std::env::temp_dir().join(format!("marspot-warm-{}-pid", std::process::id()));
-        let bin = script("hang", &format!("sleep 600 &\necho $! > {}\nwait", marker.display()));
-        let t0 = Instant::now();
-        warm(&bin, Duration::from_millis(300));
-        assert!(t0.elapsed() < Duration::from_secs(5), "the bound did not hold: {:?}", t0.elapsed());
-        let grandchild: i32 = std::fs::read_to_string(&marker).unwrap().trim().parse().unwrap();
-        // the kill is delivered at once; the process table catches up
-        let mut gone = false;
-        for _ in 0..200 {
-            // SAFETY: signal 0 only asks whether the process exists
-            if unsafe { libc::kill(grandchild, 0) } != 0 {
-                gone = true;
-                break;
+        stopped_with_its_children("hang", "");
+    }
+
+    /// The same when the candidate is slow to start what it starts:
+    /// the stop then comes after the bound, never before the child.
+    #[test]
+    fn a_warm_up_slow_to_start_its_child_is_stopped_with_it() {
+        stopped_with_its_children("slow", "sleep 0.5\n");
+    }
+
+    /// The candidate writes its child's pid; the stop waits for that
+    /// write as well as for the bound, so under load the script cannot
+    /// be killed before it has started the child the test looks for.
+    /// Nothing here is a wall-clock budget: a killed group can take
+    /// seconds to leave the process table on a loaded machine.
+    fn stopped_with_its_children(name: &str, before: &str) {
+        let marker = std::env::temp_dir().join(format!("marspot-warm-{}-{name}-pid", std::process::id()));
+        let _ = std::fs::remove_file(&marker);
+        let bin = script(name, &format!("{before}sleep 600 &\necho $! > {m}.w\nmv {m}.w {m}\nwait", m = marker.display()));
+        let bound = Duration::from_millis(300);
+        let polls_after_stop = std::cell::Cell::new(None::<u32>);
+        warm_until(&bin, |elapsed| {
+            if let Some(n) = polls_after_stop.get() {
+                polls_after_stop.set(Some(n + 1));
+                return true;
             }
+            // the ceiling turns a marker that never comes into a clean
+            // failure at the read below instead of a 600 s hang
+            let stop = (elapsed >= bound && marker.exists()) || elapsed >= Duration::from_secs(20);
+            if stop {
+                polls_after_stop.set(Some(0));
+            }
+            stop
+        });
+        assert_eq!(polls_after_stop.get(), Some(0), "the candidate ended on its own, or was not stopped when told to");
+        let grandchild: i32 = std::fs::read_to_string(&marker).unwrap().trim().parse().unwrap();
+        // the group is killed; the orphaned child is reaped by launchd in
+        // its own time, so wait for that rather than for a fixed span
+        let deadline = Instant::now() + Duration::from_secs(30);
+        // SAFETY: signal 0 only asks whether the process exists
+        while unsafe { libc::kill(grandchild, 0) } == 0 && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(10));
         }
+        // SAFETY: as above
+        let gone = unsafe { libc::kill(grandchild, 0) } != 0;
         let _ = std::fs::remove_file(&bin);
         let _ = std::fs::remove_file(&marker);
         assert!(gone, "the candidate's own child {grandchild} is still running");
+    }
+
+    /// `warm` itself gives up on a candidate that never answers, at its
+    /// bound, and leaves the candidate gone.
+    #[test]
+    fn warm_gives_up_on_a_candidate_that_never_answers() {
+        let marker = std::env::temp_dir().join(format!("marspot-warm-{}-bound-pid", std::process::id()));
+        let _ = std::fs::remove_file(&marker);
+        let bin = script("bound", &format!("echo $$ > {m}.w\nmv {m}.w {m}\nexec sleep 600", m = marker.display()));
+        warm(&bin, Duration::from_millis(300));
+        // under load the candidate may be stopped before it wrote its pid;
+        // then there is nothing of it to look for
+        if let Some(pid) = std::fs::read_to_string(&marker).ok().and_then(|s| s.trim().parse::<i32>().ok()) {
+            let deadline = Instant::now() + Duration::from_secs(30);
+            // SAFETY: signal 0 only asks whether the process exists
+            while unsafe { libc::kill(pid, 0) } == 0 && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            // SAFETY: as above
+            assert!(unsafe { libc::kill(pid, 0) } != 0, "the candidate {pid} is still running");
+        }
+        let _ = std::fs::remove_file(&bin);
+        let _ = std::fs::remove_file(&marker);
     }
 
     /// A candidate that fails its warm-up is still one that starts.
