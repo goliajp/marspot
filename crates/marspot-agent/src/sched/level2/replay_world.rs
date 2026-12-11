@@ -261,7 +261,7 @@ mod lapse_tests;
 mod twice_tests;
 #[path = "replay_run.rs"]
 mod run_;
-pub(super) use run_::{run, run_cuts, run_holding};
+pub(super) use run_::{run, run_cuts};
 #[cfg(test)]
 pub(super) use run_::run_priced;
 #[path = "replay_drive.rs"]
