@@ -225,3 +225,32 @@ fn allocation_reading_carries_the_five_hour_window() {
     assert_eq!(got[3].1, format!("week=0.9 fable=- week_renews={week} fable_renews={week} open=1 five=0 five_renews=- measured_at={}", NOW + 600));
     fs::remove_dir_all(&d).unwrap();
 }
+
+/// A turn a background task's notice starts at once ends between two
+/// scans, which see the pane busy throughout: its busy span starts at
+/// the last turn end the transcript shows, not at the scan that first
+/// saw it busy an hour ago.
+#[test]
+fn allocation_busy_since_moves_to_every_turn_end_the_transcript_shows() {
+    let d = root("busy");
+    let t = d.join("s.jsonl");
+    let mut f = fs::File::create(&t).unwrap();
+    let end = |s: i64| format!(r#"{{"type":"system","subtype":"turn_duration","durationMs":900,"isSidechain":false,"timestamp":"{}"}}"#, stamp(s));
+    writeln!(f, "{}", end(-7200)).unwrap();
+    let mut a = Allocation::new(d.join("alloc_events"));
+    a.last.insert(441, super::super::allocation_adapter::Last { busy_since: Some(NOW - 3600), ..Default::default() });
+    let holds: IdMap<u64, Hold> = [(441, Hold { claude_pid: 9, ..Hold::default() })].into_iter().collect();
+    let since = |a: &Allocation| a.last.get(&441).and_then(|l| l.busy_since);
+    a.record_more(&snap(NOW, vec![pane(441, false, &t)], Vec::new()), &holds);
+    assert_eq!(since(&a), Some(NOW - 3600), "an end before the busy span leaves it");
+    writeln!(f, "{}", end(-3)).unwrap();
+    writeln!(f, "{}", end(-1).replace(r#""isSidechain":false"#, r#""isSidechain":true"#)).unwrap();
+    a.record_more(&snap(NOW + 2, vec![pane(441, false, &t)], Vec::new()), &holds);
+    assert_eq!(since(&a), Some(NOW - 3), "a subagent's turn end is not the pane's");
+    // a resting pane has no busy span to move
+    a.last.insert(441, super::super::allocation_adapter::Last { busy_since: None, ..Default::default() });
+    writeln!(f, "{}", end(3)).unwrap();
+    a.record_more(&snap(NOW + 4, vec![pane(441, true, &t)], Vec::new()), &holds);
+    assert_eq!(since(&a), None);
+    fs::remove_dir_all(&d).unwrap();
+}

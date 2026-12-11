@@ -102,6 +102,14 @@ impl Allocation {
                 let detail = format!("before={} after={} trigger={} at={}", c.before, c.after, if c.auto { "auto" } else { "manual" }, c.at);
                 self.event(now, p.sid, "compacted", Some(p.profile), p.class, detail, &mut log);
             }
+            // a turn a background task's notice starts again at once ends
+            // between two scans, which never see the pane rest
+            if let Some(end) = self.more.turns.turn_end(t)
+                && let Some(l) = self.last.get_mut(&p.sid)
+                && l.busy_since.is_some_and(|b| b < end)
+            {
+                l.busy_since = Some(end);
+            }
             let pt = self.more.panes.entry(p.sid).or_default();
             if p.resting && !pt.resting {
                 pt.due = true;

@@ -1,6 +1,7 @@
 //! What a pane's session has running past its turns, from its
-//! transcript: background agents and shells, compactions, and when a
-//! person last wrote to it.
+//! transcript: background agents and shells, compactions, when a person
+//! last wrote to it, and when its last turn ended (a `turn_duration`
+//! record of the main conversation, whoever started the turn).
 //!
 //! A task starts when a tool result says so (`toolUseResult` with
 //! `isAsync` and `agentId`, `backgroundTaskId`, a resumed or revived
@@ -67,6 +68,7 @@ struct Watch {
     /// A compaction whose first reply after has not been read.
     pending: Option<(i64, u64, bool)>,
     prompt_at: Option<i64>,
+    turn_end: Option<i64>,
 }
 
 /// What a session has open when its turn ends.
@@ -128,6 +130,11 @@ impl Turns {
         Open { tasks, shells, agents: tasks - shells, agent_tokens, oldest_s: oldest.map(|o| (now - o).max(0)), prompt_at: w.prompt_at }
     }
 
+    /// When the newest turn read in `transcript` ended.
+    pub(super) fn turn_end(&self, transcript: &Path) -> Option<i64> {
+        self.watches.get(transcript)?.turn_end
+    }
+
     /// Forget every transcript not in `keep`.
     pub(super) fn retain(&mut self, keep: impl Fn(&Path) -> bool) {
         self.watches.retain(|p, _| keep(p));
@@ -167,7 +174,7 @@ fn follow(path: &Path, len: u64, w: &mut Watch, mut out: Option<&mut Vec<Compact
 }
 
 fn take(line: &str, w: &mut Watch, out: Option<&mut Vec<Compacted>>) {
-    const KINDS: [&str; 4] = ["\"user\"", "\"assistant\"", "compact_boundary", "queue-operation"];
+    const KINDS: [&str; 5] = ["\"user\"", "\"assistant\"", "compact_boundary", "queue-operation", "turn_duration"];
     if !KINDS.iter().any(|k| line.contains(k)) {
         return;
     }
@@ -183,6 +190,7 @@ fn take(line: &str, w: &mut Watch, out: Option<&mut Vec<Compacted>>) {
             let auto = meta.and_then(|m| m.str_at("trigger")) == Some("auto");
             w.pending = Some((at, before, auto));
         }
+        Some("system") if v.str_at("subtype") == Some("turn_duration") => w.turn_end = w.turn_end.max(Some(at)),
         Some("assistant") => {
             if let (Some((at, before, auto)), Some(u)) = (w.pending, v.at(&["message", "usage"])) {
                 let n = |k: &str| u.get(k).and_then(Value::i64).unwrap_or(0).max(0) as u64;
