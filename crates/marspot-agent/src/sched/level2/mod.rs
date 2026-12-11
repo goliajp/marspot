@@ -292,6 +292,7 @@ impl Sched {
 #[cfg(test)] mod loop_run;
 #[cfg(test)] mod loop_serve;
 #[cfg(test)] mod loop_terms_tests;
+#[cfg(test)] mod loop_streams;
 #[cfg(test)] mod loop_tests;
 #[cfg(test)] mod loop_week_diag_tests;
 #[cfg(test)] mod loop_world;

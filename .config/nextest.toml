@@ -182,3 +182,10 @@ slow-timeout = { period = "30s", terminate-after = 4 }
 [[profile.default.overrides]]
 filter = 'package(marspot-agent) & test(=sched::level2::loop_checkb_tests::a_group_verdict_reaches_every_member)'
 slow-timeout = { period = "30s", terminate-after = 6 }
+
+# The closed loop's twenty weeks run every week again on 8 streams of the
+# reading error under both rules, and the close weeks on 24: about two
+# minutes in a debug build with the runner to itself; ten still ends a hang.
+[[profile.default.overrides]]
+filter = 'package(marspot-agent) & test(/^sched::level2::loop_tests::sched_level2_closed_loop_(against_today_twenty_weeks|hold_out_each_week_on_streams|driven_as_the_shell)$/)'
+slow-timeout = { period = "60s", terminate-after = 10 }
