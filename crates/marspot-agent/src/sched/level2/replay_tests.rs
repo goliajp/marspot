@@ -216,19 +216,28 @@ fn loses_no_more_fable_than_today(fx: &Fx, name: &str, s: &Sum) {
 /// Each profile's bars on these records with the queued bar left out:
 /// no more refusals and no more Fable lost for want of the reserve than
 /// today's rule, for balanced and full no more Fable lost in all either,
-/// and each profile's daily limit on switches where
-/// it holds (steady's planned switches, full's changes of account).  The
-/// three tests below assert the queued bar beside these and are ignored
-/// until their queue row is closed.
+/// and each profile's daily limit on switches where it holds (steady's
+/// planned switches, full's changes of account).  The three tests below
+/// assert the queued bar beside these and are ignored until their queue
+/// row is closed.  One test per profile keeps each inside the runner's
+/// per-test limit in a debug build.
 #[test]
-fn sched_replay_each_profile_holds_its_bars_but_the_queued_one() {
+fn sched_replay_balanced_holds_its_bars_but_the_queued_one() {
     let (fx, s) = profile(Limits::BALANCED);
     no_worse_than_today(&fx, "balanced", &s);
+}
+
+#[test]
+fn sched_replay_steady_holds_its_bars_but_the_queued_one() {
     let (fx, s) = profile(Limits::STEADY);
     refuses_no_more_than_today(&fx, "steady", &s);
     let t = today(&fx);
     assert!(s.lost_reserve <= t.lost_reserve + 1e-9, "steady: {:.1} Fable points lost for want of the reserve against today's {:.1}", s.lost_reserve, t.lost_reserve);
     assert!(s.late_per_day.0 <= Limits::STEADY.fleet_per_day as f64, "{:.1} planned switches a day ({:.1} counted by the fleet's limit)", s.late_per_day.0, s.late_per_day.1);
+}
+
+#[test]
+fn sched_replay_full_holds_its_bars_but_the_queued_one() {
     let (fx, s) = profile(Limits::FULL);
     no_worse_than_today(&fx, "full", &s);
     assert!(s.late_per_day.2 <= Limits::FULL.fleet_per_day as f64, "{:.1} switches a day", s.late_per_day.2);

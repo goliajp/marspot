@@ -168,3 +168,10 @@ threads-required = "num-cpus"
 [[profile.shared-runner.overrides]]
 filter = 'package(marspot-agent)'
 slow-timeout = { period = "60s", terminate-after = 10 }
+
+# The replay drives the planner over the recorded days the way the shell
+# does, a profile and today's rule per test: about forty seconds each in
+# a debug build on an idle machine, past a minute beside the suite.
+[[profile.default.overrides]]
+filter = 'package(marspot-agent) & test(/^sched::level2::replay_world::/)'
+slow-timeout = { period = "30s", terminate-after = 4 }
