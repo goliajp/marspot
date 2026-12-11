@@ -1,12 +1,11 @@
-//! An account's cycle closing: at its renewals, and at the end of the
-//! records for an account whose week is spent; every account's state at
+//! An account's cycle closing at its renewals; every account's state at
 //! the end of the records.
 
 use super::super::fable_lapse::fable_lapse;
-use super::{End, SPENT, W, WEEK};
+use super::{End, W, WEEK};
 use crate::quota::{EPS, KAPPA_FABLE};
 
-/// One account's cycle, closed at a renewal or at the end of the records.
+/// One account's cycle, closed at a renewal.
 #[derive(Clone, Copy, Debug)]
 pub(in super::super) struct Cycle {
     pub at: i64,
@@ -66,17 +65,11 @@ impl W {
         }
     }
 
-    /// The records end at `end`.
-    pub(super) fn close(&mut self, end: i64) {
-        // the window has not renewed: what Fable could still use of it has
-        // not lapsed (the closed loop counts no lapse at its end either), the
-        // window beyond the spent week is stranded
+    /// The records end: the window has not renewed, so what Fable could
+    /// still use of it has not lapsed (the closed loop counts no lapse at
+    /// its end either); each account's state is read there.
+    pub(super) fn close(&mut self) {
         for a in &self.accs {
-            if a.q.r < SPENT {
-                let stranded = a.q.f.max(0.0) - fable_lapse(&a.q);
-                self.out.fable_stranded += stranded;
-                self.out.cycles.push(Cycle { at: end, id: a.q.id, week: a.q.r, fable: a.q.f.max(0.0), taken: a.taken, taken_reserve: a.taken_reserve, unmet_f: a.unmet_f, lapsed: 0.0, stranded });
-            }
             let beyond = a.q.f.max(0.0) - fable_lapse(&a.q);
             self.out.ends.push(End { id: a.q.id, week: a.q.r, fable: a.q.f.max(0.0), beyond, certain: a.renew >= a.renew_f, taken_reserve: a.taken_reserve, unmet_f: a.unmet_f });
         }

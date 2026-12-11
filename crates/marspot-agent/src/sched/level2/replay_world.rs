@@ -22,12 +22,12 @@
 //!   boundaries say whether the user was at a pane; they decide no
 //!   switch.
 //!
-//! Counted: Fable lapsing at a renewal, the window stranded there and
-//! on accounts whose week is spent at the end, plain use that took what only Fable could use
-//! (`Phi`), week lapsing at a renewal, refusals, every switch.  Fable
-//! lapsing is `fable_lapse`, the closed loop's definition: the window
-//! left capped by the week left.  The window beyond the week is
-//! reported apart as stranded.
+//! Counted: Fable lapsing at a renewal and the window stranded there,
+//! each account's window beyond its week at the end, plain use that
+//! took what only Fable could use (`Phi`), week lapsing at a renewal,
+//! refusals, every switch.  Fable lapsing is `fable_lapse`, the closed
+//! loop's definition: the window left capped by the week left.  The
+//! window beyond the week is reported apart as stranded.
 
 use std::collections::BTreeMap;
 
@@ -43,8 +43,6 @@ use crate::sched::forecast::{Facts, Forecast};
 use crate::quota::{Class, Quant};
 
 pub(super) const WEEK: i64 = 7 * 86_400;
-/// A week this nearly spent at the end strands its Fable window.
-const SPENT: f64 = 0.005;
 /// The recorded replies price at 504 points over the window, the
 /// accounts' readings rose by 540: use the records do not hold (a pane's
 /// subagents, a reply never logged) is spread over all of it.
@@ -178,7 +176,7 @@ fn run_with(fx: &Fx, mode: Mode, hold: bool, priced: bool) -> Out {
             w.use_(now, sid, class, amount * USAGE_SCALE, ctx);
         }
     }
-    w.close(fx.t0 + fx.len);
+    w.close();
     w.out
 }
 

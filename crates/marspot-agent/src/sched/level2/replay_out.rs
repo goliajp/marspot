@@ -10,9 +10,8 @@ use super::cycle::Cycle;
 pub(in super::super) struct Out {
     /// `fable_lapse` at Fable renewals.
     pub fable_lapsed: f64,
-    /// The window left beyond the week at Fable renewals and on accounts
-    /// spent at the end: the week cap stopped it, no Fable use could have
-    /// taken it.
+    /// The window left beyond the week at Fable renewals: the week cap
+    /// stopped it, no Fable use could have taken it.
     pub fable_stranded: f64,
     pub phi_taken: f64,
     /// Other-model use beyond level 1's spare (the reserve Fable was to

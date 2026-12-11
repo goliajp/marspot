@@ -7,15 +7,16 @@ use std::collections::HashMap;
 use super::super::Limits;
 use super::fx::{Fx, fixture, refused_today};
 use super::propose::{most_in_a_day, proposals};
-use super::{Mode, Out, run, run_holding};
+use super::cut_tests::{Reading, at_cuts, over_bar};
+use super::{Mode, Out, run};
 
 const JST: i64 = 9 * 3600;
 
 pub(super) struct Sum {
     /// Fable lapsed (`fable_lapse`) at renewals.
     lapsed: f64,
-    /// The window beyond the week at renewals and on spent accounts at
-    /// the end: other models took the week it needed.
+    /// The window beyond the week at renewals: other models took the
+    /// week it needed.
     stranded: f64,
     /// The stranded window lost for want of what other models took
     /// beyond level 1's spare, the reserve it judged Fable would use, up
@@ -167,12 +168,8 @@ fn detail(o: &Out) {
 }
 
 fn profile(lim: Limits) -> (Fx, Sum) {
-    profile_holding(lim, false)
-}
-
-fn profile_holding(lim: Limits, hold: bool) -> (Fx, Sum) {
     let fx = fixture();
-    let o = run_holding(&fx, Mode::Planner(lim), hold);
+    let o = run(&fx, Mode::Planner(lim));
     let s = sum(&fx, &o);
     report(&fx, lim.profile.word(), &s);
     detail(&o);
@@ -200,15 +197,14 @@ fn sched_replay_the_fixture_reads_as_recorded_and_today_matches_it() {
 
 /// What each profile holds against today's rule on these records until
 /// the scheduler's model replaces the planner: no more refusals than
-/// today's rule in the same world, no more Fable lost in all (lapsed or
-/// stranded) and none more for want of what other models took.  With
+/// today's rule in the same world; its bars on lost Fable are read at
+/// every record cut (`replay_cut_tests`).  With
 /// the Fable window worth 0.528 of a week balanced held half of today's
 /// refusals; at half the week it refuses 11 against 15 (32 moved by
 /// today's rule as recorded), so halving is the model's bar to meet, not
 /// this planner's.
 fn no_worse_than_today(fx: &Fx, name: &str, s: &Sum) {
     refuses_no_more_than_today(fx, name, s);
-    loses_no_more_fable_than_today(fx, name, s);
 }
 
 fn refuses_no_more_than_today(fx: &Fx, name: &str, s: &Sum) {
@@ -218,27 +214,8 @@ fn refuses_no_more_than_today(fx: &Fx, name: &str, s: &Sum) {
     assert!(s.refusals <= refused_today(fx), "{name}: {} refusals against today's {}", s.refusals, refused_today(fx));
 }
 
-fn loses_no_more_fable_than_today(fx: &Fx, name: &str, s: &Sum) {
-    let t = today(fx);
-    println!(
-        "{name} against today's rule: fable lost {:.1} ({:.1} lapsed, {:.1} stranded) against {:.1} ({:.1}, {:.1}), for want of the reserve {:.1} against {:.1}",
-        s.lost(),
-        s.lapsed,
-        s.stranded,
-        t.lost(),
-        t.lapsed,
-        t.stranded,
-        s.lost_reserve,
-        t.lost_reserve
-    );
-    assert!(s.lost() <= t.lost() + 1e-9, "{name}: {:.1} Fable points lost against today's {:.1}", s.lost(), t.lost());
-    assert!(s.lost_reserve <= t.lost_reserve + 1e-9, "{name}: {:.1} Fable points lost for want of the reserve against today's {:.1}", s.lost_reserve, t.lost_reserve);
-}
-
 /// Each profile's bars on these records with the queued bar left out:
-/// no more refusals and no more Fable lost for want of the reserve than
-/// today's rule, for balanced and full no more Fable lost in all either,
-/// and each profile's daily limit on switches where it holds (steady's
+/// no more refusals than today's rule, and each profile's daily limit on switches where it holds (steady's
 /// proposed switches in any 24 hours, full's counted switches a day).  The three tests below
 /// assert the queued bar beside these and are ignored until their queue
 /// row is closed.  One test per profile keeps each inside the runner's
@@ -253,8 +230,6 @@ fn sched_replay_balanced_holds_its_bars_but_the_queued_one() {
 fn sched_replay_steady_holds_its_bars_but_the_queued_one() {
     let (fx, s) = profile(Limits::STEADY);
     refuses_no_more_than_today(&fx, "steady", &s);
-    let t = today(&fx);
-    assert!(s.lost_reserve <= t.lost_reserve + 1e-9, "steady: {:.1} Fable points lost for want of the reserve against today's {:.1}", s.lost_reserve, t.lost_reserve);
     proposes_at_most_the_fleets_day(&fx, &s);
 }
 
@@ -325,22 +300,9 @@ fn sched_replay_balanced_is_no_worse_than_today_and_switches_at_most_sixteen_a_d
     assert!(s.late_per_day.2 <= Limits::BALANCED.fleet_per_day as f64, "{:.1} switches a day", s.late_per_day.2);
 }
 
-/// Balanced's bar on lost Fable, read against today's rule on the same
-/// records in the same run: at most 0.95 of today's.  It replaces a bar
-/// of 20 points recorded on the old replay, which handed the planner
-/// reallocations the shell never makes; there balanced lost 11.7, here
-/// 49.3 against 0.95 x 59.9 = 56.9.
-#[test]
-fn sched_replay_balanced_lapses_at_most_ninety_five_percent_of_today() {
-    let (fx, s) = profile(Limits::BALANCED);
-    let t = today(&fx);
-    println!("balanced Fable lost {:.1} against today's {:.1} (bar {:.1}), for want of the reserve {:.1} against {:.1}", s.lost(), t.lost(), 0.95 * t.lost(), s.lost_reserve, t.lost_reserve);
-    assert!(s.lost() <= 0.95 * t.lost(), "{:.1} against 0.95 of today's {:.1}", s.lost(), t.lost());
-}
-
-/// Steady loses 30.5 Fable points against today's 59.9 since switches
-/// that avert a refusal stopped counting toward the fleet's day (74.4
-/// before, 40.5 on the old replay).
+/// Steady's refusals and daily limit; its Fable bars are read at every
+/// record cut, where it certainly loses 86.9 points at the end of the
+/// records against today's 74.8.
 #[test]
 fn sched_replay_steady_refuses_no_more_than_today_and_plans_eight_a_day() {
     let (fx, s) = profile(Limits::STEADY);
@@ -359,21 +321,18 @@ fn sched_replay_full_never_switches_a_pane_twice_in_an_hour() {
     counts_at_most_the_fleets_day(&s, Limits::FULL);
 }
 
-/// Full's bar on lost Fable, with strict protection's waits made, does
-/// not hold on these records: 16.9 points are lost (27.6 on the old
-/// replay), none lapsed, all stranded.  14.4 of them are P4's window at
-/// its renewal 67 hours in: other models took P4's week (428 6.2 points
-/// of the reserve there, 483 5.7, 441 2.4), but no Fable work on P4 went
-/// unserved in that cycle, so none of it is lost for want of the
-/// reserve.  The other 2.5 are P1's window at its renewal 55 hours in,
-/// where no other model took any of its `Phi`.  Making strict
-/// protection's waits instead of rehearsing them changes neither number.
+/// Full's bar on lost Fable, with strict protection's waits made: at
+/// most 10 points certainly lost, and 10 for want of the reserve, at
+/// every record cut.  Without the waits made full certainly loses 52.7
+/// at the end of the records, 16.9 of it at P4's and P1's renewals.
 #[test]
-#[ignore = "measures Fable lost (lapsed and stranded) against 10 points: 16.9 on these records (0.0 of it for want of the reserve), see the comment"]
+#[ignore = "CC-sched-full-lapse: full certainly loses 51.9/52.1/52.4/52.7 Fable points at cuts -12/-6/-3/0 h against 10"]
 fn sched_replay_full_loses_under_ten() {
-    let (_, s) = profile_holding(Limits::FULL, true);
-    assert!(s.lost() <= 10.0, "{:.1} Fable points lost in all ({:.1} lapsed, {:.1} stranded)", s.lost(), s.lapsed, s.stranded);
-    assert!(s.lost_reserve <= 10.0, "{:.1} Fable points lost for want of what other models took", s.lost_reserve);
+    let rows = at_cuts(Limits::FULL, true);
+    let bar = |of: fn(&Reading) -> f64| -> Vec<(i64, f64, f64, f64)> { rows.iter().map(|(h, t, r)| (*h, of(r), of(t), 10.0)).collect() };
+    let certain = over_bar("full", "certain", &bar(|r| r.certain()));
+    let reserve = over_bar("full", "reserve", &bar(|r| r.reserve));
+    assert!(certain.is_empty() && reserve.is_empty(), "full: certainly lost {certain:?}, for want of the reserve {reserve:?}");
 }
 
 /// The routing table's priced pick placing new and refused panes, each

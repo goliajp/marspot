@@ -130,10 +130,11 @@ fn run_end(r0: f64, renew: i64, renew_f: i64) -> (Fx, Out) {
 /// no Fable use can take it before the window's renewal drops it.  It
 /// falls with the week left, without the cliff of counting it only on
 /// a week nearly spent: weeks of 0.6 and 0.4 points left at the end
-/// leave 0.2 points apart beyond the week, though only the second is
-/// counted stranded today.  A week renewing first frees that window for
-/// Fable use, so it is not certain.  A window renewing inside the
-/// records counts its lapse and stranded window there.
+/// leave 0.2 points apart beyond the week, and neither is counted
+/// stranded, the window not having renewed.  A week renewing first
+/// frees that window for Fable use, so it is not certain.  A window
+/// renewing inside the records counts its lapse and stranded window
+/// there.
 #[test]
 fn sched_replay_the_window_beyond_the_week_at_the_end_is_lost_only_where_the_week_does_not_renew_first() {
     let end = |o: &Out| {
@@ -147,7 +148,7 @@ fn sched_replay_the_window_beyond_the_week_at_the_end_is_lost_only_where_the_wee
     assert!(e_hi.certain && e_lo.certain, "{e_hi:?} {e_lo:?}");
     assert!(near(e_lo.beyond - e_hi.beyond, 0.002), "{e_hi:?} {e_lo:?}");
     assert!(near(hi.fable_stranded, 0.0), "{}", hi.fable_stranded);
-    assert!(near(lo.fable_stranded, KAPPA_FABLE - 0.004), "{}", lo.fable_stranded);
+    assert!(near(lo.fable_stranded, 0.0), "{}", lo.fable_stranded);
     assert!(near(reading(&fx, &lo).end, 100.0 * e_lo.beyond), "{:?}", reading(&fx, &lo));
     // (b) the week renews first: not certain
     let (fx, o) = run_end(0.004, 4 * H, WEEK);
