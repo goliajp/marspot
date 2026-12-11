@@ -11,16 +11,17 @@
 //! Every switch at a rest is tagged with its reason when it is taken
 //! (`loop_rest::onto_lapse`): lapse when, as the accounts read, its
 //! target would leave week to lapse at its next renewal without it.  The
-//! switches tagged lapse in one step are one group, and a group is
-//! lapse-use only when a fork shows it: the run is forked before that
-//! step, the fork holds every pane of the group off its switch until
-//! that switch's target next renews, and the group's targets lapse more
-//! there, summed, than in the run that took it.  Forking a switch alone
-//! lets another pane of its step take its place, so switches that stand
-//! in for each other would all read as averting nothing.  A fork runs to
-//! the last of those renewals only, at most a week; the run is stepped
-//! past its end for the renewals that fall after it.  Ordinary switches
-//! are the rest.
+//! switches tagged lapse onto one account until its next renewal are one
+//! group, across steps, and a group is lapse-use only when a fork shows
+//! it: the run is forked before the step of its first switch, from there
+//! the fork lets no pane switch onto that account at a rest until it
+//! renews (a move a refusal forces may still land there), and the
+//! account lapses more at that renewal than in the run.  Whether an
+//! account's week lapses is settled only when it renews, so every move
+//! onto it before then saves that lapse together; a fork of one switch
+//! alone lets another pane take its place.  A fork runs to that renewal
+//! only, at most a week; the run is stepped past its end for the
+//! renewals that fall after it.  Ordinary switches are the rest.
 //!
 //! The pass rule, per world: J with every lapsed point at one over both
 //! weeks no worse than today's by more than two standard errors of the
@@ -31,10 +32,10 @@
 //! switches are printed and exempt).  It is asserted in every world.
 
 use super::Limits;
+use super::loop_fork::{self, Hold, renew_of};
 use super::loop_kinds::World;
 use super::loop_price::Pricing;
 use super::loop_run::{Loop, Moved};
-use super::loop_fork::{self, Hold, renew_of};
 use super::loop_world::{Policy, WEEK, Week, Weeks, run_weeks};
 
 const TODAY: Policy = Policy::Today { bias: 1.0 };
@@ -48,39 +49,54 @@ fn parts(w: &Week) -> [f64; 9] {
     [100.0 * w.total, 100.0 * w.total_bare, 100.0 * w.lapse_w, w.refusals as f64, w.switches as f64, w.counted as f64, 0.0, 0.0, 0.0]
 }
 
-/// The run of `policy` with both weeks counted, and each switch it took
-/// with whether a fork of its group shows it used week that would have
-/// lapsed.
-fn forked(seed: u64, policy: Policy, world: World) -> (Week, Vec<(Moved, bool)>) {
+/// The switches tagged lapse onto `to` until its renewal at `renew`,
+/// from `first` on, and what lapsed there in the fork that held them.
+struct Group {
+    to: u8,
+    renew: i64,
+    first: i64,
+    lapse: f64,
+    members: Vec<usize>,
+}
+
+/// The run of `policy` with both weeks counted and stepped past the
+/// last renewal a group aims at, its counted weeks, and its groups.
+fn grouped(seed: u64, policy: Policy, world: World) -> (Loop, Week, Vec<Group>) {
     let mut l = Loop::new(seed, Weeks { drive: [policy; 2], from: 0 }, Limits::STEADY, Pricing::Fixed, world);
-    // per group of tagged switches: their indices, and per target with
-    // its next renewal what lapsed there in the fork that held the group
-    let mut groups: Vec<(Vec<usize>, Vec<(u8, i64, f64)>)> = Vec::new();
+    let mut groups: Vec<Group> = Vec::new();
     while !l.done() {
         let snap = l.clone();
         let n = l.moved.len();
         l.step();
-        let group: Vec<usize> = (n..l.moved.len()).filter(|&i| l.moved[i].lapse).collect();
-        if group.is_empty() {
-            continue;
+        for i in (n..l.moved.len()).filter(|&i| l.moved[i].lapse) {
+            let m = l.moved[i];
+            let renew = renew_of(&l, m.to);
+            if let Some(g) = groups.iter_mut().find(|g| g.to == m.to && g.renew == renew) {
+                g.members.push(i);
+                continue;
+            }
+            let (f, _) = loop_fork::held(&snap, &[Hold { k: None, from: 0, to: m.to, renew }]);
+            groups.push(Group { to: m.to, renew, first: m.at, lapse: lapsed(&f, m.to, renew), members: vec![i] });
         }
-        let holds: Vec<Hold> = group.iter().map(|&i| l.moved[i]).map(|m| Hold { k: Some(m.k), from: m.from, to: m.to, renew: renew_of(&l, m.to) }).collect();
-        let (f, _) = loop_fork::held(&snap, &holds);
-        let mut targets: Vec<(u8, i64)> = holds.iter().map(|h| (h.to, h.renew)).collect();
-        targets.sort_unstable();
-        targets.dedup();
-        groups.push((group, targets.into_iter().map(|(to, renew)| (to, renew, lapsed(&f, to, renew))).collect()));
     }
     let week = l.week();
-    let end = groups.iter().flat_map(|g| g.1.iter().map(|t| t.1)).max().unwrap_or(0);
+    let end = groups.iter().map(|g| g.renew).max().unwrap_or(0);
     while l.now <= end {
         l.step();
     }
+    (l, week, groups)
+}
+
+/// The run of `policy` with both weeks counted, and each switch it took
+/// with whether the fork of its group shows it used week that would
+/// have lapsed.
+fn forked(seed: u64, policy: Policy, world: World) -> (Week, Vec<(Moved, bool)>) {
+    let (l, week, groups) = grouped(seed, policy, world);
     let mut out: Vec<(Moved, bool)> = l.moved.iter().take_while(|m| m.at < 2 * WEEK).map(|m| (*m, false)).collect();
-    for (group, targets) in groups {
-        let averted: f64 = targets.iter().map(|&(to, renew, h)| h - lapsed(&l, to, renew)).sum();
-        for i in group {
-            out[i].1 = averted > AVERTS;
+    for g in groups {
+        let used = g.lapse - lapsed(&l, g.to, g.renew) > AVERTS;
+        for i in g.members {
+            out[i].1 = used;
         }
     }
     (week, out)
@@ -163,7 +179,7 @@ fn check(world: World, seeds: &[u64]) -> bool {
 }
 
 #[test]
-#[ignore = "160 two-week runs per world and a fork for every step with a switch tagged lapse; run with --release -- --ignored"]
+#[ignore = "160 two-week runs per world and a fork for every renewal that switches tagged lapse aim at; run with --release -- --ignored"]
 fn sched_level2_closed_loop_check_b() {
     let seeds: Vec<u64> = (1000..1020).chain(7000..7020).collect();
     let mut all = true;
@@ -214,23 +230,19 @@ fn stepping_past_the_end_counts_nothing_more() {
 }
 
 #[test]
-fn a_group_fork_holds_every_switch_of_its_step() {
-    let mut l = Loop::new(1000, Weeks { drive: [PLANNER; 2], from: 0 }, Limits::STEADY, Pricing::Fixed, World::BASE);
-    let (snap, n) = loop {
-        assert!(!l.done(), "no step with two switches at a rest in the run");
-        let (snap, n) = (l.clone(), l.moved.len());
-        l.step();
-        if l.moved.len() >= n + 2 {
-            break (snap, n);
+fn a_group_is_every_tagged_switch_onto_its_target_until_it_renews() {
+    let (l, _, groups) = grouped(1000, PLANNER, World::BASE);
+    let tagged: Vec<usize> = (0..l.moved.len()).filter(|&i| l.moved[i].lapse && l.moved[i].at < 2 * WEEK).collect();
+    let mut seen: Vec<usize> = groups.iter().flat_map(|g| g.members.iter().copied()).collect();
+    seen.sort_unstable();
+    assert_eq!(seen, tagged, "the groups do not hold each tagged switch once");
+    for g in &groups {
+        assert_eq!(l.moved[g.members[0]].at, g.first);
+        for &i in &g.members {
+            let m = l.moved[i];
+            assert!(m.to == g.to && m.at >= g.first && m.at < g.renew, "switch {i} onto {} at {} is outside the group onto {} until {}", m.to, m.at, g.to, g.renew);
         }
-    };
-    let holds: Vec<Hold> = l.moved[n..].iter().map(|m| Hold { k: Some(m.k), from: m.from, to: m.to, renew: snap.now + STEP_AHEAD }).collect();
-    let (forked, _) = loop_fork::held(&snap, &holds);
-    for h in &holds {
-        let k = h.k.expect("a pane");
-        assert!(!forked.moved[n..].iter().any(|x| x.k == k && x.to == h.to && x.at <= h.renew), "pane {k} went onto {} while held", h.to);
+        assert!(!groups.iter().any(|h| !std::ptr::eq(g, h) && h.to == g.to && h.renew == g.renew), "two groups onto {} until {}", g.to, g.renew);
     }
+    assert!(groups.iter().any(|g| g.members.iter().any(|&i| l.moved[i].at > g.first)), "no group spans two steps in the run");
 }
-
-/// A hold this long past the step it starts at.
-const STEP_AHEAD: i64 = 3600;
