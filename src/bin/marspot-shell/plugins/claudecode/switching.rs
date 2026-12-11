@@ -100,6 +100,15 @@ impl ClaudecodePlugin {
             result.sessions_seen.contains(sid) && (out_for(*sid, m, judged(*sid, marks.marked(*sid))) || refused_timed::released(host, t, *sid, m))
         });
         let mut view = self.view_for(result);
+        // a move told on an earlier pass holds room on its target from the
+        // pass's first choice, not only from its own turn in the order
+        for (sid, t) in &self.stranded {
+            if let Some((to, _)) = t.told
+                && !result.helpers.is_helper(*sid)
+            {
+                view.placed(*sid, to);
+            }
+        }
         let mut plan = self.plan_pass(result, &rooms, usage, &view.tokens, judged, out_for);
         self.say_short(host, &plan);
         result.publish_resting();

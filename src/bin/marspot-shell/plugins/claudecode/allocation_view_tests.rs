@@ -8,6 +8,7 @@ use marspot::cc_usage::{CcAccount, CcModelLimit, CcUsage};
 
 use super::*;
 use crate::plugins::allocation::replay::replay;
+use crate::plugins::allocation::{FIVE_H, FiveHour};
 use crate::plugins::claudecode::allocation_inputs::{PaneIn, accounts_of};
 use crate::plugins::claudecode::rooms::rooms_for;
 
@@ -131,4 +132,120 @@ fn allocation_view_for_click_keeps_the_last_scans_panes() {
     assert_eq!(v.accounts, last.accounts);
     let none = View::for_click(NOW, accounts_of(&mails, &[], &usage, NOW), None);
     assert!(none.panes.is_empty());
+}
+
+/// The accounts as the view read them 36 s before P11's panes were told
+/// to move on 2026-12-10: P1 and P6 at their last percent, renewing in
+/// 5.2 h and 7.2 h; P11 and P12 shut by their five-hour windows, P12's
+/// renewing in under three minutes; the rest spent.
+fn herd_accounts() -> Vec<Quant> {
+    let five = |renews_h: f64| Some(FiveHour { left: 0.0, renews_h, full: 0.29 });
+    let q = |id: u8, r: f64, f: f64, t: f64, open: bool, five: Option<FiveHour>| Quant { id, r, f, t, tf: t, open, stale: false, five };
+    vec![
+        q(1, 0.01, 0.345, 5.213, true, None),
+        q(2, 0.0, 0.18, 71.2, false, None),
+        q(3, 0.0, 0.0, 55.2, false, None),
+        q(4, 0.0, 0.315, 17.2, false, None),
+        q(5, 0.0, 0.06, 148.2, false, None),
+        q(6, 0.01, 0.315, 7.213, true, None),
+        q(7, 0.0, 0.06, 102.2, false, None),
+        q(8, 0.0, 0.0, 127.2, false, None),
+        q(9, 0.0, 0.0, 76.2, false, None),
+        q(10, 0.0, 0.14, 109.2, false, None),
+        q(11, 0.48, 0.32, 158.2, false, five(1.547)),
+        q(12, 0.74, 0.35, 148.2, false, five(0.046)),
+    ]
+}
+
+/// The eleven panes P11 sent away, with the speeds the scan had measured
+/// (weeks an hour, Fable part) and whether each runs Fable.
+const HERD: [(u64, f64, f64, bool); 11] = [
+    (428, 0.015_402, 0.011_276, false),
+    (432, 0.000_817, 0.0, false),
+    (437, 0.006_532, 0.000_018, false),
+    (479, 0.027_290, 0.021_559, true),
+    (481, 0.002_152, 0.000_465, false),
+    (482, 0.002_880, 0.0, false),
+    (483, 0.002_635, 0.000_442, false),
+    (488, 0.011_526, 0.001_764, false),
+    (611, 0.008_822, 0.004_451, true),
+    (614, 0.009_760, 0.001_221, false),
+    (1298, 0.006_922, 0.000_342, false),
+];
+
+fn herd_class(fable: bool) -> Class {
+    if fable { Class::Restricted } else { Class::Plain }
+}
+
+/// Every pane still on P11 chosen for in one pass, in order, each move
+/// counted where it went before the next choice; the panes moved.
+fn herd_pass(view: &mut View, rooms: &[(u8, Room)]) -> Vec<(u64, u8)> {
+    let mut moved = Vec::new();
+    for (sid, _, _, fable) in HERD {
+        if view.panes.iter().any(|p| p.0 == sid && p.1 != 11) {
+            continue;
+        }
+        if let (Move::To(to), _) = view.must_move(rooms, sid, 11, herd_class(fable)) {
+            view.placed(sid, to);
+            moved.push((sid, to));
+        }
+    }
+    moved
+}
+
+/// No account a pane was sent to refuses any of its panes within
+/// `MUST_LAST_H` hours at their speeds.
+fn assert_every_target_lasts(view: &View, rooms: &[(u8, Room)], targets: &[u8]) {
+    let accounts = view.judged(rooms);
+    let loads = view.loads(&accounts, None);
+    for t in targets {
+        let i = accounts.iter().position(|q| q.id == *t).unwrap();
+        let o = waste::forecast(&accounts[i], &loads[i], None, Some(KAPPA_FABLE), MUST_LAST_H);
+        for c in [Class::Plain, Class::Restricted] {
+            let out = o.out(c).filter(|_| loads[i].of(c) > EPS);
+            assert!(out.is_none_or(|h| h >= MUST_LAST_H), "P{t} refuses its {c:?} panes after {out:?} h with {:?}", loads[i]);
+        }
+    }
+}
+
+/// 2026-12-10: P11's five-hour window ran out under eleven panes.  The
+/// core named P1, at its last percent, for each of them (nothing else
+/// was open), and they were refused there within 14-44 s, moved to P6,
+/// refused again within 10 s, and moved a third time to P12 once its
+/// window renewed.  A target now has to carry the pane on top of every
+/// pane already sent there for `MUST_LAST_H`: on the first pass only the
+/// slowest pane fits on P1 or P6 and the others wait on P11; when P12
+/// opens it takes the panes its five-hour window carries, and no target
+/// runs out under the panes sent to it, so none of them moves twice.
+#[test]
+fn allocation_view_refused_panes_go_only_where_they_last_with_the_panes_sent_before_them() {
+    let feed: Vec<CcAccount> = (1..=12).map(|n| row(n, if matches!(n, 1 | 6 | 12) { "allowed" } else { "rejected" }, 0.5, NOW + 50 * 3600, 0.5)).collect();
+    let (_, rooms) = scene(feed, Vec::new());
+    let panes: Vec<PaneRow> = HERD.iter().map(|(sid, rate, _, fable)| (*sid, 11, herd_class(*fable), *rate, false)).collect();
+    let fable = HERD.iter().map(|(sid, _, a, _)| (*sid, *a)).collect();
+    let mut view = View { accounts: herd_accounts(), b_f: 0.041_97, b_n: 0.058_44, panes, rest: IdMap::default(), rule: Rule::waste(0), tokens: IdMap::default(), fable, fixed: Vec::new(), left: IdMap::default(), spread: Vec::new() };
+    // the core alone still names an account at its last percent
+    let alone = view.by_hand(&rooms, 428, 11, Class::Plain, None).map(|(t, _)| t);
+    assert!(matches!(alone, Some(1 | 6)), "{alone:?}");
+
+    let first = herd_pass(&mut view, &rooms);
+    assert_eq!(first.iter().map(|m| m.0).collect::<Vec<_>>(), vec![432], "only the slowest pane lasts on P1 or P6: {first:?}");
+    assert_every_target_lasts(&view, &rooms, &[1, 6]);
+    assert_eq!(view.must_move(&rooms, 428, 11, Class::Plain).0, Move::Hold(NOWHERE), "the hold a pane with nowhere to go already gets");
+
+    // P12's window renews: a full one runs from now
+    view.accounts[11].open = true;
+    view.accounts[11].five = Some(FiveHour { left: 0.29, renews_h: FIVE_H, full: 0.29 });
+    let second = herd_pass(&mut view, &rooms);
+    // 0.284 of a window over five hours carries 0.0568 weeks an hour: 483 would make it 0.0569
+    let to_p12: Vec<(u64, u8)> = [428, 437, 479, 481, 482].into_iter().map(|sid| (sid, 12)).collect();
+    assert_eq!(second, to_p12, "P12 takes what its window carries, the rest wait");
+    let on_p12: f64 = view.panes.iter().filter(|p| p.1 == 12).map(|p| p.3).sum();
+    assert!(on_p12 <= 0.29 / FIVE_H, "{on_p12} weeks an hour on P12");
+    assert_every_target_lasts(&view, &rooms, &[1, 6, 12]);
+    // no pane is sent a second time
+    let mut sids: Vec<u64> = first.iter().chain(&second).map(|m| m.0).collect();
+    sids.sort_unstable();
+    sids.dedup();
+    assert_eq!(sids.len(), first.len() + second.len());
 }

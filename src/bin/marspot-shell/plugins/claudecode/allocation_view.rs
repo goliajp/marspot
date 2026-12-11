@@ -24,7 +24,7 @@ use crate::plugins::allocation::notice::stranded;
 use crate::plugins::allocation::replay::{Inputs, Kind, Rule, Why};
 use crate::plugins::allocation::waste;
 use crate::plugins::allocation::speed::default_rate;
-use crate::plugins::allocation::{Class, KAPPA_FABLE, Quant};
+use crate::plugins::allocation::{Class, EPS, KAPPA_FABLE, Quant};
 use crate::host::published::Published;
 
 /// Why a pane that has to move stays where it is.
@@ -221,11 +221,26 @@ impl View {
     /// inputs that chose it when the core chose it.  When no account
     /// read can take it, an account whose reading is missing for it
     /// is last before staying.
+    ///
+    /// A target is only one that carries the pane on top of every pane
+    /// there and sent there this pass for `MUST_LAST_H` (`carried_by`).  The
+    /// core ranks an account that would refuse within that horizon after
+    /// one that would not, but still names it when nothing else is open,
+    /// and a pass of refused panes then all land on an account at its
+    /// last percent that refuses them within a minute (2026-12-10: eleven
+    /// panes off P11, to P1, to P6, to P12 in three minutes).
     pub(super) fn must_move(&self, rooms: &[(u8, Room)], sid: u64, from: u8, class: Class) -> (Move, Option<Inputs>) {
         let inputs = self.inputs(rooms, sid, from, class, MUST_LAST_H);
         let plan = inputs.plan();
         if let Some((to, _)) = inputs.decide_by(&plan, self.rule) {
-            return (Move::To(to), Some(inputs));
+            if carried_by(&inputs, to) {
+                return (Move::To(to), Some(inputs));
+            }
+            // the core's own inputs would replay to the account passed over
+            let lasting = waste::pick(&inputs.accounts, &inputs.loads, inputs.mover, Some(from), inputs.kappa, MUST_LAST_H, &self.rule.params(), |q| carried_by(&inputs, q.id));
+            if let Some(to) = lasting {
+                return (Move::To(to), None);
+            }
         }
         let others: Vec<Quant> = inputs.accounts.iter().filter(|q| q.id != from).cloned().collect();
         let why = if let Some(to) = unread_last(rooms, from, class) {
@@ -259,14 +274,17 @@ impl View {
     /// (`kind` says why), logged next to today's choice `today`; `None`
     /// unless the table is live and its account has not refused the pane
     /// for `model`, the model it is judged as (its own cap counts for any
-    /// model, not only Fable).
+    /// model, not only Fable), and carries the pane with the panes there
+    /// and sent there this pass for `MUST_LAST_H`, as today's choice must.
     pub(super) fn routed(&self, rooms: &[(u8, Room)], kind: &'static str, sid: u64, from: u8, class: Class, model: Option<&str>, today: Option<u8>) -> Option<Move> {
         let now = super::rooms::unix_now();
         let (line, live) = super::allocation_route::shadow_pane(kind, sid, class, self.rate_of(sid, class), Some(from), today, now);
         marspot::lx_info!("sched.route.shadow", &line);
         let dir = super::quota::helper_pick::events_dir();
         let by = Caller { dir: &dir, kind, sid, class, today, did: "move" };
-        let to = live.used_if(|t| rooms.iter().any(|(n, r)| *n == t && !r.refused_for(model)), now, &by)?;
+        let inputs = self.inputs(rooms, sid, from, class, MUST_LAST_H);
+        let fits = |t: u8| rooms.iter().any(|(n, r)| *n == t && !r.refused_for(model)) && carried_by(&inputs, t);
+        let to = live.used_if(fits, now, &by)?;
         Some(Move::To(to))
     }
 
@@ -277,6 +295,21 @@ impl View {
         let to = waste::pick(&inputs.accounts, &inputs.loads, inputs.mover, Some(from), inputs.kappa, MUST_LAST_H, &self.rule.params(), |q| allowed.contains(&q.id))?;
         Some((to, inputs))
     }
+}
+
+/// Account `to` of `i` carries `i.mover` on top of its load for
+/// `MUST_LAST_H`: run forward with the mover at its speeds, neither the
+/// mover nor a class of the panes there that would be served that long
+/// without it is refused sooner.  The forecast counts the renewals and
+/// the five-hour window inside the horizon.  An account `i` holds no
+/// reading of carries nothing.
+fn carried_by(i: &Inputs, to: u8) -> bool {
+    let Some(k) = i.accounts.iter().position(|q| q.id == to) else { return false };
+    let (q, load, m) = (&i.accounts[k], &i.loads[k], i.mover);
+    let with = waste::forecast(q, load, Some((m, MUST_LAST_H)), i.kappa, MUST_LAST_H);
+    let without = waste::forecast(q, load, None, i.kappa, MUST_LAST_H);
+    let short = |o: &waste::Outcome, c: Class| o.out(c).is_some_and(|h| h < MUST_LAST_H);
+    !short(&with, m.class) && [Class::Plain, Class::Restricted].into_iter().all(|c| load.of(c) <= EPS || short(&without, c) || !short(&with, c))
 }
 
 /// An account the feed covers but gives no reading of what bounds a
