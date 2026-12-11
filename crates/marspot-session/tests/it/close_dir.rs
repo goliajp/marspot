@@ -13,13 +13,18 @@ fn sid(n: u64) -> u64 {
     crate::support::id_base() + 4700 + n
 }
 
-/// Session `sid(n)`, printing without end.
-fn flooding(sandbox: &mut Sandbox, n: u64) -> (Session, SessionRegions) {
+/// Sessions started from now on print without end.
+fn flood_shell(sandbox: &mut Sandbox) {
     use std::os::unix::fs::PermissionsExt;
     let script = sandbox.path().join("flood.sh");
     std::fs::write(&script, "#!/bin/sh\nexec /usr/bin/yes READY\n").unwrap();
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
     sandbox.env.set("SHELL", &script);
+}
+
+/// Session `sid(n)`, printing without end.
+fn flooding(sandbox: &mut Sandbox, n: u64) -> (Session, SessionRegions) {
+    flood_shell(sandbox);
     let (s, regions) = Session::spawn_named(bin(), COLS, ROWS, sid(n));
     let pid = s.pid() as i32;
     wait(10.0, "the registry entry", || read_session_entry(sid(n)).is_ok_and(|e| e.pid == pid));
@@ -80,6 +85,30 @@ fn close_nobody_asked_for_keeps_the_dir_and_the_screen() {
         assert!(session_dir(sid(13)).join(file).exists(), "{file}");
     }
     regions.delete();
+}
+
+/// A hangup sent the moment the entry names the shell, as a machine
+/// shutting down sends it to a pane that has just started, keeps the
+/// screen too: the session takes the signal before it names its shell.
+#[test]
+fn close_nobody_asked_for_right_after_the_shell_is_named_keeps_the_screen() {
+    use std::os::unix::process::ExitStatusExt;
+    let mut sandbox = Sandbox::new();
+    flood_shell(&mut sandbox);
+    for n in 21..=40 {
+        let (mut s, regions) = Session::spawn_named(bin(), COLS, ROWS, sid(n));
+        let pid = s.pid() as i32;
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        // no pause between the looks: the hangup goes as soon as it can
+        while !read_session_entry(sid(n)).is_ok_and(|e| e.pid == pid && e.shell_child_pid > 1) {
+            assert!(std::time::Instant::now() < until, "session {n}'s entry never named its shell");
+        }
+        ends_on(&mut s, libc::SIGHUP);
+        let status = s.child.try_wait().unwrap().unwrap();
+        assert_eq!(status.signal(), None, "session {n} was killed by the hangup instead of taking it: {status:?}");
+        assert!(session_dir(sid(n)).join("state.bin").exists(), "session {n} saved its screen");
+        regions.delete();
+    }
 }
 
 /// The mark came too late for the main loop to act on it: the image

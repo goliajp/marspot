@@ -445,6 +445,13 @@ fn main() {
     // L2-forwarded keystrokes, so the main loop sleeps in a single
     // place until there's real work.
     let (ev_tx, ev_rx): (Sender<SessionEvent>, Receiver<SessionEvent>) = mpsc::channel();
+    // SIGTERM and SIGHUP become events on the main loop; see
+    // `signal_events`.  Armed before the entry names the shell, which
+    // tells every reader the pane has started: a hangup sent from then
+    // on is taken, never the default kill that saves no state.bin.
+    // Best-effort: if installing fails the L3 still runs, and a signal
+    // ends it without saving state.bin.
+    let armed = signal_events::install(ev_tx.clone());
     let mut readers = ControlReaders::new().expect("a socket pair to stop the control readers with");
 
     // Shared grid framebuffer first — it defines the geometry. When L2
@@ -612,10 +619,6 @@ fn main() {
     );
     regions::attach_side_regions(frames.shm(), &mut session);
 
-    // SIGTERM and SIGHUP become events on the main loop; see
-    // `signal_events`.  Best-effort: if installing fails the L3 still
-    // runs, and a signal ends it without saving state.bin.
-    let armed = signal_events::install(ev_tx.clone());
     if resumed && signal_events::drop_pending_sigterm() {
         lx_event!(
             "L3_EXECV_PENDING_SIGTERM_DROPPED",

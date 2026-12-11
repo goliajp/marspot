@@ -30,4 +30,4 @@
 
 shell   = "0.7.1611"  # a rest move needs the target's five-hour windows to carry it past the renewal
 core    = "0.12.991"  # the id hasher notes snapshot row numbers come from the same user's L3
-session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock
+session = "0.11.567"  # a hangup sent once the entry names the shell is taken, not the default kill
