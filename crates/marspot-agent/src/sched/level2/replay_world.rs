@@ -32,8 +32,8 @@
 use std::collections::BTreeMap;
 
 use super::exec::{NOTICE_S, Watched};
-use cycle::Cycle;
 use fx::{Ev, Fx};
+pub(super) use out::{End, Look, Out};
 use super::route::Routing;
 use crate::sched::drive::Planner;
 use super::{Kind, Limits};
@@ -95,66 +95,6 @@ pub(super) struct P {
     pub noticed_exempt: bool,
     /// The last recorded boundary with the user at it.
     pub user_at: Option<i64>,
-}
-
-/// What one run did; quota in weeks.
-#[derive(Debug, Default)]
-pub(super) struct Out {
-    /// `fable_lapse` at Fable renewals.
-    pub fable_lapsed: f64,
-    /// The window left beyond the week at Fable renewals and on accounts
-    /// spent at the end: the week cap stopped it, no Fable use could have
-    /// taken it.
-    pub fable_stranded: f64,
-    pub phi_taken: f64,
-    /// Other-model use beyond level 1's spare (the reserve Fable was to
-    /// use), and `Phi` taken while another open account had other-model room.
-    pub reserve_taken: f64,
-    /// A Fable pane's other-model use beyond the spare where no account
-    /// held both its classes.
-    pub unavoidable: f64,
-    pub phi_taken_room: f64,
-    /// The reserve taken, by account and pane.
-    pub taken_by: BTreeMap<(u8, u64), f64>,
-    /// Other-model use held back by strict protection's waits.
-    pub waited: f64,
-    pub week_lapsed: f64,
-    /// Planned switches: when, pane, from, to, kind, whether it averts a refusal soon.
-    pub planned: Vec<(i64, u64, u8, u8, Kind, bool)>,
-    pub refusals: Vec<(i64, u8, u64)>,
-    /// Every change of account: when, the pane.
-    pub moves: Vec<(i64, u64)>,
-    pub notices: usize,
-    pub unmet: f64,
-    pub full: usize,
-    pub cycles: Vec<Cycle>,
-    /// The executor's answers on open windows: wait, notify, switch.
-    pub diag: [usize; 3],
-    /// By pane, over passes: with a watched switch, re-targeted, dropped,
-    /// its deadline put later, a notice left for another target, and the
-    /// committed switches ended for their gain and for any other reason.
-    pub churn: BTreeMap<u64, [usize; 7]>,
-    /// Passes run, and what the executor saw of each watched switch at
-    /// each of its looks.
-    pub passes: usize,
-    pub looks: Vec<Look>,
-}
-
-/// One watched switch at one look of the executor: the pass that handed
-/// it over, whether the executor would act on it now (its window open,
-/// the pane on `from`, not stalled, nobody at it), whether the fleet's
-/// daily limit held it there, and whether it was made there.
-#[derive(Clone, Copy, Debug, Default)]
-pub(super) struct Look {
-    pub pass: usize,
-    pub at: i64,
-    pub sid: u64,
-    pub from: u8,
-    pub to: u8,
-    pub exempt: bool,
-    pub act: bool,
-    pub capped: bool,
-    pub made: bool,
 }
 
 /// One committed switch whose window the last pass left open.
@@ -334,6 +274,11 @@ pub(super) mod fx;
 mod use_;
 #[path = "replay_cycle.rs"]
 mod cycle;
+#[path = "replay_out.rs"]
+mod out;
+#[cfg(test)]
+#[path = "replay_cut_tests.rs"]
+mod cut_tests;
 #[cfg(test)]
 #[path = "replay_tests.rs"]
 mod tests;

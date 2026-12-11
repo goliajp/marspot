@@ -11,7 +11,7 @@ use super::{Mode, Out, run, run_holding};
 
 const JST: i64 = 9 * 3600;
 
-struct Sum {
+pub(super) struct Sum {
     /// Fable lapsed (`fable_lapse`) at renewals.
     lapsed: f64,
     /// The window beyond the week at renewals and on spent accounts at
@@ -31,29 +31,29 @@ struct Sum {
     /// Planned switches the fleet's daily limit counts (not averting a refusal soon).
     counted: usize,
     moves: usize,
-    refusals: usize,
+    pub refusals: usize,
     /// Planned switches and refusals before the first recorded boundary.
     early: (usize, usize),
     /// From the first recorded boundary on, a day: planned switches,
     /// those the fleet's limit counts, and every change of account.
-    late_per_day: (f64, f64, f64),
+    pub late_per_day: (f64, f64, f64),
     /// Most switches the planner proposed in any 24 hours, before the
     /// executor's daily limit held any back: not exempt, exempt; and the
     /// most it made in any 24 hours.
-    proposed_day: (usize, usize),
-    planned_day: usize,
+    pub proposed_day: (usize, usize),
+    pub planned_day: usize,
     /// Switches proposed, not exempt and exempt, and of them those the
     /// daily limit held back and that were never made.
     proposed: (usize, usize),
-    held: (usize, usize),
+    pub held: (usize, usize),
     /// Most planned switches of one pane in one JST day, and of every change.
     pane_day: usize,
     pane_day_all: usize,
     /// Changes of account of one pane less than an hour apart, planned
     /// switches and refusals alike.
-    within_hour: usize,
+    pub within_hour: usize,
     notices: usize,
-    full: usize,
+    pub full: usize,
 }
 
 fn per_pane_day(v: impl Iterator<Item = (i64, u64)>) -> usize {
@@ -64,7 +64,7 @@ fn per_pane_day(v: impl Iterator<Item = (i64, u64)>) -> usize {
     m.values().copied().max().unwrap_or(0)
 }
 
-fn sum(fx: &Fx, o: &Out) -> Sum {
+pub(super) fn sum(fx: &Fx, o: &Out) -> Sum {
     let props = proposals(&o.looks);
     let mut within_hour = 0;
     for (k, a) in o.moves.iter().enumerate() {
@@ -102,7 +102,7 @@ fn sum(fx: &Fx, o: &Out) -> Sum {
 
 impl Sum {
     /// Every Fable point lost: lapsed or stranded.
-    fn lost(&self) -> f64 {
+    pub(super) fn lost(&self) -> f64 {
         self.lapsed + self.stranded
     }
 }

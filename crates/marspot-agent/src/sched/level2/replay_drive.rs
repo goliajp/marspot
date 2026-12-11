@@ -13,7 +13,7 @@ use super::fx::Bound;
 use super::input::ATTENDED_S;
 use super::super::route::{Newcomer, RefusedTo, Routing};
 use super::super::{H2, Input, Kind, Limits};
-use super::{Look, W, Watch};
+use super::{Look, Mode, W, Watch};
 use crate::quota::choose::{MUST_LAST_H, Mover};
 use crate::quota::replay::Kind as Decision;
 use crate::quota::waste::{self, PARAMS};
@@ -63,6 +63,10 @@ impl W {
             self.out.churn.entry(*sid).or_default()[if *why == "gain gone" { 5 } else { 6 }] += 1;
         }
         let watch = self.planner.watch(&ran, &input, now, &mut Vec::new());
+        // a soft day lets counted switches run past the fleet's day by design
+        let counted = r.plan.switches.iter().filter(|s| s.order == 0 && !s.exempt).count();
+        // today's rule hands no plan over: its shadow passes are not counted
+        self.out.over_quota += usize::from(matches!(self.mode, Mode::Planner(_)) && lim.past_day == 0.0 && counted > input.fleet_left);
         let watch: Vec<Watch> = watch.into_iter().map(|w| Watch { sid: w.sid, from: w.from, to: w.to, w: w.w }).collect();
         self.churn(&watch);
         self.watch = watch;

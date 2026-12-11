@@ -1,7 +1,9 @@
 //! Fable lapsing in the replay counted as the closed loop counts it
 //! (`fable_lapse`), and the Fable lost for want of the reserve other
-//! models took, shown on one account.
+//! models took, shown on one account; the window beyond the week at the
+//! end of the records.
 
+use super::cut_tests::reading;
 use super::cycle::Cycle;
 use super::fx::{Ev, Fx};
 use super::{Mode, Out, WEEK, run};
@@ -112,4 +114,49 @@ fn sched_replay_the_reserve_taken_costs_fable_only_where_it_strands_the_window()
     assert!(near(stopped_o.unmet, 0.0) && near(stopped.unmet_f, 0.0), "the Fable pane was served while it ran: {stopped:?}");
     assert!(stopped.stranded > 0.0 && stopped.taken_reserve > 0.0, "{stopped:?}");
     assert!(near(stopped.for_want_of_reserve(), 0.0), "{stopped:?}");
+}
+
+/// One account with week `r0` and a full window, renewing at `renew` and
+/// `renew_f`, an idle plain pane on it, three hours of records.
+fn run_end(r0: f64, renew: i64, renew_f: i64) -> (Fx, Out) {
+    let mut fx = Fx { t0: 0, len: 3 * H, step: 300, start: vec![(1, r0, KAPPA_FABLE, renew, renew_f)], bounds_from: i64::MAX, ..Fx::default() };
+    fx.events = vec![(0, Ev::Bind(7, 1, Class::Plain))];
+    let o = run(&fx, Mode::Actual);
+    (fx, o)
+}
+
+/// The window beyond the week at the end of the records is lost for
+/// certain only where the week does not renew before the window: then
+/// no Fable use can take it before the window's renewal drops it.  It
+/// falls with the week left, without the cliff of counting it only on
+/// a week nearly spent: weeks of 0.6 and 0.4 points left at the end
+/// leave 0.2 points apart beyond the week, though only the second is
+/// counted stranded today.  A week renewing first frees that window for
+/// Fable use, so it is not certain.  A window renewing inside the
+/// records counts its lapse and stranded window there.
+#[test]
+fn sched_replay_the_window_beyond_the_week_at_the_end_is_lost_only_where_the_week_does_not_renew_first() {
+    let end = |o: &Out| {
+        assert_eq!(o.ends.len(), 1, "{:?}", o.ends);
+        o.ends[0]
+    };
+    // (a) week and window renew together beyond the records
+    let (fx, hi) = run_end(0.006, WEEK, WEEK);
+    let (_, lo) = run_end(0.004, WEEK, WEEK);
+    let (e_hi, e_lo) = (end(&hi), end(&lo));
+    assert!(e_hi.certain && e_lo.certain, "{e_hi:?} {e_lo:?}");
+    assert!(near(e_lo.beyond - e_hi.beyond, 0.002), "{e_hi:?} {e_lo:?}");
+    assert!(near(hi.fable_stranded, 0.0), "{}", hi.fable_stranded);
+    assert!(near(lo.fable_stranded, KAPPA_FABLE - 0.004), "{}", lo.fable_stranded);
+    assert!(near(reading(&fx, &lo).end, 100.0 * e_lo.beyond), "{:?}", reading(&fx, &lo));
+    // (b) the week renews first: not certain
+    let (fx, o) = run_end(0.004, 4 * H, WEEK);
+    let r = reading(&fx, &o);
+    assert!(!end(&o).certain && r.end == 0.0 && r.end_every > 0.0, "{r:?} {:?}", o.ends);
+    // (c) the window renews inside the records, the week a week out
+    let (_, o) = run_end(0.1, WEEK, 2 * H);
+    let c = *o.cycles.iter().find(|c| c.at == 2 * H).expect("the Fable renewal");
+    assert!(c.lapsed + c.stranded > 0.0, "{c:?}");
+    assert!(near(o.lost_inside, c.lapsed + c.stranded), "{} against {c:?}", o.lost_inside);
+    assert!(!end(&o).certain, "{:?}", o.ends);
 }

@@ -1,8 +1,9 @@
 //! An account's cycle closing: at its renewals, and at the end of the
-//! records for an account whose week is spent.
+//! records for an account whose week is spent; every account's state at
+//! the end of the records.
 
 use super::super::fable_lapse::fable_lapse;
-use super::{SPENT, W, WEEK};
+use super::{End, SPENT, W, WEEK};
 use crate::quota::{EPS, KAPPA_FABLE};
 
 /// One account's cycle, closed at a renewal or at the end of the records.
@@ -50,6 +51,7 @@ impl W {
             if now >= a.renew_f {
                 self.out.fable_lapsed += lapsed;
                 self.out.fable_stranded += stranded;
+                self.out.lost_inside += lapsed + stranded;
                 a.q.f = KAPPA_FABLE;
                 a.renew_f += WEEK;
             }
@@ -75,6 +77,8 @@ impl W {
                 self.out.fable_stranded += stranded;
                 self.out.cycles.push(Cycle { at: end, id: a.q.id, week: a.q.r, fable: a.q.f.max(0.0), taken: a.taken, taken_reserve: a.taken_reserve, unmet_f: a.unmet_f, lapsed: 0.0, stranded });
             }
+            let beyond = a.q.f.max(0.0) - fable_lapse(&a.q);
+            self.out.ends.push(End { id: a.q.id, week: a.q.r, fable: a.q.f.max(0.0), beyond, certain: a.renew >= a.renew_f, taken_reserve: a.taken_reserve, unmet_f: a.unmet_f });
         }
     }
 }
