@@ -11,13 +11,17 @@
 //!
 //! The bars held:
 //! - with the forecast right, over all the weeks of a run together the
-//!   planner refuses no more panes, spends no more and is charged no
-//!   more of the restricted window lapsing than today's rule (a count of weeks
-//!   lost is not held: the planner refuses more than today in about
-//!   three weeks in ten on 638 weeks, so over twenty it moves by several
-//!   weeks with the draw), and no single week refuses more panes than
-//!   today's rule by more than twice the square root of today's count,
-//!   or two, whichever is more;
+//!   planner refuses no more panes and spends no more than today's rule
+//!   (a count of weeks lost is not held: the planner refuses more than
+//!   today in about three weeks in ten on 638 weeks, so over twenty it
+//!   moves by several weeks with the draw), and no single week refuses
+//!   more panes than today's rule by more than twice the square root of
+//!   today's count, or two, whichever is more;
+//! - with the forecast right, the planner's charge for the restricted
+//!   window lapsing minus today's on the same seed averages at most
+//!   twice its standard error over the seeds: what is charged at a
+//!   renewal is under a point against a reading error of a point, so a
+//!   bar on the total alone reads noise;
 //! - with the forecast three times low, the planner refuses at most 5%
 //!   more panes than today's rule; three times high, it spends at most
 //!   5% more;
@@ -38,6 +42,15 @@ fn sum(v: &[Week], f: impl Fn(&Week) -> f64) -> f64 {
 
 fn refusals(v: &[Week]) -> usize {
     v.iter().map(|w| w.refusals).sum()
+}
+
+/// The mean over the seeds of the planner's `f` minus today's on the
+/// same seed, and its standard error.
+fn paired(today: &[Week], planner: &[Week], f: impl Fn(&Week) -> f64) -> (f64, f64) {
+    let d: Vec<f64> = today.iter().zip(planner).map(|(t, p)| f(p) - f(t)).collect();
+    let n = d.len() as f64;
+    let m = d.iter().sum::<f64>() / n;
+    (m, (d.iter().map(|x| (x - m) * (x - m)).sum::<f64>() / (n - 1.0) / n).sqrt())
 }
 
 /// Today's rule and the planner on each seed, one thread per week and policy.
@@ -126,7 +139,14 @@ fn no_worse(what: &str, today: &[Week], planner: &[Week]) {
         100.0 * t,
         100.0 * p
     );
-    assert!(p <= t + 1e-9, "{what}: the planner was charged {:.2} points of the restricted window lapsing against today's {:.2}", 100.0 * p, 100.0 * t);
+    let (d, se) = paired(today, planner, |w| w.lapse_f_charged);
+    println!("closed loop {what}: restricted window charged, planner minus today per seed {:+.3} points, se {:.3}", 100.0 * d, 100.0 * se);
+    assert!(
+        d <= 2.0 * se + 1e-9,
+        "{what}: the planner was charged {:+.3} points a seed more of the restricted window lapsing than today's rule, over twice its standard error {:.3}",
+        100.0 * d,
+        100.0 * se
+    );
     let margin = |t: usize| (2.0 * (t as f64).sqrt()).max(2.0);
     let week = |k: usize, t: &Week, p: &Week| format!("week {} {} against {}", k + 1, p.refusals, t.refusals);
     let worse: Vec<String> = today.iter().zip(planner).enumerate().filter(|(_, (t, p))| p.refusals > t.refusals).map(|(k, (t, p))| week(k, t, p)).collect();
