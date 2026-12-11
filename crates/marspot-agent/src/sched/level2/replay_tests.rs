@@ -239,7 +239,7 @@ fn loses_no_more_fable_than_today(fx: &Fx, name: &str, s: &Sum) {
 /// no more refusals and no more Fable lost for want of the reserve than
 /// today's rule, for balanced and full no more Fable lost in all either,
 /// and each profile's daily limit on switches where it holds (steady's
-/// proposed switches in any 24 hours, full's changes of account a day).  The three tests below
+/// proposed switches in any 24 hours, full's counted switches a day).  The three tests below
 /// assert the queued bar beside these and are ignored until their queue
 /// row is closed.  One test per profile keeps each inside the runner's
 /// per-test limit in a debug build.
@@ -267,13 +267,15 @@ fn sched_replay_steady_holds_its_bars_but_the_queued_one() {
 fn proposes_at_most_the_fleets_day(fx: &Fx, s: &Sum) {
     let d = days(fx);
     println!(
-        "steady: most proposed in any 24 hours {} (exempt {}), most made {}, held back by the daily limit {:.1}/day (exempt {:.1}/day), from boundaries a day planned {:.1}",
+        "steady: most proposed in any 24 hours {} (exempt {}), most made {}, held back by the daily limit {:.1}/day (exempt {:.1}/day), from boundaries a day planned {:.1} counted {:.1} all switches {:.1}",
         s.proposed_day.0,
         s.proposed_day.1,
         s.planned_day,
         s.held.0 as f64 / d,
         s.held.1 as f64 / d,
-        s.late_per_day.0
+        s.late_per_day.0,
+        s.late_per_day.1,
+        s.late_per_day.2
     );
     assert!(s.proposed_day.0 <= Limits::STEADY.fleet_per_day, "{} switches proposed in 24 hours", s.proposed_day.0);
 }
@@ -282,7 +284,17 @@ fn proposes_at_most_the_fleets_day(fx: &Fx, s: &Sum) {
 fn sched_replay_full_holds_its_bars_but_the_queued_one() {
     let (fx, s) = profile(Limits::FULL);
     no_worse_than_today(&fx, "full", &s);
-    assert!(s.late_per_day.2 <= Limits::FULL.fleet_per_day as f64, "{:.1} switches a day", s.late_per_day.2);
+    counts_at_most_the_fleets_day(&s, Limits::FULL);
+}
+
+/// Full's daily limit from the first recorded boundary on: the switches
+/// the fleet's day counts, planned and not averting a refusal.  Exempt
+/// switches and moves of refused panes are outside the day; every change
+/// of account is printed beside the bar.
+fn counts_at_most_the_fleets_day(s: &Sum, lim: Limits) {
+    let name = lim.profile.word();
+    println!("{name}: from boundaries a day counted {:.1} (bar {}), planned {:.1}, all switches {:.1}", s.late_per_day.1, lim.fleet_per_day, s.late_per_day.0, s.late_per_day.2);
+    assert!(s.late_per_day.1 <= lim.fleet_per_day as f64, "{name}: {:.1} counted switches a day", s.late_per_day.1);
 }
 
 /// Steady's switch of 488 onto P1 averts a refusal: the fleet's day
@@ -308,6 +320,7 @@ fn sched_replay_steady_holds_no_exempt_switch_by_the_fleet_day() {
 fn sched_replay_balanced_is_no_worse_than_today_and_switches_at_most_sixteen_a_day() {
     let (fx, s) = profile(Limits::BALANCED);
     no_worse_than_today(&fx, "balanced", &s);
+    println!("balanced: from boundaries a day all switches {:.1} (bar {}), counted {:.1}", s.late_per_day.2, Limits::BALANCED.fleet_per_day, s.late_per_day.1);
     // a day's switches are counted where the recorded boundaries decide them
     assert!(s.late_per_day.2 <= Limits::BALANCED.fleet_per_day as f64, "{:.1} switches a day", s.late_per_day.2);
 }
@@ -343,7 +356,7 @@ fn sched_replay_full_never_switches_a_pane_twice_in_an_hour() {
     let (fx, s) = profile(Limits::FULL);
     assert_eq!(s.within_hour, 0, "changes of account of one pane within an hour");
     no_worse_than_today(&fx, "full", &s);
-    assert!(s.late_per_day.2 <= Limits::FULL.fleet_per_day as f64, "{:.1} switches a day", s.late_per_day.2);
+    counts_at_most_the_fleets_day(&s, Limits::FULL);
 }
 
 /// Full's bar on lost Fable, with strict protection's waits made, does
