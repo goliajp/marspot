@@ -141,15 +141,16 @@ fn no_worse(what: &str, today: &[Week], planner: &[Week]) {
 }
 
 /// The bar on each week's refusals with the forecast right, `weeks`
-/// from `loop_streams::refusals` (see the module's text).
-fn weeks_no_worse(what: &str, today: &[Week], planner: &[Week], weeks: &[Vec<(usize, usize)>]) {
-    let close: Vec<usize> = weeks.iter().enumerate().filter(|(_, r)| r.len() > loop_streams::FIRST as usize).map(|(k, _)| k + 1).collect();
+/// from `loop_streams::refusals`, the first of them week `first` (see
+/// the module's text).
+fn weeks_no_worse(what: &str, first: usize, today: &[Week], planner: &[Week], weeks: &[Vec<(usize, usize)>]) {
+    let close: Vec<usize> = weeks.iter().enumerate().filter(|(_, r)| r.len() > loop_streams::FIRST as usize).map(|(k, _)| first + k).collect();
     println!("closed loop {what}: weeks run on {} streams, the rest on {}: {close:?}", loop_streams::STREAMS, loop_streams::FIRST);
     let mut over = Vec::new();
     for (k, runs) in weeks.iter().enumerate() {
-        assert_eq!(runs[0], (today[k].refusals, planner[k].refusals), "{what}: week {} stream 0 is not the week's own run", k + 1);
+        assert_eq!(runs[0], (today[k].refusals, planner[k].refusals), "{what}: week {} stream 0 is not the week's own run", first + k);
         let (d, se) = mean_se(&runs.iter().map(|&(t, p)| p as f64 - t as f64).collect::<Vec<_>>());
-        let line = format!("week {} planner minus today {d:+.2} refusals, se {se:.2}, over {} streams", k + 1, runs.len());
+        let line = format!("week {} planner minus today {d:+.2} refusals, se {se:.2}, over {} streams", first + k, runs.len());
         println!("closed loop {what}: {line}");
         if d > 2.0 * se + 1e-9 {
             over.push(line);
@@ -171,14 +172,18 @@ fn high_held(what: &str, today: &[Week], planner: &[Week]) {
 }
 
 fn right(what: &str, seeds: std::ops::Range<u64>, shell: bool) {
-    let (t, p) = closed(what, seeds.clone(), 1.0, 1.0, shell);
+    let (t, p) = closed(what, seeds, 1.0, 1.0, shell);
     no_worse(what, &t, &p);
-    right_weeks(what, seeds, shell, &t, &p);
 }
 
-fn right_weeks(what: &str, seeds: std::ops::Range<u64>, shell: bool, t: &[Week], p: &[Week]) {
-    let weeks = loop_streams::refusals(seeds, Policy::Today { bias: 1.0 }, Policy::Planner { bias: 1.0, short: 1.0, shell });
-    weeks_no_worse(what, t, p, &weeks);
+/// The per-week bar on `seeds`, whose first is week `first` of the run.
+/// A run's twenty weeks are checked five at a time: all twenty in one
+/// test passed ten minutes in a debug build on the GitHub Linux runner.
+fn right_weeks(what: &str, seeds: std::ops::Range<u64>, first: usize, shell: bool) {
+    let (today, planner) = (Policy::Today { bias: 1.0 }, Policy::Planner { bias: 1.0, short: 1.0, shell });
+    let (t, p) = both(seeds.clone(), today, planner);
+    let weeks = loop_streams::refusals(seeds, today, planner);
+    weeks_no_worse(what, first, &t, &p, &weeks);
 }
 
 fn wrong(what: &str, seeds: std::ops::Range<u64>, bias: f64, short: f64, shell: bool) {
@@ -192,6 +197,26 @@ fn sched_level2_closed_loop_against_today_twenty_weeks() {
 }
 
 #[test]
+fn sched_level2_closed_loop_weeks_1_to_5_on_streams() {
+    right_weeks("weeks 1-20", 1000..1005, 1, false);
+}
+
+#[test]
+fn sched_level2_closed_loop_weeks_6_to_10_on_streams() {
+    right_weeks("weeks 1-20", 1005..1010, 6, false);
+}
+
+#[test]
+fn sched_level2_closed_loop_weeks_11_to_15_on_streams() {
+    right_weeks("weeks 1-20", 1010..1015, 11, false);
+}
+
+#[test]
+fn sched_level2_closed_loop_weeks_16_to_20_on_streams() {
+    right_weeks("weeks 1-20", 1015..1020, 16, false);
+}
+
+#[test]
 fn sched_level2_closed_loop_hold_out_twenty_weeks() {
     let (t, p) = closed("hold-out weeks 1-20", 7000..7020, 1.0, 1.0, false);
     no_worse("hold-out weeks 1-20", &t, &p);
@@ -200,8 +225,7 @@ fn sched_level2_closed_loop_hold_out_twenty_weeks() {
 #[test]
 #[ignore = "CC-sched-holdout-week17: week 17 refuses 1.62 panes over today's on 24 streams, se 0.43"]
 fn sched_level2_closed_loop_hold_out_each_week_on_streams() {
-    let (t, p) = closed("hold-out weeks 1-20", 7000..7020, 1.0, 1.0, false);
-    right_weeks("hold-out weeks 1-20", 7000..7020, false, &t, &p);
+    right_weeks("hold-out weeks 1-20", 7000..7020, 1, false);
 }
 
 #[test]
@@ -218,6 +242,7 @@ fn sched_level2_closed_loop_with_the_forecast_three_times_low() {
 #[ignore = "eight weeks driven tick by tick as the shell: minutes in a debug build; run with --release -- --ignored"]
 fn sched_level2_closed_loop_driven_as_the_shell() {
     right("as the shell drives it, weeks 1-8", 1000..1008, true);
+    right_weeks("as the shell drives it, weeks 1-8", 1000..1008, 1, true);
 }
 
 #[test]
