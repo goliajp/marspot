@@ -175,3 +175,10 @@ slow-timeout = { period = "60s", terminate-after = 10 }
 [[profile.default.overrides]]
 filter = 'package(marspot-agent) & test(/^sched::level2::replay_world::/)'
 slow-timeout = { period = "30s", terminate-after = 4 }
+
+# The group verdict test runs two two-week closed loops on one seed, one
+# after the other: inside the minute on mini2, past it on both GitHub
+# runners (debug build beside the suite); three minutes still ends a hang.
+[[profile.default.overrides]]
+filter = 'package(marspot-agent) & test(=sched::level2::loop_checkb_tests::a_group_verdict_reaches_every_member)'
+slow-timeout = { period = "30s", terminate-after = 6 }
