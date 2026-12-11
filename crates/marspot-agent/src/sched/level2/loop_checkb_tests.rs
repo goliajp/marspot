@@ -10,13 +10,17 @@
 //!
 //! Every switch at a rest is tagged with its reason when it is taken
 //! (`loop_rest::onto_lapse`): lapse when, as the accounts read, its
-//! target would leave week to lapse at its next renewal without it.  A
-//! tagged switch is lapse-use only when a fork shows it: the run is
-//! forked before the step that took it, the fork holds the pane off that
-//! switch until the target's next renewal, and the target lapses more
-//! there than in the run that took it.  A fork runs to that renewal
-//! only, at most a week; the run is stepped past its end for the
-//! renewals that fall after it.  Ordinary switches are the rest.
+//! target would leave week to lapse at its next renewal without it.  The
+//! switches tagged lapse in one step are one group, and a group is
+//! lapse-use only when a fork shows it: the run is forked before that
+//! step, the fork holds every pane of the group off its switch until
+//! that switch's target next renews, and the group's targets lapse more
+//! there, summed, than in the run that took it.  Forking a switch alone
+//! lets another pane of its step take its place, so switches that stand
+//! in for each other would all read as averting nothing.  A fork runs to
+//! the last of those renewals only, at most a week; the run is stepped
+//! past its end for the renewals that fall after it.  Ordinary switches
+//! are the rest.
 //!
 //! The pass rule, per world: J with every lapsed point at one over both
 //! weeks no worse than today's by more than two standard errors of the
@@ -30,7 +34,8 @@ use super::Limits;
 use super::loop_kinds::World;
 use super::loop_price::Pricing;
 use super::loop_run::{Loop, Moved};
-use super::loop_world::{Policy, STEP, WEEK, Week, Weeks, run_weeks};
+use super::loop_fork::{self, Hold, renew_of};
+use super::loop_world::{Policy, WEEK, Week, Weeks, run_weeks};
 
 const TODAY: Policy = Policy::Today { bias: 1.0 };
 const PLANNER: Policy = Policy::Planner { bias: 1.0, short: 1.0, shell: false };
@@ -44,34 +49,39 @@ fn parts(w: &Week) -> [f64; 9] {
 }
 
 /// The run of `policy` with both weeks counted, and each switch it took
-/// with whether a fork shows it used week that would have lapsed.
+/// with whether a fork of its group shows it used week that would have
+/// lapsed.
 fn forked(seed: u64, policy: Policy, world: World) -> (Week, Vec<(Moved, bool)>) {
     let mut l = Loop::new(seed, Weeks { drive: [policy; 2], from: 0 }, Limits::STEADY, Pricing::Fixed, world);
-    // per tagged switch: its index, when its target renews next, what
-    // lapsed there in the fork that held it
-    let mut held: Vec<(usize, i64, f64)> = Vec::new();
+    // per group of tagged switches: their indices, and per target with
+    // its next renewal what lapsed there in the fork that held the group
+    let mut groups: Vec<(Vec<usize>, Vec<(u8, i64, f64)>)> = Vec::new();
     while !l.done() {
         let snap = l.clone();
         let n = l.moved.len();
         l.step();
-        for (i, m) in l.moved.iter().enumerate().skip(n).filter(|(_, m)| m.lapse) {
-            let renew = l.acc.iter().find(|a| a.0.id == m.to).expect("its target").1;
-            let mut f = snap.clone();
-            f.panes[m.k].held = (renew + STEP, m.from, m.to);
-            while f.now <= renew {
-                f.step();
-            }
-            held.push((i, renew, lapsed(&f, m.to, renew)));
+        let group: Vec<usize> = (n..l.moved.len()).filter(|&i| l.moved[i].lapse).collect();
+        if group.is_empty() {
+            continue;
         }
+        let holds: Vec<Hold> = group.iter().map(|&i| l.moved[i]).map(|m| Hold { k: Some(m.k), from: m.from, to: m.to, renew: renew_of(&l, m.to) }).collect();
+        let (f, _) = loop_fork::held(&snap, &holds);
+        let mut targets: Vec<(u8, i64)> = holds.iter().map(|h| (h.to, h.renew)).collect();
+        targets.sort_unstable();
+        targets.dedup();
+        groups.push((group, targets.into_iter().map(|(to, renew)| (to, renew, lapsed(&f, to, renew))).collect()));
     }
     let week = l.week();
-    let end = held.iter().map(|h| h.1).max().unwrap_or(0);
+    let end = groups.iter().flat_map(|g| g.1.iter().map(|t| t.1)).max().unwrap_or(0);
     while l.now <= end {
         l.step();
     }
     let mut out: Vec<(Moved, bool)> = l.moved.iter().take_while(|m| m.at < 2 * WEEK).map(|m| (*m, false)).collect();
-    for (i, renew, h) in held {
-        out[i].1 = h - lapsed(&l, out[i].0.to, renew) > AVERTS;
+    for (group, targets) in groups {
+        let averted: f64 = targets.iter().map(|&(to, renew, h)| h - lapsed(&l, to, renew)).sum();
+        for i in group {
+            out[i].1 = averted > AVERTS;
+        }
     }
     (week, out)
 }
@@ -153,7 +163,7 @@ fn check(world: World, seeds: &[u64]) -> bool {
 }
 
 #[test]
-#[ignore = "160 two-week runs per world and a fork for every switch tagged lapse; run with --release -- --ignored"]
+#[ignore = "160 two-week runs per world and a fork for every step with a switch tagged lapse; run with --release -- --ignored"]
 fn sched_level2_closed_loop_check_b() {
     let seeds: Vec<u64> = (1000..1020).chain(7000..7020).collect();
     let mut all = true;
@@ -202,3 +212,25 @@ fn stepping_past_the_end_counts_nothing_more() {
     assert!(l.renewed.len() > renewed, "no account renewed in the day past the end");
     assert_eq!(l.week(), end);
 }
+
+#[test]
+fn a_group_fork_holds_every_switch_of_its_step() {
+    let mut l = Loop::new(1000, Weeks { drive: [PLANNER; 2], from: 0 }, Limits::STEADY, Pricing::Fixed, World::BASE);
+    let (snap, n) = loop {
+        assert!(!l.done(), "no step with two switches at a rest in the run");
+        let (snap, n) = (l.clone(), l.moved.len());
+        l.step();
+        if l.moved.len() >= n + 2 {
+            break (snap, n);
+        }
+    };
+    let holds: Vec<Hold> = l.moved[n..].iter().map(|m| Hold { k: Some(m.k), from: m.from, to: m.to, renew: snap.now + STEP_AHEAD }).collect();
+    let (forked, _) = loop_fork::held(&snap, &holds);
+    for h in &holds {
+        let k = h.k.expect("a pane");
+        assert!(!forked.moved[n..].iter().any(|x| x.k == k && x.to == h.to && x.at <= h.renew), "pane {k} went onto {} while held", h.to);
+    }
+}
+
+/// A hold this long past the step it starts at.
+const STEP_AHEAD: i64 = 3600;

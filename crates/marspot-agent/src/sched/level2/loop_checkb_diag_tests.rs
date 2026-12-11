@@ -13,18 +13,15 @@
 
 use super::Limits;
 use super::loop_diag::{self, REFUSED, SWITCHES};
+use super::loop_fork::{self, Hold, renew_of};
 use super::loop_kinds::World;
 use super::loop_price::Pricing;
 use super::loop_run::Loop;
-use super::loop_world::{Policy, STEP, WEEK, Weeks, speeds};
+use super::loop_world::{Policy, WEEK, Weeks, speeds};
 use super::loop_wrong::{self, OUT, PLANS};
 
 const TODAY: Policy = Policy::Today { bias: 1.0 };
 const PLANNER: Policy = Policy::Planner { bias: 1.0, short: 1.0, shell: false };
-
-fn renew_of(l: &Loop, id: u8) -> i64 {
-    l.acc.iter().find(|a| a.0.id == id).expect("account").1
-}
 
 fn r_of(l: &Loop, id: u8) -> f64 {
     l.acc.iter().find(|a| a.0.id == id).expect("account").0.r
@@ -61,15 +58,8 @@ struct Group {
 /// The fork from `snap` holding every resting switch onto `to` until
 /// `renew`; a refusal's move may still land there.
 fn group_fork(snap: &Loop, to: u8, renew: i64, first: i64) -> Group {
-    let mut f = snap.clone();
-    for p in &mut f.panes {
-        p.held = (renew + STEP, 0, to);
-    }
-    let n0 = f.moved.len();
-    while f.now <= renew {
-        f.step();
-    }
-    Group { to, renew, first, lapse: lapsed(&f, to, renew), n: f.moved.len() - n0 }
+    let (f, n) = loop_fork::held(snap, &[Hold { k: None, from: 0, to, renew }]);
+    Group { to, renew, first, lapse: lapsed(&f, to, renew), n }
 }
 
 fn one(seed: u64, world: World, policy: Policy, name: &str) {
@@ -102,14 +92,10 @@ fn one(seed: u64, world: World, policy: Policy, name: &str) {
             if !groups.iter().any(|g| g.to == m.to && g.renew == renew) {
                 groups.push(group_fork(&snap, m.to, renew, m.at));
             }
-            let mut f = snap.clone();
-            f.panes[m.k].held = (renew + STEP, m.from, m.to);
-            let fn0 = f.moved.len();
-            while f.now <= renew {
-                f.step();
-            }
+            let fn0 = snap.moved.len();
+            let (f, made) = loop_fork::held(&snap, &[Hold { k: Some(m.k), from: m.from, to: m.to, renew }]);
             let onto: Vec<_> = f.moved[fn0..].iter().filter(|x| x.to == m.to && x.at < renew).collect();
-            forks.push(Fork { i, renew, lapse: lapsed(&f, m.to, renew), others: onto.iter().filter(|x| x.k != m.k).count(), same_pane: onto.iter().any(|x| x.k == m.k), n: f.moved.len() - fn0 });
+            forks.push(Fork { i, renew, lapse: lapsed(&f, m.to, renew), others: onto.iter().filter(|x| x.k != m.k).count(), same_pane: onto.iter().any(|x| x.k == m.k), n: made });
         }
     }
     let sw = SWITCHES.with(|s| s.take());
