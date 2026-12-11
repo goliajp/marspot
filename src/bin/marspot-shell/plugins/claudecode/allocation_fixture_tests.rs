@@ -187,7 +187,8 @@ fn run_with(fixture: &str, live: bool, framed: bool) -> (String, Vec<Frame>) {
         let snap = w.snapshot(now, &tx);
         let held: IdMap<u64, Hold> = snap.panes.iter().map(|p| (p.sid, Hold { child: Some(!p.resting), timer: Some(false), helpers: false, focus: false, claude_pid: 0, typed_at: None })).collect();
         a.set_live(live, now);
-        let mut lines = a.observe(&snap);
+        let mut lines = a.read_turns(&snap, &held);
+        lines.extend(a.observe(&snap));
         lines.extend(a.record_more(&snap, &held));
         for l in fc.scan(&a.events, &snap.live, now).into_iter().flatten() {
             lines.push(("sched.forecast", l));
