@@ -1,111 +1,56 @@
-//! The replay's planner: what each pass reads, as the shell builds it,
-//! and the executor at each recorded boundary.
+//! The replay's planner as the shell drives it: each pass on the input
+//! the shell's own code assembles (`replay_input`), the switches it
+//! hands over decided by the shell's executor.
 //!
-//! A pane counts at pane level once half an hour old; its level is its
-//! measured speed (three-hour half-life), its high band the shell's
-//! default multipliers.  A switch costs what this machine measured for
-//! the context the pane's last reply read.  Level 1 reads the recorded
-//! restricted use so far in six-hour buckets, their highest as the
-//! prudent rate.  Background work is not modelled: nothing is lost by a
-//! switch after a notice, and no pane holds long background work.
+//! Background work is not modelled: nothing is lost by a switch, and
+//! what a switch rewrites is not drawn from the account it lands on.
 
-use super::super::standing::{Ended, INERTIA};
-use crate::sched::drive::planner::WATCH_CAP;
-use crate::sched::drive::{Obs, watches};
-use super::super::exec::boundary::{self as exec, Boundary, Would};
-use super::super::loop_price::{self, MEASURED, Pricing};
+use crate::sched::drive::notices::{holds, until};
+use crate::sched::drive::{self, Obs, planner};
+use super::super::exec::boundary::CLEAN_S;
+use super::super::exec::{self, At, Watched, Would};
 use super::fx::Bound;
+use super::input::ATTENDED_S;
 use super::super::route::{Newcomer, RefusedTo, Routing};
-use super::super::{Account, H2, Input, Kind, Limits, Pane};
-use super::{W, WEEK, Watch};
+use super::super::{H2, Input, Kind, Limits};
+use super::{W, Watch};
 use crate::quota::choose::{MUST_LAST_H, Mover};
 use crate::quota::replay::Kind as Decision;
 use crate::quota::waste::{self, PARAMS};
 use crate::quota::{Class, KAPPA_FABLE, Load, RHO0};
-use crate::sched::level1::{self, World};
+use crate::sched::forecast::Boundary;
 
-const PRICING: Pricing = Pricing::Context(MEASURED);
-const YOUNG_S: i64 = 1800;
 const DAY_S: i64 = 86_400;
-/// Clean rests an hour before a pane has an hour of boundaries.
-const CLEAN_PER_H: f64 = 0.09;
 
 fn high_of(class: Class) -> f64 {
     if class == Class::Restricted { 2.5 } else { 1.5 }
 }
 
-impl W<'_> {
-    pub(super) fn speeds(&self, sid: u64, now: i64) -> [f64; 2] {
-        let p = &self.panes[&sid];
-        let (f, n, _) = p.used.rate_or_default(now, p.class);
-        [f, n]
-    }
-
-    fn clean_per_h(&self, sid: u64, now: i64) -> f64 {
-        let p = &self.panes[&sid];
-        let h = (now - p.first_at.max(self.fx.bounds_from)) as f64 / 3600.0;
-        // as the forecast does, a pane with no clean rest of its own reads the fleet's rate
-        if h < 1.0 || p.clean == 0 { CLEAN_PER_H } else { f64::from(p.clean) / h }
-    }
-
-    /// One pass at `now`: a full search when a trigger is due, else the
-    /// standing plan re-timed; the routing table and the watched
+impl W {
+    /// One pass at `now`, as the shell's scan runs it: the input read,
+    /// the speeds calibrated, a full search when a trigger is due, else
+    /// the standing plan re-timed; the routing table and the watched
     /// switches from what it leaves.
     pub(super) fn pass(&mut self, now: i64, lim: Limits) {
-        let quants: Vec<_> = self.accs.iter().map(|a| a.q.clone()).collect();
-        let mut young = [0.0; 2];
-        let mut panes = Vec::new();
-        let sids: Vec<u64> = self.panes.keys().copied().collect();
-        for sid in sids {
-            let sp = self.speeds(sid, now);
-            let p = &self.panes[&sid];
-            if now - p.first_at < YOUNG_S {
-                young = [young[0] + sp[0], young[1] + sp[1]];
-                continue;
-            }
-            let hours = |at: i64| (now - at) as f64 / 3600.0;
-            let since = p.moved_at.map_or(f64::INFINITY, hours);
-            let ctx = if p.ctx > 0 { p.ctx } else { loop_price::FIXED_CTX };
-            let planned = |span: i64| p.planned.iter().filter(|t| now - **t < span).count();
-            panes.push(Pane {
-                sid,
-                on: p.on,
-                restricted: p.class == Class::Restricted,
-                speed: sp,
-                high: [sp[0] * 2.5, sp[1] * 1.5],
-                low: [sp[0] * 0.3, sp[1] * 0.6],
-                mean: sp,
-                rewrite: loop_price::cost(PRICING, p.class, ctx),
-                lost_work: 0.0,
-                clean_per_h: self.clean_per_h(sid, now),
-                long_background: false,
-                earliest_h: (lim.dwell_h - since).clamp(0.0, H2),
-                left: p.left.map(|(id, at)| (id, lim.dwell_h - hours(at))),
-                barred: Default::default(),
-                switches_left: lim.switches_left(planned(WEEK), planned(DAY_S)),
-                disturb_left: 4,
-                attended: p.user_at.is_some_and(|t| now - t < 3600),
-            });
-        }
-        let demand = [panes.iter().map(|p| p.speed[0]).sum::<f64>() + young[0], panes.iter().map(|p| p.speed[1]).sum::<f64>() + young[1]];
-        let buckets: Vec<f64> = self.hours_r.chunks_exact(6).map(|c| c.iter().sum::<f64>() / 6.0).collect();
-        let prudent = buckets.iter().copied().fold(demand[0], f64::max);
-        let world = World { accounts: &quants, window_full: KAPPA_FABLE, demand, prudent, buckets: &buckets, offers: &[], closures: &[], last_pi: None };
-        let l1 = level1::plan(&world);
+        let Some((mut b, l1)) = self.read(now, &lim) else {
+            self.watch.clear();
+            self.planner.deadlines.passed();
+            return;
+        };
         for (a, s) in self.accs.iter_mut().zip(&l1.spare) {
             a.spare = *s;
         }
-        let accounts: Vec<Account> = quants.iter().enumerate().map(|(j, q)| Account { q: q.clone(), spare: l1.spare[j], price: l1.price[j].unwrap_or([0.0; 2]), renewed: false }).collect();
-        // a switch that averts a refusal soon does not count against the fleet's day
-        let day = self.out.planned.iter().filter(|x| now - x.0 < DAY_S && !x.5).count();
-        self.notices.retain(|t| now - t < 3600);
-        // the records' bars were set with every profile weighing a change of
-        // structure at the default inertia, not the profile's own
-        let plan_lim = Limits { inertia: INERTIA, ..lim };
-        let input = Input { accounts: &accounts, panes: &panes, young, window_full: KAPPA_FABLE, pi: lim.pi(l1.pi), fleet_left: lim.fleet_per_day.saturating_sub(day), notices_left: lim.notices_per_hour.saturating_sub(self.notices.len()), stale_feed: false, limits: plan_lim };
+        let quants: Vec<_> = b.accounts.iter().map(|x| x.q.clone()).collect();
+        let asked: Vec<f64> = quants.iter().map(|q| b.panes.iter().filter(|p| p.on == q.id).map(|p| p.speed[0] + p.speed[1]).sum()).collect();
+        let (f, _) = self.planner.calibrate(now, &quants, &asked, b.stale_feed);
+        planner::scale(&mut b.panes, f);
+        let input = Input { accounts: &b.accounts, panes: &b.panes, young: b.young, window_full: KAPPA_FABLE, pi: b.pi, fleet_left: b.fleet_left, notices_left: lim.notices_per_hour, stale_feed: b.stale_feed, limits: lim };
         self.waits = super::super::guard::waits(&input);
-        // the pass as the shell's planner runs it
-        let ran = self.planner.pass(&Obs { now, input: &input, refused: self.refused, offers: 0, outside: &[], digest: Some(now as u64), today: None });
+        // the pass as the shell's planner runs it: told switches and windows about to open are held
+        let told: Vec<(u64, u8, i64)> = self.panes.iter().filter_map(|(sid, p)| p.noticed.map(|(at, to)| (*sid, to, until(at)))).collect();
+        let held: Vec<drive::Watch> = self.watch.iter().map(|w| drive::Watch { sid: w.sid, from: w.from, to: w.to, w: w.w }).collect();
+        self.planner.hold(&holds(told, &held, now));
+        let ran = self.planner.pass(&Obs { now, input: &input, refused: self.refused, offers: 0, outside: &b.outside, digest: Some(now as u64), today: None });
         self.refused = false;
         self.out.full += usize::from(ran.due.is_some());
         let Some(r) = &ran.done else {
@@ -113,86 +58,107 @@ impl W<'_> {
             self.planner.deadlines.passed();
             return;
         };
-        // unlike the shell, the replay's executor also watches a pane whose
-        // switch this pass ended: the records' bars were set that way
-        let watch = watches(&r.plan, &input, &Ended::default(), now, WATCH_CAP, &mut self.planner.deadlines, &mut Vec::new());
-        self.watch = watch.into_iter().map(|w| Watch { sid: w.sid, from: w.from, to: w.to, w: w.w }).collect();
+        for (sid, why) in &r.ended.cancelled {
+            self.out.churn.entry(*sid).or_default()[if *why == "gain gone" { 5 } else { 6 }] += 1;
+        }
+        let watch = self.planner.watch(&ran, &input, now, &mut Vec::new());
+        let watch: Vec<Watch> = watch.into_iter().map(|w| Watch { sid: w.sid, from: w.from, to: w.to, w: w.w }).collect();
+        self.churn(&watch);
+        self.watch = watch;
         let table = Routing::of(&input, &r.plan);
-        self.table = Some(if self.priced {
-            let scen = level1::scenarios(&world, level1::Band::DEFAULT);
-            table.priced(&scen.now_price, &scen.price)
-        } else {
-            table
+        self.table = Some(match l1.scen.as_ref().filter(|_| self.priced) {
+            Some(scen) => table.priced(&scen.now_price, &scen.price),
+            None => table,
         });
     }
 
-    /// Before the first recorded boundary: a pane at rest takes its
-    /// committed switch once the window is open.
-    pub(super) fn take_at_rest(&mut self, now: i64) {
-        let open: Vec<Watch> = self.watch.iter().copied().filter(|w| w.w.open_at <= now).collect();
-        for w in open {
-            let ready = self.panes.get(&w.sid).is_some_and(|p| p.on == w.from && !p.busy && !p.stalled);
-            if ready && self.open(w.to) {
-                self.switch(now, w.sid, w.to, Some((Kind::Clean, w.w.exempt)));
-                self.planner.switched();
+    /// How the watched switches moved from the last pass's to `new`, by
+    /// pane: passes watched, re-targeted, dropped, deadline put later
+    /// for the same target, and a notice left for a target no longer watched.
+    fn churn(&mut self, new: &[Watch]) {
+        for o in &self.watch {
+            let c = self.out.churn.entry(o.sid).or_default();
+            match new.iter().find(|n| n.sid == o.sid && n.from == o.from) {
+                None => c[2] += 1,
+                Some(n) if n.to != o.to => c[1] += 1,
+                Some(n) => c[3] += usize::from(n.w.dead_at > o.w.dead_at),
+            }
+        }
+        for n in new {
+            let c = self.out.churn.entry(n.sid).or_default();
+            c[0] += 1;
+            let left = self.panes.get(&n.sid).and_then(|p| p.noticed).is_some_and(|x| x.1 != n.to);
+            c[4] += usize::from(left);
+        }
+    }
+
+    /// The shell's executor at `at` on every watched switch whose
+    /// window is open: the live decision, with the ladder at the step
+    /// that switches unattended panes.  A pane with the user at it is
+    /// neither told nor switched, and one already told is told the switch
+    /// is off; a pane not yet told is not told once the day's switches
+    /// are made.  The records hold no keystrokes: nobody types at a
+    /// deadline.
+    pub(super) fn execute(&mut self, at: i64, lim: &Limits) {
+        for w in self.watch.clone() {
+            let Some(p) = self.panes.get_mut(&w.sid).filter(|p| p.on == w.from && !p.stalled) else { continue };
+            if w.w.open_at > at {
+                continue;
+            }
+            let told = p.noticed.filter(|n| n.1 == w.to);
+            if p.user_at.is_some_and(|t| at - t < ATTENDED_S) {
+                p.noticed = None;
+                continue;
+            }
+            let others = self.panes.iter().filter(|(sid, p)| **sid != w.sid && p.noticed.is_some()).count();
+            let today = self.out.planned.iter().filter(|x| at - x.0 < DAY_S).count() + others;
+            if told.is_none() && today >= lim.fleet_per_day {
+                continue;
+            }
+            let watched = Watched { noticed_at: told.map(|n| n.0), ..w.w };
+            let would = exec::decide(&watched, &At { at, typed_at: None });
+            self.out.diag[match would { Would::Wait => 0, Would::Notify => 1, Would::Switch => 2 }] += 1;
+            match would {
+                Would::Switch if self.open(w.to) => self.switch(at, w.sid, w.to, Some((Kind::Notice, w.w.exempt))),
+                Would::Notify => {
+                    self.panes.get_mut(&w.sid).expect("the pane").noticed = Some((at, w.to));
+                    self.out.notices += 1;
+                }
+                _ => {}
             }
         }
     }
 
-    /// A recorded boundary of `sid` at `at`: the executor's answer for
-    /// its watched switch, if any.
-    pub(super) fn at_boundary(&mut self, at: i64, sid: u64, b: Bound, lim: &Limits) {
+    /// A recorded boundary of `sid` at `at`: what the shell reads of it.
+    pub(super) fn at_boundary(&mut self, at: i64, sid: u64, b: Bound) {
         let Some(p) = self.panes.get_mut(&sid) else { return };
         if b.ctx > 0 {
             p.ctx = b.ctx;
         }
-        p.clean += u32::from(!b.live && b.quiet >= exec::CLEAN_S);
+        let clean = !b.live && b.quiet >= CLEAN_S;
+        self.facts.boundary(sid, Boundary { at, clean, tasks: u32::from(b.live), oldest_s: None });
         if b.user {
             p.user_at = Some(at);
         }
-        let (on, noticed) = (p.on, p.noticed);
-        let Some(w) = self.watch.iter().copied().find(|w| w.sid == sid && w.from == on) else { return };
-        self.out.diag[0] += 1;
-        self.out.diag[1] += usize::from(b.user);
-        self.out.diag[2] += usize::from(at < w.w.open_at);
-        let mut watched = w.w;
-        watched.noticed_at = noticed.filter(|n| n.1 == w.to).map(|n| n.0);
-        let boundary = Boundary { at, turn_running: false, live: b.live, user: b.user, quiet_s: b.quiet };
-        let would = exec::decide(&watched, &boundary, lim);
-        self.out.diag[3 + match would { Would::Wait => 0, Would::Notify(_) => 1, _ => 2 }] += 1;
-        match would {
-            Would::Switch(k) if self.open(w.to) => {
-                self.switch(at, sid, w.to, Some((k, w.w.exempt)));
-                self.planner.switched();
-            }
-            Would::Notify(_) if noticed.is_none() => {
-                self.panes.get_mut(&sid).expect("the pane").noticed = Some((at, w.to));
-                self.notices.push(at);
-                self.out.notices += 1;
-            }
-            Would::Cancel => {
-                self.panes.get_mut(&sid).expect("the pane").noticed = None;
-                self.watch.retain(|x| x.sid != sid);
-            }
-            _ => {}
-        }
     }
 
-    /// Where a pane opened now goes: the routing table's entry, with
-    /// today's rule's account on the replay's own accounts where the
-    /// table goes short, else that account.  The recorded account is
-    /// today's rule's pick on the recorded accounts, which the replay's
-    /// may no longer match: it is not read.
-    pub(super) fn place_new(&mut self, now: i64, class: Class) -> Option<u8> {
-        let m = Newcomer { class, rate: RHO0, high: RHO0 * high_of(class), life_h: H2, share: None };
-        let mover = Mover { class, rate: RHO0, tokens: None, fable: None };
-        let today = self.today(now, None, mover, 0, &Decision::New { horizon_h: MUST_LAST_H });
-        let priced = self.priced;
-        let table = self.table.as_mut().and_then(|t| match t.priced_pick(&m, None).filter(|_| priced) {
-            Some(to) => t.take(to, &m),
-            None => t.place_or(&m, None, today),
-        });
-        table.map(|p| p.to).filter(|to| self.open(*to)).or(today)
+    /// The account a new pane appears on now, as the shell has it: it
+    /// stays on the account it opened on, `recorded`, while that is open
+    /// here, else goes where today's rule puts it on the replay's own
+    /// accounts.  The routing table books it as the shell's shadow
+    /// placement does, which moves no pane.
+    pub(super) fn place_new(&mut self, now: i64, class: Class, recorded: u8) -> u8 {
+        let to = if self.open(recorded) {
+            recorded
+        } else {
+            let mover = Mover { class, rate: RHO0, tokens: None, fable: None };
+            self.today(now, None, mover, 0, &Decision::New { horizon_h: MUST_LAST_H }).unwrap_or(recorded)
+        };
+        if let Some(t) = self.table.as_mut() {
+            let m = Newcomer { class, rate: RHO0, high: RHO0 * high_of(class), life_h: H2, share: None };
+            t.place_or(&m, None, Some(to));
+        }
+        to
     }
 
     /// Where a refused pane goes: the routing table's entry, else today's
