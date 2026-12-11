@@ -18,8 +18,8 @@ use super::fable_need::FABLE;
 use super::quota::helper_pick::{Placed, unread_pick};
 use super::allocation_route::Caller;
 use super::quota::{Move, Room};
-use crate::plugins::allocation::choose::{MUST_LAST_H, Mover, loads_split};
-use crate::plugins::allocation::helper::{Placement, Scene, place_by};
+use crate::plugins::allocation::choose::{HELPER_LAST_H, MUST_LAST_H, Mover, loads_split};
+use crate::plugins::allocation::helper::{self, Placement, Scene, place_by};
 use crate::plugins::allocation::notice::stranded;
 use crate::plugins::allocation::replay::{Inputs, Kind, Rule, Why};
 use crate::plugins::allocation::waste;
@@ -142,19 +142,32 @@ impl View {
     /// Where a refused helper goes, rule (c), with the helpers `placed`
     /// whose panes these loads do not hold yet counted on their
     /// accounts; with the inputs that chose it when the core chose it.
+    /// As for a pane, the core's target carries the helper with those
+    /// there and placed there, for `HELPER_LAST_H`.  The fallback's
+    /// accounts hold no reading for the helper's model, so none of them
+    /// is held to that.
     pub(super) fn helper_must_move(&self, rooms: &[(u8, Room)], sid: u64, from: u8, class: Class, placed: &Placed) -> (Move, Option<Inputs>) {
         let mover = self.mover(sid, class);
         let scene = self.helper_scene(rooms, Some(sid));
-        match place_by(&scene, mover, Some(from), &placed.counts(), self.rule) {
-            Placement::To(to, inputs) => (Move::To(to), Some(inputs)),
-            // the one objective holds no helper back
-            Placement::HeldBack(..) | Placement::Nowhere => {
-                let model = (class == Class::Restricted).then_some(FABLE);
-                match unread_pick(rooms, Some(from), model, placed) {
-                    Some(to) => (Move::To(to), None),
-                    None => (Move::Hold(ALL_OUT), None),
-                }
+        let counts = placed.counts();
+        // the one objective holds no helper back
+        let (named, inputs) = match place_by(&scene, mover, Some(from), &counts, self.rule) {
+            Placement::To(to, inputs) => (Some(to), inputs),
+            Placement::HeldBack(..) | Placement::Nowhere => (None, helper::inputs(&scene, mover, Some(from), &counts)),
+        };
+        let carries = |n: u8| carried_by(&inputs, n, HELPER_LAST_H);
+        if let Some(to) = named {
+            if carries(to) {
+                return (Move::To(to), Some(inputs));
             }
+            if let Some(to) = waste::pick(&inputs.accounts, &inputs.loads, mover, Some(from), inputs.kappa, HELPER_LAST_H, &self.rule.params(), |q| carries(q.id)) {
+                return (Move::To(to), None);
+            }
+        }
+        let model = (class == Class::Restricted).then_some(FABLE);
+        match unread_pick(rooms, Some(from), model, placed) {
+            Some(to) => (Move::To(to), None),
+            None => (Move::Hold(ALL_OUT), None),
         }
     }
 
@@ -233,11 +246,11 @@ impl View {
         let inputs = self.inputs(rooms, sid, from, class, MUST_LAST_H);
         let plan = inputs.plan();
         if let Some((to, _)) = inputs.decide_by(&plan, self.rule) {
-            if carried_by(&inputs, to) {
+            if carried_by(&inputs, to, MUST_LAST_H) {
                 return (Move::To(to), Some(inputs));
             }
             // the core's own inputs would replay to the account passed over
-            let lasting = waste::pick(&inputs.accounts, &inputs.loads, inputs.mover, Some(from), inputs.kappa, MUST_LAST_H, &self.rule.params(), |q| carried_by(&inputs, q.id));
+            let lasting = waste::pick(&inputs.accounts, &inputs.loads, inputs.mover, Some(from), inputs.kappa, MUST_LAST_H, &self.rule.params(), |q| carried_by(&inputs, q.id, MUST_LAST_H));
             if let Some(to) = lasting {
                 return (Move::To(to), None);
             }
@@ -282,8 +295,7 @@ impl View {
         marspot::lx_info!("sched.route.shadow", &line);
         let dir = super::quota::helper_pick::events_dir();
         let by = Caller { dir: &dir, kind, sid, class, today, did: "move" };
-        let inputs = self.inputs(rooms, sid, from, class, MUST_LAST_H);
-        let fits = |t: u8| rooms.iter().any(|(n, r)| *n == t && !r.refused_for(model)) && carried_by(&inputs, t);
+        let fits = |t: u8| rooms.iter().any(|(n, r)| *n == t && !r.refused_for(model)) && carried_by(&self.inputs(rooms, sid, from, class, MUST_LAST_H), t, MUST_LAST_H);
         let to = live.used_if(fits, now, &by)?;
         Some(Move::To(to))
     }
@@ -298,17 +310,17 @@ impl View {
 }
 
 /// Account `to` of `i` carries `i.mover` on top of its load for
-/// `MUST_LAST_H`: run forward with the mover at its speeds, neither the
+/// `horizon_h`: run forward with the mover at its speeds, neither the
 /// mover nor a class of the panes there that would be served that long
 /// without it is refused sooner.  The forecast counts the renewals and
 /// the five-hour window inside the horizon.  An account `i` holds no
 /// reading of carries nothing.
-fn carried_by(i: &Inputs, to: u8) -> bool {
+fn carried_by(i: &Inputs, to: u8, horizon_h: f64) -> bool {
     let Some(k) = i.accounts.iter().position(|q| q.id == to) else { return false };
     let (q, load, m) = (&i.accounts[k], &i.loads[k], i.mover);
-    let with = waste::forecast(q, load, Some((m, MUST_LAST_H)), i.kappa, MUST_LAST_H);
-    let without = waste::forecast(q, load, None, i.kappa, MUST_LAST_H);
-    let short = |o: &waste::Outcome, c: Class| o.out(c).is_some_and(|h| h < MUST_LAST_H);
+    let with = waste::forecast(q, load, Some((m, horizon_h)), i.kappa, horizon_h);
+    let without = waste::forecast(q, load, None, i.kappa, horizon_h);
+    let short = |o: &waste::Outcome, c: Class| o.out(c).is_some_and(|h| h < horizon_h);
     !short(&with, m.class) && [Class::Plain, Class::Restricted].into_iter().all(|c| load.of(c) <= EPS || short(&without, c) || !short(&with, c))
 }
 

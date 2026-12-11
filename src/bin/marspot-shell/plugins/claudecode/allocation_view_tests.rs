@@ -249,3 +249,99 @@ fn allocation_view_refused_panes_go_only_where_they_last_with_the_panes_sent_bef
     sids.dedup();
     assert_eq!(sids.len(), first.len() + second.len());
 }
+
+/// Five refused helpers on P11 with only P1 open, at its last percent
+/// and renewing in five hours.  The core alone names P1 for each; P1
+/// carries none of them for `HELPER_LAST_H`, and no account the core
+/// cannot weigh is left, so each holds.
+#[test]
+fn allocation_view_refused_helpers_are_not_sent_to_an_account_at_its_last_percent() {
+    let feed: Vec<CcAccount> = [1u8, 11].into_iter().map(|n| row(n, if n == 1 { "allowed" } else { "rejected" }, 0.5, NOW + 50 * 3600, 0.5)).collect();
+    let (_, rooms) = scene(feed, Vec::new());
+    let q = |id: u8, r: f64, t: f64, open: bool| Quant { id, r, f: r, t, tf: t, open, stale: false, five: None };
+    let helpers = [701u64, 702, 703, 704, 705];
+    let panes: Vec<PaneRow> = helpers.iter().map(|sid| (*sid, 11, Class::Plain, 0.006, true)).collect();
+    let view = View { accounts: vec![q(1, 0.01, 5.2, true), q(11, 0.4, 150.0, false)], b_f: 0.0, b_n: 0.03, panes, rest: IdMap::default(), rule: Rule::waste(0), tokens: IdMap::default(), fable: IdMap::default(), fixed: Vec::new(), left: IdMap::default(), spread: Vec::new() };
+    let alone = place_by(&view.helper_scene(&rooms, Some(701)), view.mover(701, Class::Plain), Some(11), &[], view.rule);
+    assert!(matches!(alone, Placement::To(1, _)), "the core alone names P1: {alone:?}");
+    let mut placed = Placed::default();
+    let mut moves = Vec::new();
+    for sid in helpers {
+        let (m, _) = view.helper_must_move(&rooms, sid, 11, Class::Plain, &placed);
+        if let Move::To(to) = m {
+            placed.note(to, Class::Plain, NOW);
+        }
+        moves.push(m);
+    }
+    assert_eq!(moves, vec![Move::Hold(ALL_OUT); 5]);
+}
+
+/// The routing table, live, names P12 for a pane leaving P1; P12's
+/// five-hour window has a thousandth of a week left and renews in four
+/// hours, so the pane would be refused there within minutes.  The
+/// table's pick is dropped and the click goes where today's choice
+/// sends the pane, P3.
+#[test]
+fn allocation_view_a_live_route_to_an_account_that_cannot_carry_the_pane_is_dropped() {
+    use crate::plugins::claudecode::allocation_route::{Pick, rebuild, set_live, shadow_pane};
+    use marspot_agent::sched::level2::{Account, FLEET_PER_DAY, Input, Limits, NOTICES_PER_HOUR, plan};
+    let feed: Vec<CcAccount> = [1u8, 3, 12].into_iter().map(|n| row(n, "allowed", 0.5, NOW + 50 * 3600, 0.5)).collect();
+    let (_, rooms) = scene(feed, Vec::new());
+    let q = |id: u8, r: f64, t: f64, five: Option<FiveHour>| Quant { id, r, f: 0.0, t, tf: t, open: true, stale: false, five };
+    let five = Some(FiveHour { left: 0.001, renews_h: 4.0, full: 0.29 });
+    let view = View {
+        accounts: vec![q(1, 0.0, 50.0, None), q(3, 0.6, 120.0, None), q(12, 0.3, 10.0, five)],
+        b_f: 0.0,
+        b_n: 0.01,
+        panes: vec![(40, 1, Class::Plain, 0.01, false)],
+        rest: IdMap::default(),
+        rule: Rule::waste(0),
+        tokens: IdMap::default(),
+        fable: IdMap::default(),
+        fixed: Vec::new(),
+        left: IdMap::default(),
+        spread: Vec::new(),
+    };
+    let today = view.by_hand(&rooms, 40, 1, Class::Plain, None).map(|p| p.0);
+    assert_eq!(today, Some(3), "today's choice passes over P12");
+    // the table reads P12 without its five-hour window, renewing first
+    let a = [Account { q: q(12, 0.3, 10.0, None), spare: 0.3, price: [1.0, 1.0], renewed: false }, Account { q: q(3, 0.6, 120.0, None), spare: 0.6, price: [1.0, 1.0], renewed: false }];
+    let input = Input { accounts: &a, panes: &[], young: [0.0; 2], window_full: KAPPA_FABLE, pi: 0.5, fleet_left: FLEET_PER_DAY, notices_left: NOTICES_PER_HOUR, stale_feed: false, limits: Limits::STEADY };
+    let now = super::super::rooms::unix_now();
+    rebuild(&input, &plan(&input, None), None, None, None, now);
+    set_live(true);
+    let (_, pick) = shadow_pane("badge", 40, Class::Plain, 0.01, Some(1), Some(3), now);
+    assert!(matches!(pick, Pick::To { to: 12, .. }), "the live table names P12: {pick:?}");
+    assert_eq!(view.routed(&rooms, "badge", 40, 1, Class::Plain, None, today), None);
+    assert_eq!(view.by_hand(&rooms, 40, 1, Class::Plain, None).map(|p| p.0), Some(3));
+    set_live(false);
+}
+
+/// A refused Fable helper on P1; P2, the only other account allowed,
+/// has its week read at 20% and its Fable cap unread.  The core weighs
+/// P2 with no Fable left and carries nothing there, but the fallback
+/// sends a helper to an account with no reading for its model, as it
+/// sends a Fable pane, so the helper goes to P2.
+#[test]
+fn allocation_view_a_refused_fable_helper_goes_where_its_cap_is_unread() {
+    let mut feed = vec![row(1, "rejected", 0.5, NOW + 50 * 3600, 1.0), row(2, "allowed", 0.2, NOW + 50 * 3600, 0.0)];
+    feed[1].model_limits[0].util = None;
+    let (_, rooms) = scene(feed, Vec::new());
+    assert!(!rooms[1].1.known_for(Some(FABLE)) && rooms[1].1.known_for(None), "{:?}", rooms[1].1);
+    let q = |id: u8, r: f64, f: f64, open: bool| Quant { id, r, f, t: 50.0, tf: 50.0, open, stale: false, five: None };
+    let view = View {
+        accounts: vec![q(1, 0.5, 0.0, false), q(2, 0.8, 0.0, true)],
+        b_f: 0.006,
+        b_n: 0.0,
+        panes: vec![(801, 1, Class::Restricted, 0.006, true)],
+        rest: IdMap::default(),
+        rule: Rule::waste(0),
+        tokens: IdMap::default(),
+        fable: IdMap::default(),
+        fixed: Vec::new(),
+        left: IdMap::default(),
+        spread: Vec::new(),
+    };
+    let (m, _) = view.helper_must_move(&rooms, 801, 1, Class::Restricted, &Placed::default());
+    assert_eq!(m, Move::To(2));
+}

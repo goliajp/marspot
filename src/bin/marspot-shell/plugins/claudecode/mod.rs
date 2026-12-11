@@ -341,6 +341,7 @@ mod tests {
     mod core_moves;
     mod spread_rooms;
     mod held_back;
+    mod told_room;
     mod helpers_switch;
     mod cycle_clicks;
     mod relaunch_after_switch;
