@@ -68,6 +68,9 @@ pub struct Standing {
     pub inertia: Option<f64>,
     /// The still inputs (`pass::still`) the windows were last placed on.
     pub anchored: Option<u64>,
+    /// Each window opens this late (the replay's lateness of the shell's scan).
+    #[cfg(test)]
+    pub delay: Option<super::standing_delay::Delay>,
 }
 
 /// What a pass did with the structure.
@@ -292,12 +295,30 @@ impl Standing {
     /// The windows of `plan`, in absolute time.
     pub fn retime(&mut self, plan: &Plan, now: i64) {
         let at = |h: f64| now + (h * 3600.0).round() as i64;
+        #[cfg(test)]
+        let delay = self.delay;
         self.switches = plan
             .switches
             .iter()
             .take(SWITCHES_CAP)
-            .map(|s| Planned { sid: s.sid, from: s.from, to: s.to, order: s.order, open_at: at(s.t_open), dead_at: at(s.t_dead), gain: s.gain, gain_eff: s.gain_eff, on_renewal: s.on_renewal })
+            .map(|s| {
+                let open_at = at(s.t_open);
+                #[cfg(test)]
+                let open_at = open_at + delay.map_or(0, |d| d.late(s.sid, s.from, s.to, s.t_open, s.t_dead));
+                Planned { sid: s.sid, from: s.from, to: s.to, order: s.order, open_at, dead_at: at(s.t_dead), gain: s.gain, gain_eff: s.gain_eff, on_renewal: s.on_renewal }
+            })
             .collect();
+    }
+
+    /// `plan`'s windows opened as late as `retime` opens the standing ones.
+    #[cfg(test)]
+    pub fn delay_plan(&self, mut plan: Plan) -> Plan {
+        if let Some(d) = self.delay {
+            for s in &mut plan.switches {
+                s.t_open += d.late(s.sid, s.from, s.to, s.t_open, s.t_dead) as f64 / 3600.0;
+            }
+        }
+        plan
     }
 }
 
