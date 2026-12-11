@@ -85,11 +85,35 @@ fn sched_sim_five_the_engine_stops_serving_where_the_feed_reads_closed() {
     assert!(!spent(&st, 0) && give(&st, 0, 0.001 * FIVE_FULL) > 0.99);
     let closed = |st: &State| {
         let (mut q, mut e) = (vec![st.windowed[0].read(0, [0.0; 2])], vec![st.windowed[0].read_exact(0, [0.0; 2])]);
-        read(st, &mut q, &mut e);
+        read(st, 0, &mut q, &mut e);
         !q[0].open && !e[0].open
     };
     assert!(!closed(&st));
     // at the margin: refused and read closed alike
     st.five[0].as_mut().unwrap().left = 0.02 * FIVE_FULL;
     assert!(spent(&st, 0) && give(&st, 0, 0.01) == 0.0 && closed(&st));
+}
+
+#[test]
+fn sched_sim_five_a_made_world_shows_its_windows_to_todays_rule() {
+    // the 5h world's windows reach the readings as a record's do; the
+    // accounts without one read none
+    let s = world(&[1, 2, 3, 4], &[], 1);
+    let mut st = State::new(&s);
+    init(&mut st, &of_world("5h").unwrap(), "5h", 7);
+    st.five.iter_mut().flatten().for_each(|a| a.left = 0.4 * a.full);
+    let at = 600;
+    let mut q: Vec<Quant> = st.windowed.iter().map(|a| a.read(at, [0.0; 2])).collect();
+    let mut e = q.clone();
+    read(&st, at, &mut q, &mut e);
+    assert_eq!(q.iter().filter(|q| q.five.is_some()).count(), 2);
+    for (q, a) in q.iter().zip(&st.five) {
+        match a {
+            Some(a) => {
+                let w = q.five.unwrap();
+                assert!(w.left == a.left && w.full == a.full && (w.renews_h - (a.renew - at) as f64 / 3600.0).abs() < 1e-12, "{w:?} {a:?}");
+            }
+            None => assert!(q.five.is_none()),
+        }
+    }
 }

@@ -160,10 +160,7 @@ impl Run<'_> {
         let feed = &mut self.drv.seen.feed;
         feed.quants = self.st.windowed.iter().zip(err).map(|(a, e)| a.read(at, *e)).collect();
         feed.exact = self.st.windowed.iter().zip(err).map(|(a, e)| a.read_exact(at, *e)).collect();
-        feed.fives = crate::sched::sim::five::read(&self.st, &mut feed.quants, &mut feed.exact);
-        if !self.cfg.fives.is_empty() {
-            crate::sched::sim::five::show(&self.st, at, &mut feed.quants);
-        }
+        feed.fives = crate::sched::sim::five::read(&self.st, at, &mut feed.quants, &mut feed.exact);
         self.drv.seen.feed.at = at;
         self.drv.seen.note_trends();
     }

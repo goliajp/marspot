@@ -104,23 +104,26 @@ fn load_on(panes: &[(Mover, u8)], id: u8) -> f64 {
     panes.iter().filter(|(_, on)| *on == id).map(|(m, _)| m.rate).sum()
 }
 
-/// A window caps what each five hours serve, and a spent window waits
-/// for the next rather than refusing.
+/// A window caps what each five hours serve, and a window read spent
+/// refuses the panes there until it renews.
 #[test]
 fn alloc_waste_five_hour_window_bounds_what_an_account_uses_before_it_renews() {
+    let serves = super::room::FIVE_HOUR_SPENT * FIVE_FULL;
     // 0.1 an hour on P11 till its week renews: each of its three windows
-    // serves its 0.29 and no more, so 1 - 0.87 lapses
+    // serves 0.98 of its 0.29 and no more, so 1 - 3 * 0.284 lapses; the
+    // first reads spent 2.84 h on
     let o = forecast(&p11(Some(P11_FIVE)), &Load { restricted: 0.0, plain: 0.1 }, None, Some(KAPPA_FABLE), P11_T);
-    assert!((o.w7 - (1.0 - 3.0 * FIVE_FULL)).abs() < 1e-9, "{o:?}");
-    assert!(o.out_plain.is_none() && o.out_restricted.is_none(), "a spent window refuses nobody: {o:?}");
+    assert!((o.w7 - (1.0 - 3.0 * serves)).abs() < 1e-9, "{o:?}");
+    let out = o.out_plain.expect("a spent window refuses");
+    assert!((out - serves / 0.1).abs() < 1e-9 && o.out_restricted == o.out_plain, "{o:?}");
     // without the window the same speed spends the week before it renews
     let o = forecast(&p11(None), &Load { restricted: 0.0, plain: 0.1 }, None, Some(KAPPA_FABLE), P11_T);
     assert!(o.w7.abs() < 1e-9 && o.out_plain.is_some(), "{o:?}");
     // a window read as renewed runs full from now: a pane at 0.1 an hour
-    // uses that window and then waits out the rest of the five hours
+    // uses that window until it reads spent and is refused then
     let renewed = Quant { five: Some(FiveHour { left: 0.0, renews_h: 0.0, full: FIVE_FULL }), ..p11(None) };
     let o = forecast(&renewed, &Load::default(), Some((plain(0.1), 5.0)), Some(KAPPA_FABLE), 5.0);
-    assert!((o.extra_used - FIVE_FULL).abs() < 1e-9 && o.out_plain.is_none(), "{o:?}");
+    assert!((o.extra_used - serves).abs() < 1e-9 && o.out_plain.is_some_and(|h| (h - serves / 0.1).abs() < 1e-9), "{o:?}");
 }
 
 /// A load that cannot spend a full window in five hours never meets the
@@ -137,43 +140,48 @@ fn alloc_waste_five_hour_window_out_of_a_loads_reach_changes_nothing_after_it_re
         assert!((a - b).abs() < 1e-9, "{none:?} against {windowed:?}");
     }
     assert_eq!((none.out_plain.is_some(), none.out_restricted.is_some()), (windowed.out_plain.is_some(), windowed.out_restricted.is_some()));
-    // 0.07 an hour spends a window in about 4.1 h: each of the two windows
-    // of a ten-hour week serves 0.29, so 1 - 0.58 lapses
+    // 0.07 an hour brings a window to spent in about 4.1 h: the first of
+    // the two windows of a ten-hour week serves 0.98 of its 0.29, and the
+    // extra pane refused there leaves, so the second serves 0.05 an hour
+    let serves = super::room::FIVE_HOUR_SPENT * FIVE_FULL;
     let q = Quant { t: 10.0, tf: 10.0, five: Some(FiveHour { left: FIVE_FULL, renews_h: 5.0, full: FIVE_FULL }), ..p11(None) };
     let o = forecast(&q, &Load { restricted: 0.0, plain: 0.05 }, Some((plain(0.02), 10.0)), Some(KAPPA_FABLE), 10.0);
-    assert!((o.w7 - (1.0 - 2.0 * FIVE_FULL)).abs() < 1e-9, "{o:?}");
+    assert!((o.w7 - (1.0 - serves - 5.0 * 0.05)).abs() < 1e-9, "{o:?}");
+    assert!(o.out_plain.is_some_and(|h| (h - serves / 0.07).abs() < 1e-9), "{o:?}");
 }
 
 /// The rate a window is out of reach of counts every class on the
 /// account and the extra pane: 0.05 an hour of the restricted model and
-/// a pane of 0.02 spend a window in about 4.1 h, though the plain part
-/// alone never could.
+/// a pane of 0.02 bring a window to spent in about 4.1 h, though the
+/// plain part alone never could.
 #[test]
 fn alloc_waste_five_hour_window_reach_counts_the_restricted_load() {
+    let serves = super::room::FIVE_HOUR_SPENT * FIVE_FULL;
     let q = Quant { t: 10.0, tf: 10.0, five: Some(FiveHour { left: FIVE_FULL, renews_h: 5.0, full: FIVE_FULL }), ..p11(None) };
     let o = forecast(&q, &Load { restricted: 0.05, plain: 0.0 }, Some((plain(0.02), 10.0)), Some(KAPPA_FABLE), 10.0);
-    assert!((o.w7 - (1.0 - 2.0 * FIVE_FULL)).abs() < 1e-9, "{o:?}");
+    assert!((o.w7 - (1.0 - serves - 5.0 * 0.05)).abs() < 1e-9, "{o:?}");
 }
 
 /// Either side of a window's fill: just above it each of the three
-/// windows of a fifteen-hour week serves its 0.29 and the rest lapses;
-/// just below it the windows change nothing.
+/// windows of a fifteen-hour week serves 0.98 of its 0.29 and the rest
+/// lapses; just below it the windows change nothing.
 #[test]
 fn alloc_waste_five_hour_window_reach_turns_at_a_full_window_in_five_hours() {
     let window = FiveHour { left: FIVE_FULL, renews_h: 5.0, full: FIVE_FULL };
     let q = Quant { t: 15.0, tf: 15.0, five: Some(window), ..p11(None) };
     let fill = FIVE_FULL / FIVE_H;
     let above = forecast(&q, &Load { restricted: 0.0, plain: fill + 0.002 }, None, Some(KAPPA_FABLE), 15.0);
-    assert!((above.w7 - (1.0 - 3.0 * FIVE_FULL)).abs() < 1e-9, "{above:?}");
+    assert!((above.w7 - (1.0 - 3.0 * super::room::FIVE_HOUR_SPENT * FIVE_FULL)).abs() < 1e-9, "{above:?}");
     let below = Load { restricted: 0.0, plain: fill - 0.002 };
     let (o, none) = (forecast(&q, &below, None, Some(KAPPA_FABLE), 15.0), forecast(&Quant { five: None, ..q.clone() }, &below, None, Some(KAPPA_FABLE), 15.0));
     assert!((o.w7 - none.w7).abs() < 1e-9 && (o.w7 - (1.0 - 15.0 * below.plain)).abs() < 1e-9, "{o:?} against {none:?}");
-    // the predicate itself, at the margin: a rate that spends a full window
-    // to within `EPS` in five hours still counts as reaching it
-    let edge = (FIVE_FULL - EPS) / FIVE_H;
-    assert_eq!(edge * FIVE_H, FIVE_FULL - EPS);
+    // the predicate itself, at the margin: a rate that brings a full window
+    // to spent to within `EPS` in five hours still counts as reaching it
+    let serves = super::room::FIVE_HOUR_SPENT * FIVE_FULL;
+    let edge = (serves - EPS) / FIVE_H;
+    assert_eq!(edge * FIVE_H, serves - EPS);
     assert!(!window.out_of_reach(edge) && !window.out_of_reach(fill));
-    assert!(window.out_of_reach((FIVE_FULL - 1.5 * EPS) / FIVE_H));
+    assert!(window.out_of_reach((serves - 1.5 * EPS) / FIVE_H));
 }
 
 /// P11's shape: renewing in 13.6 h, a five-hour window, empty.  Today's
@@ -252,4 +260,45 @@ fn alloc_waste_five_hour_windows_carry_a_steady_speed_until_the_renewal() {
     assert!(late.carries(serves / 2.0, 2.5) && !late.carries(serves / 2.0, 6.0));
     let renewed = FiveHour { left: 0.0, renews_h: 0.0, full: FIVE_FULL };
     assert!(renewed.carries(serves / FIVE_H, 100.0) && !renewed.carries(FIVE_FULL / FIVE_H, 100.0));
+}
+
+#[test]
+fn alloc_waste_a_stale_window_reading_is_carried_to_the_end_of_a_full_window_from_now() {
+    // read four hours ago: a full window runs from now and ends in five
+    // hours, so a week renewing in half an hour still needs all of it
+    let stale = FiveHour { left: 0.0, renews_h: -4.0, full: FIVE_FULL };
+    assert!((stale.end_of_window_at(0.5) - FIVE_H).abs() < EPS);
+    assert!((stale.end_of_window_at(6.0) - 2.0 * FIVE_H).abs() < EPS);
+    let serves = super::room::FIVE_HOUR_SPENT * FIVE_FULL;
+    let q = Quant { t: 0.5, tf: 0.5, five: Some(stale), ..p11(None) };
+    let at = |rate: f64| super::waste::carried(&q, &Load::default(), plain(rate));
+    assert!(at(serves / FIVE_H - 1e-4) && !at(0.1));
+}
+
+fn windowed(left: f64, renews_h: f64) -> Quant {
+    Quant { five: Some(FiveHour { left, renews_h, full: FIVE_FULL }), ..home(7) }
+}
+
+/// The forecast reads an account shut once its five-hour window reads
+/// spent, as Claude's callers do, and not while the window has room.
+#[test]
+fn alloc_waste_forecast_refuses_once_the_five_hour_window_reads_spent() {
+    let load = Load { restricted: 0.0, plain: 0.001 };
+    let unserved = (1.0 - super::room::FIVE_HOUR_SPENT) * FIVE_FULL;
+    let spent = forecast(&windowed(unserved, 3.0), &load, None, Some(KAPPA_FABLE), 2.0);
+    assert_eq!((spent.out_plain, spent.out_restricted), (Some(0.0), Some(0.0)));
+    let room = forecast(&windowed(unserved + 0.05, 3.0), &load, None, Some(KAPPA_FABLE), 2.0);
+    assert_eq!((room.out_plain, room.out_restricted), (None, None));
+}
+
+/// A renewed window serves a full one less the part above spent: half a
+/// window left renewing in an hour, used at a full window per five
+/// hours, renews with 0.28 of it unused and then reads spent 4.9 h on.
+#[test]
+fn alloc_waste_forecast_renews_the_window_to_full_less_its_unserved_part() {
+    let load = Load { restricted: 0.0, plain: FIVE_FULL / FIVE_H };
+    let o = forecast(&windowed(FIVE_FULL / 2.0, 1.0), &load, None, Some(KAPPA_FABLE), 10.0);
+    let out = o.out_plain.expect("the renewed window is spent within the span");
+    assert!((out - 5.9).abs() < 1e-9, "{out}");
+    assert_eq!(o.out_restricted, o.out_plain);
 }

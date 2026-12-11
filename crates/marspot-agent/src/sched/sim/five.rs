@@ -84,7 +84,7 @@ pub fn start(st: &mut State, list: &[Start]) {
 
 /// The windows on the readings today's rule is given, read at `at`, as
 /// the shell's feed carries them.
-pub fn show(st: &State, at: i64, quants: &mut [Quant]) {
+fn show(st: &State, at: i64, quants: &mut [Quant]) {
     for (q, a) in quants.iter_mut().zip(&st.five) {
         q.five = a.map(|a| FiveHour { left: a.left, renews_h: (a.renew - at) as f64 / 3600.0, full: a.full });
     }
@@ -138,8 +138,10 @@ fn used(a: &Acct) -> f64 {
 }
 
 /// The feed's reading at `at`: an account whose window reads spent is
-/// closed; each window as read, its end in seconds.
-pub fn read(st: &State, quants: &mut [Quant], exact: &mut [Quant]) -> Vec<(u8, f64, i64, f64)> {
+/// closed; the readings today's rule is given carry the windows, a made
+/// world's as a record's; each window as read, its end in seconds.
+pub fn read(st: &State, at: i64, quants: &mut [Quant], exact: &mut [Quant]) -> Vec<(u8, f64, i64, f64)> {
+    show(st, at, quants);
     let mut out = Vec::new();
     for (j, a) in st.five.iter().enumerate() {
         let Some(a) = a else { continue };

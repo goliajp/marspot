@@ -31,13 +31,13 @@
 //! account whose week, or for a restricted pane whose window, reads
 //! 99% or 100% may have nothing left at all (`at_last`).  Such an
 //! account is no destination while another candidate is not at its
-//! last percent; the objective only ranks what is left.  The five-hour
-//! window needs no such rule here: Claude's callers read an account shut
-//! once that window reads 98% (`room::FIVE_HOUR_SPENT`).
+//! last percent; the objective only ranks what is left.
 //!
 //! An account with a five-hour window is used no faster than the window
-//! lets it: each window serves at most a full one, and once it is spent
-//! the panes there wait for the next, refused by nothing.  So the week
+//! lets it.  Claude's callers read an account shut once that window
+//! reads 98% (`room::FIVE_HOUR_SPENT`), so each window serves that much
+//! of a full one, and once it reads spent the account refuses its panes
+//! until the window renews, as the shell sees it.  So the week
 //! such an account can still use before it renews is bounded by the
 //! windows left until then, and an hour it sits below a window's fill is
 //! lost for good: a pane there saves what it uses only while the panes
@@ -49,7 +49,8 @@
 use super::choose::{MUST_LAST_H, Mover};
 use super::replay::{Kind, Why};
 use super::rest::{BAND_COOLDOWN_H, BAND_PER_HOUR, MOVES_PER_WEEK, NO_RETURN_H};
-use super::{Class, EPS, FEED_STEP, FIVE_H, Load, Quant, fill};
+use super::room::FIVE_HOUR_SPENT;
+use super::{Class, EPS, FEED_STEP, FIVE_H, FiveHour, Load, Quant, fill};
 
 /// The prompt cache a restricted pane rewrites when it restarts on
 /// another account, in weeks: the 0.365 points a move cost on the
@@ -105,6 +106,12 @@ pub fn switch_cost(class: Class, tokens: Option<u64>) -> f64 {
     tokens.map_or(typical, |t| typical * t as f64 / SWITCH_TOKENS)
 }
 
+/// The part of a five-hour window that serves no one: the account reads
+/// shut once the window reads `room::FIVE_HOUR_SPENT`.
+fn unserved(w: &FiveHour) -> f64 {
+    (1.0 - FIVE_HOUR_SPENT) * w.full
+}
+
 /// One account run forward over a span.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Outcome {
@@ -137,7 +144,8 @@ impl Outcome {
 struct Run {
     r: f64,
     f: f64,
-    /// Left of the running five-hour window; unbounded where there is none.
+    /// Left of the running five-hour window before it reads spent;
+    /// unbounded where there is none.
     c: f64,
     h: f64,
     o: Outcome,
@@ -145,10 +153,11 @@ struct Run {
 
 impl Run {
     fn note_refusals(&mut self) {
-        if self.r <= EPS {
+        let shut = self.r <= EPS || self.c <= EPS;
+        if shut {
             self.o.out_plain.get_or_insert(self.h);
         }
-        if self.r <= EPS || self.f <= EPS {
+        if shut || self.f <= EPS {
             self.o.out_restricted.get_or_insert(self.h);
         }
     }
@@ -189,8 +198,8 @@ pub fn forecast(q: &Quant, load: &Load, extra: Option<(Mover, f64)>, kappa: Opti
     let span = span_h.clamp(0.0, MAX_SPAN_H);
     // a renewal already passed is a full window running from now
     let (c, mut five) = match q.five {
-        Some(w) if w.renews_h > EPS => (w.left.max(0.0), w.renews_h.min(FIVE_H)),
-        Some(w) => (w.full, FIVE_H),
+        Some(w) if w.renews_h > EPS => ((w.left - unserved(&w)).max(0.0), w.renews_h.min(FIVE_H)),
+        Some(w) => (w.full - unserved(&w), FIVE_H),
         None => (f64::INFINITY, f64::INFINITY),
     };
     let mut run = Run { r: q.r.max(0.0), f: q.f.max(0.0), c, h: 0.0, o: Outcome::default() };
@@ -234,7 +243,7 @@ pub fn forecast(q: &Quant, load: &Load, extra: Option<(Mover, f64)>, kappa: Opti
         if let Some(w) = q.five
             && five <= at
         {
-            (run.c, five) = if never_binds { (f64::INFINITY, f64::INFINITY) } else { (w.full, five + FIVE_H) };
+            (run.c, five) = if never_binds { (f64::INFINITY, f64::INFINITY) } else { (w.full - unserved(&w), five + FIVE_H) };
         }
         if at >= span {
             break;
@@ -391,9 +400,9 @@ pub fn keeps_the_rest(q: &Quant, load: &Load, class: Class, kappa: Option<f64>) 
 
 /// Where the resting pane on `accounts[hi]` goes, if moving saves more
 /// than it costs; `loads` count the pane where it is.  A target whose
-/// five-hour windows until its week renews cannot serve its panes with
-/// this one added is none: past what they carry the panes there wait,
-/// which the forecast does not charge.  A move onto an account that
+/// five-hour windows cannot serve its panes with this one added until the
+/// window running when its week renews ends is none (`carried`).  A move
+/// onto an account that
 /// without it leaves week to lapse at its renewal is `Why::LapseBoundary`.
 fn rest(accounts: &[Quant], loads: &[Load], m: Mover, hi: usize, kappa: Option<f64>, p: &Params, allow: impl Fn(&Quant) -> bool) -> Option<(u8, Why)> {
     let mut others = loads.to_vec();
@@ -413,11 +422,12 @@ fn rest(accounts: &[Quant], loads: &[Load], m: Mover, hi: usize, kappa: Option<f
     Some((accounts[i].id, if lapses { Why::LapseBoundary } else { Why::Waste }))
 }
 
-/// The five-hour windows of `q` until its week renews serve `load`
-/// with `m` added without the panes there waiting; an account without a
-/// window read always does.
+/// The five-hour windows of `q` serve `load` with `m` added until the
+/// window running when its week renews ends; an account without a window
+/// read always does.  A placed pane stays past the renewal, and a window
+/// read spent then refuses the panes there.
 pub fn carried(q: &Quant, load: &Load, m: Mover) -> bool {
-    q.five.is_none_or(|w| w.carries(load.total() + m.rate, q.t))
+    q.five.is_none_or(|w| w.carries(load.total() + m.rate, w.end_of_window_at(q.t)))
 }
 
 /// What mover `m` on `q` takes from the other panes: the week (and for

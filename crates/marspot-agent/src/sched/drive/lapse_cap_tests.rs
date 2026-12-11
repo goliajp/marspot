@@ -71,14 +71,24 @@ fn sched_drive_lapse_today_moves_onto_p11_only_what_its_five_hour_windows_carry(
     let rate = |sid: u64| panes.iter().find(|x| x.sid == sid).map(Pane::rate).expect("a pane");
     let there: f64 = panes.iter().filter(|x| x.profile == 11).map(Pane::rate).sum();
     let load = there + onto.iter().map(|m| rate(m.0)).sum::<f64>();
-    let most = steady_most(w, p11.t);
+    // a pane moved there stays past the renewal, where a full window
+    // reads spent at 0.98 of it and the account refuses the panes there
+    let most = steady_most(w, p11.t).min(FIVE_HOUR_SPENT * w.full / FIVE_H);
     println!("moves {moves:?}; P11 {:.2} points an hour, its windows carry {:.2}", 100.0 * load, 100.0 * most);
     assert!(!onto.is_empty(), "nothing moved onto P11: {moves:?}");
     assert!(load <= most + 1e-9, "P11 loaded past its windows: {:.2} against {:.2} points an hour: {moves:?}", 100.0 * load, 100.0 * most);
-    // full: no pane left on P5 that would save more than the margin still fits
-    let worth = |r: &f64| r * p11.t > crate::quota::waste::PARAMS.margin;
-    let left: Vec<f64> = panes.iter().filter(|x| x.profile == 5 && !onto.iter().any(|m| m.0 == x.sid)).map(Pane::rate).filter(worth).collect();
-    assert!(left.iter().all(|r| load + r > most), "P11 at {load} of {most}, left on P5 {left:?}: {moves:?}");
+    // full: a pane left on P5 that still fits under the windows stays
+    // for its own reasons: with the moves made and P11 read with no
+    // window, the rule moves it nowhere either
+    let mut after = panes.clone();
+    after.iter_mut().filter(|x| onto.iter().any(|m| m.0 == x.sid)).for_each(|x| x.profile = 11);
+    let fits: Vec<usize> = (0..after.len()).filter(|&i| after[i].profile == 5 && load + after[i].rate() <= most).collect();
+    let mut open = accounts.clone();
+    open.iter_mut().filter(|q| q.id == 11).for_each(|q| q.five = None);
+    let rates: Vec<(f64, f64)> = after.iter().map(|x| (x.f, x.n)).collect();
+    let s = Scene::new(NOW, open, demand(&rates, 0.0), after.clone(), false, 0);
+    let unwindowed: Vec<(u64, Option<(u8, Why)>)> = fits.iter().map(|&i| (after[i].sid, s.clone().decide(i, 0).to)).collect();
+    assert!(unwindowed.iter().all(|(_, to)| to.is_none_or(|t| t.0 != 11)), "P11 at {load} of {most}, a pane that fits moves without the window: {unwindowed:?}: {moves:?}");
     // every move onto P11 uses week P11 would lapse at its renewal
     assert!(onto.iter().all(|m| m.2 == Why::LapseBoundary), "{moves:?}");
 }
