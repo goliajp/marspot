@@ -42,6 +42,13 @@ pub(super) struct Moved {
     pub lapse: bool,
 }
 
+std::thread_local! {
+    /// Diagnostic: mixed into the seed of the reading errors' stream, so
+    /// one seed's week can be run again on other reading errors with the
+    /// demand, the rests and the accounts as they were.  0 in every gate.
+    pub(super) static READ_SALT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 #[derive(Clone)]
 pub(super) struct Loop {
     rng: Rng,
@@ -82,7 +89,7 @@ impl Loop {
         let steps = (2 * WEEK / STEP) as usize;
         Loop {
             rng,
-            noise: Rng(seed ^ 0x5DEE_CE66_D1CE_4E5B),
+            noise: Rng(seed ^ 0x5DEE_CE66_D1CE_4E5B ^ READ_SALT.get().wrapping_mul(0x9E37_79B9_7F4A_7C15)),
             err: vec![[0.0; 2]; 8],
             hours: hours(),
             acc,
