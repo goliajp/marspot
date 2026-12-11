@@ -263,6 +263,8 @@ pub(in crate::plugins) use live::{Caller, Pick, ROUTED};
 pub(super) use live::{live_placed, set_live, take_placed_last};
 use live::live_pick;
 pub(super) use others::others_now;
+#[cfg(test)]
+pub(super) use others::given as given_others;
 
 #[cfg(test)]
 #[path = "allocation_route_tests.rs"]

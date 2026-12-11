@@ -32,9 +32,9 @@ const SEED: u64 = 0x5eed_2026_1201;
 const START: i64 = 1_796_083_200;
 const STEP_S: i64 = 60;
 const OUTAGE: (i64, i64) = (10 * 3600, 10 * 3600 + 40 * 60);
-/// The digest and line count of each mode's output, recorded on a
-/// test runner: the route lines name the other agents installed, so a
-/// machine with codex or kimi reads other digests.
+/// The digest and line count of each mode's output, with no other
+/// agent signed in: the run says so, so the machine's own codex or kimi
+/// accounts do not reach the route lines.
 const SHADOW: (u64, usize) = (0xea40_7ead_82ab_e522, 8620);
 const LIVE: (u64, usize) = (0x6c63_a6f9_80bb_1d53, 8629);
 
@@ -170,6 +170,8 @@ fn run_with(fixture: &str, live: bool, framed: bool) -> (String, Vec<Frame>) {
     let rows: Vec<Vec<&str>> = fixture.lines().filter(|l| !l.starts_with('#')).map(|l| l.split('\t').collect()).collect();
     let start: i64 = rows[0][0].parse().unwrap();
     let end: i64 = rows[rows.len() - 1][0].parse().unwrap();
+    // no other agent signed in, whatever this machine has
+    super::super::allocation_route::given_others(Some(Vec::new()));
     let mut a = Allocation::new(events_dir(&state));
     let mut fc = Forecasting::new(&state);
     let mut cp = ClassPlan::default();
@@ -217,6 +219,7 @@ fn run_with(fixture: &str, live: bool, framed: bool) -> (String, Vec<Frame>) {
         writeln!(out, "== {}", n.display()).unwrap();
         out.push_str(&fs::read_to_string(state.join(&n)).unwrap_or_else(|_| "(binary)\n".into()));
     }
+    super::super::allocation_route::given_others(None);
     let _ = fs::remove_dir_all(&root);
     (out, pp.frames.take().unwrap_or_default())
 }
