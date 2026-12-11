@@ -23,8 +23,9 @@
 //! starts refusing the panes already there within its horizon, and
 //! among those to the cheapest.  A resting pane moves only when the
 //! waste it saves beats `lambda` times its move by `margin`, at most
-//! `per_day` such moves a day.  Busy panes are never asked: they move
-//! only when refused.
+//! `per_day` such moves a day.  A busy pane is asked only once it has
+//! written no turn end for an hour, and then only about week that would
+//! lapse (`lapse`); otherwise it moves only when refused.
 //!
 //! The feed reads each window in whole percent, rounded down, so an
 //! account whose week, or for a restricted pane whose window, reads
@@ -247,7 +248,7 @@ pub fn forecast(q: &Quant, load: &Load, extra: Option<(Mover, f64)>, kappa: Opti
 
 /// How long a placed pane stays is not known: the cost is the mean over
 /// half, once and twice the typical stay.
-const STAYS: [f64; 3] = [0.5, 1.0, 2.0];
+pub(super) const STAYS: [f64; 3] = [0.5, 1.0, 2.0];
 
 /// The span every placement is compared over: the longest stay, then a
 /// week in which each account renews once more.
@@ -298,7 +299,7 @@ pub fn added(q: &Quant, load: &Load, m: Mover, kappa: Option<f64>, horizon_h: f6
 /// hours to spare for the mover's class (`slack_h`: the earlier renewal
 /// where neither has a five-hour window), then to the account that
 /// lasts it longest with `loads` on it, then the number.
-fn best(accounts: &[Quant], loads: &[Load], m: Mover, costs: &[(usize, f64, bool)], key: impl Fn(f64) -> f64) -> Option<usize> {
+pub(super) fn best(accounts: &[Quant], loads: &[Load], m: Mover, costs: &[(usize, f64, bool)], key: impl Fn(f64) -> f64) -> Option<usize> {
     let rank = |i: usize, refuses: bool| (accounts[i].stale, refuses);
     let low = costs.iter().map(|(i, c, x)| (rank(*i, *x), key(*c))).min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)))?;
     costs
@@ -321,7 +322,7 @@ pub fn at_last(q: &Quant, class: Class, kappa: Option<f64>) -> bool {
 
 /// `candidates` (indices into `accounts`) without those at their last
 /// percent for `class`, unless that leaves none.
-fn past_last(accounts: &[Quant], class: Class, kappa: Option<f64>, mut candidates: Vec<usize>) -> Vec<usize> {
+pub(super) fn past_last(accounts: &[Quant], class: Class, kappa: Option<f64>, mut candidates: Vec<usize>) -> Vec<usize> {
     if candidates.iter().any(|i| !at_last(&accounts[*i], class, kappa)) {
         candidates.retain(|i| !at_last(&accounts[*i], class, kappa));
     }
@@ -350,7 +351,8 @@ pub fn pick(accounts: &[Quant], loads: &[Load], m: Mover, from: Option<u8>, kapp
 /// The decision of `Inputs::decide_by` under this objective; `moves_day` are the resting
 /// moves of all panes in the last day, past which (or the hour's) a resting pane goes only
 /// to a stock `fill` exempts.  Of what a resting pane's inputs carry, the total demand is
-/// not read: whether the accounts are short shows in the forecast itself.
+/// not read: whether the accounts are short shows in the forecast itself.  A pane in its
+/// turn moves only onto week that would lapse (`lapse::busy`).
 #[allow(clippy::too_many_arguments)] // one decision's inputs, each a separate piece
 pub fn decide(accounts: &[Quant], loads: &[Load], m: Mover, here: u8, kappa: Option<f64>, kind: &Kind, moves_day: usize, p: &Params) -> Option<(u8, Why)> {
     match kind {
@@ -370,6 +372,7 @@ pub fn decide(accounts: &[Quant], loads: &[Load], m: Mover, here: u8, kappa: Opt
             let margin = if *speed_known { p.margin } else { 2.0 * p.margin };
             rest(accounts, loads, m, hi, kappa, &Params { margin, ..*p }, allow)
         }
+        Kind::Busy { .. } => super::lapse::busy(accounts, loads, m, here, kappa, kind, moves_day, p),
     }
 }
 
@@ -391,7 +394,7 @@ pub fn keeps_the_rest(q: &Quant, load: &Load, class: Class, kappa: Option<f64>) 
 /// five-hour windows until its week renews cannot serve its panes with
 /// this one added is none: past what they carry the panes there wait,
 /// which the forecast does not charge.  A move onto an account that
-/// without it leaves week to lapse at its renewal is `Why::Lapse`.
+/// without it leaves week to lapse at its renewal is `Why::LapseBoundary`.
 fn rest(accounts: &[Quant], loads: &[Load], m: Mover, hi: usize, kappa: Option<f64>, p: &Params, allow: impl Fn(&Quant) -> bool) -> Option<(u8, Why)> {
     let mut others = loads.to_vec();
     others[hi].add_mover(m, -1.0);
@@ -407,7 +410,7 @@ fn rest(accounts: &[Quant], loads: &[Load], m: Mover, hi: usize, kappa: Option<f
         .collect();
     let i = best(accounts, &others, m, &gains, |g| -g)?;
     let lapses = forecast(&accounts[i], &others[i], None, kappa, accounts[i].t).w7 > EPS;
-    Some((accounts[i].id, if lapses { Why::Lapse } else { Why::Waste }))
+    Some((accounts[i].id, if lapses { Why::LapseBoundary } else { Why::Waste }))
 }
 
 /// The five-hour windows of `q` until its week renews serve `load`

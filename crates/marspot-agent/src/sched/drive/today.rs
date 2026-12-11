@@ -10,6 +10,7 @@ use crate::quota::choose::{HELPER_LAST_H, MUST_LAST_H, Mover, loads_split};
 use crate::quota::plan::{Plan, plan};
 use crate::quota::replay::{Inputs, Kind, Rule, Why};
 use crate::quota::rest::{BAND_COOLDOWN_H, NO_RETURN_H, RESTRICTED_USER, is_keeper};
+use crate::quota::lapse::TURN_GAP_H;
 use crate::quota::{Class, KAPPA_FABLE, Load, Quant};
 
 use super::{Actions, Obs, Policy};
@@ -44,6 +45,12 @@ pub struct Pane {
     pub bound_at: Option<i64>,
     pub left: Option<(u8, i64)>,
     pub rest_moves: Vec<i64>,
+    /// In a turn: since when it has written no turn end, unix seconds;
+    /// `None` resting or not known.
+    pub busy_since: Option<i64>,
+    /// Its last move onto lapsing week was to an account that renews at
+    /// this moment: no other such move before it.
+    pub lapse_until: Option<i64>,
 }
 
 impl Pane {
@@ -143,11 +150,17 @@ impl Scene {
             let horizon_h = if x.helper { HELPER_LAST_H } else { MUST_LAST_H };
             return Some(base(self.loads(Some(i)), Kind::Out { horizon_h }));
         }
-        if !x.resting {
-            return None;
-        }
         let hours = |at: i64| (self.now - at) as f64 / 3600.0;
         let left: Vec<(u8, f64)> = x.left.map(|(id, at)| (id, hours(at))).into_iter().collect();
+        let moves_week = x.rest_moves.iter().filter(|at| self.now - **at < WEEK_S).count();
+        let keeps_restricted = x.marked || x.f > RESTRICTED_USER;
+        if !x.resting {
+            // a turn shorter than the gap is let run: it ends soon and the
+            // pane is judged at its boundary
+            let since_boundary_h = x.busy_since.map(hours).filter(|h| *h >= TURN_GAP_H)?;
+            let kind = Kind::Busy { since_boundary_h, since_move_h: x.bound_at.map(hours), left, band_last_hour: self.band_last_hour, stale_feed: self.stale_feed, keeps_restricted, moves_week };
+            return Some(base(self.loads(None), kind));
+        }
         // the pane that stays when an account runs low is the slowest of its
         // class there, counting the moves decided earlier in this scan
         let same = self.panes.iter().zip(&self.table).filter(|(y, t)| y.sid != x.sid && t.0 == Some(here) && y.class == x.class).map(|(y, _)| (y.sid, y.rate()));
@@ -159,8 +172,8 @@ impl Scene {
             demand: self.b_f + self.b_n,
             stale_feed: self.stale_feed,
             speed_known: x.known,
-            keeps_restricted: x.marked || x.f > RESTRICTED_USER,
-            moves_week: x.rest_moves.iter().filter(|at| self.now - **at < WEEK_S).count(),
+            keeps_restricted,
+            moves_week,
         };
         Some(base(self.loads(None), kind))
     }
@@ -173,13 +186,23 @@ impl Scene {
         inputs.decide_by(&self.plan, Rule::waste(moves_day)).map(|x| x.0)
     }
 
+    /// The order the panes are decided in: those resting or refused,
+    /// then those in a turn, so a move at a turn boundary is weighed
+    /// before one that interrupts a turn and the latter sees it.
+    pub fn order(&self) -> Vec<usize> {
+        let (first, then): (Vec<usize>, Vec<usize>) = (0..self.panes.len()).partition(|&i| self.panes[i].resting || self.panes[i].out);
+        first.into_iter().chain(then).collect()
+    }
+
     /// The decision about pane `i` with `moves_day` resting moves already
     /// counted today; a resting move is where the panes judged after it
     /// see it.
     pub fn decide(&mut self, i: usize, moves_day: usize) -> Decided {
         let inputs = self.inputs(i);
         let rule = Rule::waste(moves_day);
-        let to = inputs.as_ref().and_then(|x| x.decide_by(&self.plan, rule));
+        // one move onto lapsing week a pane until the account it went to renews
+        let again = self.panes[i].lapse_until.is_some_and(|u| self.now < u);
+        let to = inputs.as_ref().and_then(|x| x.decide_by(&self.plan, rule)).filter(|(_, why)| !(why.lapse() && again));
         if let Some((t, why)) = to
             && inputs.is_some()
             && why.resting()
@@ -222,10 +245,14 @@ impl Today {
     fn limits_end(&self, s: &Scene, now: i64) -> Option<i64> {
         let cool = (BAND_COOLDOWN_H * 3600.0) as i64;
         let back = (NO_RETURN_H * 3600.0) as i64;
-        let panes = s.panes.iter().filter(|x| x.resting && !x.out).flat_map(|x| {
+        let panes = s.panes.iter().filter(|x| !x.out).flat_map(|x| {
             let week = x.rest_moves.iter().filter(|at| now - **at < WEEK_S).map(|at| at + WEEK_S);
             x.bound_at.map(|t| t + cool).into_iter().chain(x.left.map(|l| l.1 + back)).chain(week)
         });
+        // a turn reaching the gap, a pane free to move onto lapsing week again
+        let busy = s.panes.iter().filter(|x| !x.resting && !x.out).filter_map(|x| x.busy_since.map(|b| b + (TURN_GAP_H * 3600.0) as i64));
+        let lapse = s.panes.iter().filter_map(|x| x.lapse_until);
+        let panes = panes.chain(busy).chain(lapse);
         let counts = self.day.iter().map(|t| t + DAY_S).chain(self.band.iter().map(|t| t + HOUR_S));
         let desk = s.desk.iter().flat_map(|d| d.panes.iter()).flat_map(|p| {
             let left = |d: std::time::Duration, of: std::time::Duration| (d < of).then(|| now + (of - d).as_secs() as i64);
@@ -250,14 +277,14 @@ impl Policy for Today {
         let Some(scene) = obs.today else { return };
         self.age(obs.now);
         let mut s = scene.clone();
-        let mut decided = Vec::with_capacity(s.panes.len());
-        for i in 0..s.panes.len() {
+        let mut decided = vec![None; s.panes.len()];
+        for i in s.order() {
             s.band_last_hour = self.band.len();
             let d = s.decide(i, self.day.len());
             if self.keep {
                 self.decided.push((s.panes[i].sid, d.inputs, d.rule, d.to));
             }
-            decided.push(d.to);
+            decided[i] = d.to;
         }
         let moves = match &scene.desk {
             Some(desk) => {
@@ -267,11 +294,14 @@ impl Policy for Today {
             }
             None => s.panes.iter().zip(&decided).filter_map(|(x, d)| d.map(|(to, why)| (x.sid, to, why))).collect(),
         };
+        // a move held back for one this pass made (one at a turn boundary
+        // before one that ends work) is weighed again at the next scan
+        let again = (!moves.is_empty()).then_some(obs.now + 1);
         for (sid, to, why) in moves {
             self.made(why, obs.now);
             out.moves.push((sid, to, why));
         }
-        self.next = self.limits_end(&s, obs.now);
+        self.next = self.limits_end(&s, obs.now).into_iter().chain(again).min();
     }
 
     /// Between passes nothing today's rule reads moves but the clock: a

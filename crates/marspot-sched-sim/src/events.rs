@@ -100,7 +100,7 @@ impl Fold {
                 let [w, f] = self.renewals(e, trace).map(|t| t.map_or_else(|| "-".to_string(), |t| t.to_string()));
                 base("read").keep(e.detail, &["week", "fable"]).kv("week_renews", w).kv("fable_renews", f).keep(e.detail, &["open", "five", "five_renews", "measured_at"])
             }
-            "boundary" => base("boundary").keep(e.detail, &["tasks", "oldest_s", "helpers", "child", "timer", "user", "focus", "tokens"]),
+            "boundary" => base("boundary").keep(e.detail, &["tasks", "oldest_s", "helpers", "child", "timer", "user", "focus", "tokens", "shells", "agents", "agent_tokens"]),
             "attend" => base("attend").keep(e.detail, &["hour", "keys", "focus_s"]),
             // a failed switch's pane put back where it came from: a move, chosen by no rule
             "moved" if get(e.detail, "why") == Some("relaunch") => base("move").kv("by", "relaunch").keep(e.detail, &["from", "why"]),

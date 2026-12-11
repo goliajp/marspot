@@ -32,9 +32,11 @@ const SEED: u64 = 0x5eed_2026_1201;
 const START: i64 = 1_796_083_200;
 const STEP_S: i64 = 60;
 const OUTAGE: (i64, i64) = (10 * 3600, 10 * 3600 + 40 * 60);
-/// The digest and line count of each mode's output, recorded.
-const SHADOW: (u64, usize) = (0x8b6e_990a_e9e8_b963, 8620);
-const LIVE: (u64, usize) = (0x4bdc_0db2_5053_69dd, 8629);
+/// The digest and line count of each mode's output, recorded on a
+/// test runner: the route lines name the other agents installed, so a
+/// machine with codex or kimi reads other digests.
+const SHADOW: (u64, usize) = (0xea40_7ead_82ab_e522, 8620);
+const LIVE: (u64, usize) = (0x6c63_a6f9_80bb_1d53, 8629);
 
 struct Pane {
     profile: u8,
@@ -185,7 +187,8 @@ fn run_with(fixture: &str, live: bool, framed: bool) -> (String, Vec<Frame>) {
         let snap = w.snapshot(now, &tx);
         let held: IdMap<u64, Hold> = snap.panes.iter().map(|p| (p.sid, Hold { child: Some(!p.resting), timer: Some(false), helpers: false, focus: false, claude_pid: 0, typed_at: None })).collect();
         a.set_live(live, now);
-        let mut lines = a.observe(&snap);
+        let mut lines = a.read_turns(&snap, &held);
+        lines.extend(a.observe(&snap));
         lines.extend(a.record_more(&snap, &held));
         for l in fc.scan(&a.events, &snap.live, now).into_iter().flatten() {
             lines.push(("sched.forecast", l));

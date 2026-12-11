@@ -1,6 +1,7 @@
 //! What a pane's session has running past its turns, from its
-//! transcript: background agents and shells, compactions, and when a
-//! person last wrote to it.
+//! transcript: background agents and shells, compactions, when a person
+//! last wrote to it, and when its last turn ended (a `turn_duration`
+//! record of the main conversation, whoever started the turn).
 //!
 //! A task starts when a tool result says so (`toolUseResult` with
 //! `isAsync` and `agentId`, `backgroundTaskId`, a resumed or revived
@@ -9,7 +10,8 @@
 //! that a foreground command was moved into often never gets that
 //! notice, so a shell the transcript still has open counts only while
 //! claude has a process under it; an agent runs inside claude and has
-//! no process of its own to look for.
+//! no process of its own to look for.  An open subagent's context is the
+//! usage of the last reply in its own transcript, read from its tail.
 //!
 //! Only bytes appended since the last read are parsed.  A transcript is
 //! first read from up to `HISTORY` bytes before its end, so a task begun
@@ -39,6 +41,10 @@ struct Task {
     at: i64,
     /// Runs as a process under claude, not inside it.
     shell: bool,
+    /// A subagent's context at its last reply read, and how far its own
+    /// transcript was read.
+    tokens: Option<u64>,
+    read: u64,
 }
 
 /// A compaction: when, the context before it, and the context of the
@@ -62,12 +68,19 @@ struct Watch {
     /// A compaction whose first reply after has not been read.
     pending: Option<(i64, u64, bool)>,
     prompt_at: Option<i64>,
+    turn_end: Option<i64>,
 }
 
 /// What a session has open when its turn ends.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Open {
     pub tasks: usize,
+    /// Of them, background shells and subagents.
+    pub shells: usize,
+    pub agents: usize,
+    /// The subagents' contexts at their last replies read, summed; `None`
+    /// when none was read.
+    pub agent_tokens: Option<u64>,
     /// Since the oldest of them started, seconds.
     pub oldest_s: Option<i64>,
     /// When a person last wrote to it.
@@ -100,6 +113,9 @@ impl Turns {
             w.mid_line = false;
         }
         follow(transcript, len, w, if first { None } else { Some(&mut out) });
+        for t in w.live.iter_mut().filter(|t| !t.shell) {
+            agent_tokens(transcript, t);
+        }
         out
     }
 
@@ -107,9 +123,16 @@ impl Turns {
     /// process under it that is not resting.
     pub(super) fn open(&self, transcript: &Path, child: bool, now: i64) -> Open {
         let Some(w) = self.watches.get(transcript) else { return Open::default() };
-        let counted = w.live.iter().filter(|t| child || !t.shell);
-        let (tasks, oldest) = counted.fold((0, None::<i64>), |(n, o), t| (n + 1, Some(o.map_or(t.at, |o| o.min(t.at)))));
-        Open { tasks, oldest_s: oldest.map(|o| (now - o).max(0)), prompt_at: w.prompt_at }
+        let counted = || w.live.iter().filter(|t| child || !t.shell);
+        let (tasks, oldest) = counted().fold((0, None::<i64>), |(n, o), t| (n + 1, Some(o.map_or(t.at, |o| o.min(t.at)))));
+        let shells = counted().filter(|t| t.shell).count();
+        let agent_tokens = counted().filter_map(|t| t.tokens).reduce(|a, b| a + b);
+        Open { tasks, shells, agents: tasks - shells, agent_tokens, oldest_s: oldest.map(|o| (now - o).max(0)), prompt_at: w.prompt_at }
+    }
+
+    /// When the newest turn read in `transcript` ended.
+    pub(super) fn turn_end(&self, transcript: &Path) -> Option<i64> {
+        self.watches.get(transcript)?.turn_end
     }
 
     /// Forget every transcript not in `keep`.
@@ -151,7 +174,7 @@ fn follow(path: &Path, len: u64, w: &mut Watch, mut out: Option<&mut Vec<Compact
 }
 
 fn take(line: &str, w: &mut Watch, out: Option<&mut Vec<Compacted>>) {
-    const KINDS: [&str; 4] = ["\"user\"", "\"assistant\"", "compact_boundary", "queue-operation"];
+    const KINDS: [&str; 5] = ["\"user\"", "\"assistant\"", "compact_boundary", "queue-operation", "turn_duration"];
     if !KINDS.iter().any(|k| line.contains(k)) {
         return;
     }
@@ -167,6 +190,7 @@ fn take(line: &str, w: &mut Watch, out: Option<&mut Vec<Compacted>>) {
             let auto = meta.and_then(|m| m.str_at("trigger")) == Some("auto");
             w.pending = Some((at, before, auto));
         }
+        Some("system") if v.str_at("subtype") == Some("turn_duration") => w.turn_end = w.turn_end.max(Some(at)),
         Some("assistant") => {
             if let (Some((at, before, auto)), Some(u)) = (w.pending, v.at(&["message", "usage"])) {
                 let n = |k: &str| u.get(k).and_then(Value::i64).unwrap_or(0).max(0) as u64;
@@ -238,7 +262,44 @@ fn start(w: &mut Watch, id: &str, at: i64, shell: bool) {
     if w.live.len() >= LIVE_CAP {
         w.live.remove(0);
     }
-    w.live.push(Task { id: id.to_string(), at, shell });
+    w.live.push(Task { id: id.to_string(), at, shell, tokens: None, read: 0 });
+}
+
+/// The most read of a subagent's own transcript in one scan: only its
+/// last reply's usage is wanted.
+const AGENT_TAIL: u64 = 256 << 10;
+
+/// Read what subagent `t` of the session writing `transcript` added to
+/// its own transcript (`<session>/subagents/agent-<id>.jsonl` beside
+/// it), keeping the context of the last reply.
+fn agent_tokens(transcript: &Path, t: &mut Task) {
+    let Some(stem) = transcript.file_stem() else { return };
+    let path = transcript.with_file_name(stem).join("subagents").join(format!("agent-{}.jsonl", t.id));
+    let Ok(len) = fs::metadata(&path).map(|m| m.len()) else { return };
+    if len < t.read {
+        t.read = 0;
+    }
+    if len == t.read {
+        return;
+    }
+    let from = t.read.max(len.saturating_sub(AGENT_TAIL));
+    let Ok(mut f) = fs::File::open(&path) else { return };
+    let mut buf = Vec::new();
+    if f.seek(SeekFrom::Start(from)).is_err() || f.take(len - from).read_to_end(&mut buf).is_err() {
+        return;
+    }
+    let Some(end) = buf.iter().rposition(|b| *b == b'\n') else { return };
+    t.read = from + end as u64 + 1;
+    // a line cut by the tail's start does not parse and is passed over
+    let last = String::from_utf8_lossy(&buf[..end]).lines().rev().filter(|l| l.contains("\"usage\"")).find_map(|l| {
+        let v = json::parse(l).ok()?;
+        let u = v.at(&["message", "usage"])?;
+        let n = |k: &str| u.get(k).and_then(Value::i64).unwrap_or(0).max(0) as u64;
+        Some(n("input_tokens") + n("cache_creation_input_tokens") + n("cache_read_input_tokens") + n("output_tokens"))
+    });
+    if last.is_some() {
+        t.tokens = last;
+    }
 }
 
 fn ended(text: &str, w: &mut Watch) {

@@ -3,16 +3,18 @@
 //! A move restarts the pane's claude on another account, which ends the
 //! background tasks its transcript shows running.  Each move of a pane
 //! with tasks running writes one `interrupted` fact next to its `moved`
-//! fact: `tasks=<n> oldest_s=<s> why=<reason>`, under the account the
-//! pane left, the one the tasks ran on.  The tasks are those of the last
-//! scan, counted as the `boundary` row counts them, and the oldest one's
-//! age is taken at the move.
+//! fact: `tasks=<n> oldest_s=<s> why=<reason> shells=<n> agents=<n>
+//! agent_tokens=<n|->`, under the account the pane left, the one the
+//! tasks ran on.  The tasks are those of the last scan, counted as the
+//! `boundary` row counts them, by kind, with the subagents' contexts at
+//! their last replies read; the oldest one's age is taken at the move.
 //!
 //! Whether tasks ran again is not a fact of its own: the pane's next
 //! `boundary` row says what runs at its next turn end and since when,
 //! and `again` reads it from there.
 
 use super::allocation_events::Event;
+use super::allocation_turns::Open;
 
 /// Its day takes the share of a kind not named in the budget: at most
 /// one per move, each shorter than a move, and moves wrote 15 KiB on
@@ -21,10 +23,10 @@ pub(super) const KIND: &str = "interrupted";
 
 /// The `interrupted` detail of a move made for `why` while the pane ran
 /// `open`'s tasks; none when nothing ran or the scan did not list it.
-pub(super) fn detail(open: Option<(u32, Option<i64>)>, why: &str) -> Option<String> {
-    let (tasks, oldest) = open.filter(|o| o.0 > 0)?;
-    let oldest = oldest.map_or_else(|| "-".to_string(), |s| s.to_string());
-    Some(format!("tasks={tasks} oldest_s={oldest} why={why}"))
+pub(super) fn detail(open: Option<Open>, why: &str) -> Option<String> {
+    let o = open.filter(|o| o.tasks > 0)?;
+    let oldest = o.oldest_s.map_or_else(|| "-".to_string(), |s| s.to_string());
+    Some(format!("tasks={} oldest_s={oldest} why={why}{}", o.tasks, super::allocation_more::task_words(&o)))
 }
 
 /// An `interrupted` fact and the pane's next `boundary` row.

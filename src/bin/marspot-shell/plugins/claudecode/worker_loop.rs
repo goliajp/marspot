@@ -48,9 +48,10 @@ pub(super) fn worker_main(
             lines.extend(unattributed.lines(super::allocation_attrib::unattributed(&result.profiles, &super::profiles::login_ids(), usage)));
         }
         lines.extend(allocation.settled(&mut snap.accounts, now));
+        let held = holds(&result, focus);
+        lines.extend(allocation.read_turns(&snap, &held));
         lines.extend(allocation.observe(&snap));
         allocation.attended(now, &mut lines);
-        let held = holds(&result, focus);
         lines.extend(allocation.record_more(&snap, &held));
         super::allocation_exec::publish_open(&allocation, &snap, &held);
         for (tag, line) in lines {

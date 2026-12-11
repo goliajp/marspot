@@ -15,8 +15,11 @@ fn boundary(tasks: u32, oldest: &str) -> String {
 
 #[test]
 fn alloc_interrupted_detail_only_while_tasks_run() {
-    assert_eq!(detail(Some((2, Some(340))), "plan").as_deref(), Some("tasks=2 oldest_s=340 why=plan"));
-    assert_eq!(detail(Some((0, None)), "plan"), None, "nothing ran");
+    let open = |tasks: usize, shells: usize, oldest_s: Option<i64>, agent_tokens: Option<u64>| Open { tasks, shells, agents: tasks - shells, agent_tokens, oldest_s, prompt_at: None };
+    assert_eq!(detail(Some(open(2, 2, Some(340), None)), "plan").as_deref(), Some("tasks=2 oldest_s=340 why=plan shells=2 agents=0 agent_tokens=-"));
+    let ended = "tasks=3 oldest_s=90 why=lapse-inflight shells=1 agents=2 agent_tokens=81000";
+    assert_eq!(detail(Some(open(3, 1, Some(90), Some(81_000))), "lapse-inflight").as_deref(), Some(ended));
+    assert_eq!(detail(Some(open(0, 0, None, None)), "plan"), None, "nothing ran");
     assert_eq!(detail(None, "out"), None, "the scan did not list the pane");
 }
 

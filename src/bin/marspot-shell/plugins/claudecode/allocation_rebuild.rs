@@ -38,7 +38,13 @@ impl Allocation {
                         self.switch.fit.add(&got);
                     }
                 }
-                "rest" | "busy" => l.resting = Some(e.kind == "rest"),
+                "rest" | "busy" => {
+                    let rest = e.kind == "rest";
+                    if l.resting != Some(rest) {
+                        l.busy_since = (!rest).then_some(e.at);
+                    }
+                    l.resting = Some(rest);
+                }
                 "refused" => l.refused_at = at_of(&e.detail),
                 "marked" => l.marked_at = at_of(&e.detail),
                 "would_move" => {

@@ -107,6 +107,7 @@ fn act(to: Option<u8>) -> String {
 fn point(k: &Kind) -> &'static str {
     match k {
         Kind::Rest { .. } => "rest",
+        Kind::Busy { .. } => "busy",
         Kind::Out { .. } => "out",
         Kind::New { .. } => "new",
     }

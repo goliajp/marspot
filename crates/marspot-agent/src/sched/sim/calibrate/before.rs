@@ -43,6 +43,6 @@ pub fn before(all: &[(i64, &str, &str)], agent: &str, open: &[u64], lines: &BTre
         panes.push(History { sid, watched: first - origin, uses: uses.into_iter().collect(), bound_at, left, rest_moves });
     }
     let day = moves.iter().filter(since(DAY_S)).filter(|m| counts_today(m.2)).map(|m| m.0 - origin).collect();
-    let band = moves.iter().filter(since(HOUR_S)).filter(|m| matches!(m.2, "plan" | "rescue" | "u_out" | "waste" | "lapse")).map(|m| m.0 - origin).collect();
+    let band = moves.iter().filter(since(HOUR_S)).filter(|m| matches!(m.2, "plan" | "rescue" | "u_out" | "waste" | "lapse") || m.2.starts_with("lapse-")).map(|m| m.0 - origin).collect();
     Before { panes, day, band }
 }

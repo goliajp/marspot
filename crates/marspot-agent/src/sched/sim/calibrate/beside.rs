@@ -58,7 +58,7 @@ fn counts(all: &[(i64, &str, &str)], agent: &str, origin: i64) -> (Vec<i64>, Vec
         if counts_today(why) {
             day.push(t);
         }
-        if matches!(why, "plan" | "rescue" | "u_out" | "waste" | "lapse") {
+        if matches!(why, "plan" | "rescue" | "u_out" | "waste" | "lapse") || why.starts_with("lapse-") {
             band.push(t);
         }
         if why != "out" {

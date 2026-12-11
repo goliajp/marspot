@@ -101,12 +101,16 @@ pub struct Config<'a> {
     pub ask: Option<u64>,
     /// The accounts' five-hour windows; none in most worlds.
     pub five: Option<five::FiveWorld>,
+    /// Five-hour windows as a record read them at its start, shown to
+    /// the rules as the shell's feed shows them.  Given, they stand in
+    /// for the world's.
+    pub fives: &'a [five::Start],
 }
 
 impl<'a> Config<'a> {
     pub fn new(script: &'a Script, policy: Kind, world: &'a str, seed: u64) -> Config<'a> {
         let params = Params::STEADY;
-        Config { script, policy, world, seed, dense: false, warmup: 1, params, limits: Limits::STEADY, shares: None, tau_ref_s: (params.tau_ref_h * 3600.0) as i64, theta: acct::THETA, read_s: 300, bias: 1.0, loss: None, roster: &[], moves: &[], probes: &[], sets: &[], before: None, feeds: &[], rebinds: &[], shadow: None, probe: false, ask: None, five: None }
+        Config { script, policy, world, seed, dense: false, warmup: 1, params, limits: Limits::STEADY, shares: None, tau_ref_s: (params.tau_ref_h * 3600.0) as i64, theta: acct::THETA, read_s: 300, bias: 1.0, loss: None, roster: &[], moves: &[], probes: &[], sets: &[], before: None, feeds: &[], rebinds: &[], shadow: None, probe: false, ask: None, five: None, fives: &[] }
     }
 
     /// A run of world `w`: its name keys the streams, its view and its

@@ -111,7 +111,7 @@ mod tests {
 
     #[test]
     fn sched_sim_rules_a_logged_waste_move_replayed_as_lapse_is_the_same() {
-        assert_eq!(replay::replay(LAPSE).expect("inputs read back").map(|x| x.1.word()), Some("lapse"));
+        assert_eq!(replay::replay(LAPSE).expect("inputs read back").map(|x| x.1.word()), Some("lapse-boundary"));
         let events = format!("100\tclaude\t7\twould_move\t4\tplain\tto=P7 why=waste {LAPSE}\n200\tclaude\t8\twould_move\t4\tplain\tto=P7 why=out {LAPSE}\n");
         let r = report(&events, (i64::MIN, i64::MAX));
         assert!(r.contains("would_move waste: same=1 differs=0 not_replayed=0"), "{r}");

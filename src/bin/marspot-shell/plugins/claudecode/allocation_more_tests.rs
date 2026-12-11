@@ -58,7 +58,7 @@ fn allocation_boundary_one_row_per_turn_end_at_most_one_per_gap_and_none_lost() 
     step(&mut a, NOW + 32, true);
     let got = rows(&a, "boundary");
     assert_eq!(got.iter().map(|r| r.0).collect::<Vec<_>>(), [NOW + 2, NOW + 32]);
-    assert_eq!(got[0].1, "holds=child,focus tasks=0 oldest_s=- helpers=0 child=1 timer=0 user=0 focus=1 tokens=-");
+    assert_eq!(got[0].1, "holds=child,focus tasks=0 oldest_s=- helpers=0 child=1 timer=0 user=0 focus=1 tokens=- shells=0 agents=0 agent_tokens=-");
     // a turn end inside the gap whose rest is over by then has no row
     step(&mut a, NOW + 40, false);
     step(&mut a, NOW + 41, true);
@@ -80,11 +80,16 @@ fn allocation_boundary_names_live_tasks_and_a_person_writing_and_a_compaction_is
     let mut f = fs::File::create(&t).unwrap();
     writeln!(f, r#"{{"type":"user","timestamp":"{}","message":{{"content":"keep going"}}}}"#, at(-100)).unwrap();
     writeln!(f, r#"{{"type":"user","timestamp":"{}","message":{{"content":[{{"type":"tool_result","content":"ok"}}]}},"toolUseResult":{{"isAsync":true,"agentId":"a1"}}}}"#, at(-90)).unwrap();
+    // the subagent's own transcript: its context at its last reply
+    let sub = d.join("s").join("subagents");
+    fs::create_dir_all(&sub).unwrap();
+    let reply = |s: i64, n: u64| format!(r#"{{"type":"assistant","timestamp":"{}","message":{{"usage":{{"input_tokens":{n},"output_tokens":5}}}}}}"#, at(s));
+    fs::write(sub.join("agent-a1.jsonl"), format!("{}\n{}\n", reply(-80, 1000), reply(-70, 31_000))).unwrap();
     let mut a = Allocation::new(d.join("alloc_events"));
     let holds: IdMap<u64, Hold> = [(441, Hold { child: Some(false), timer: Some(false), claude_pid: 9, ..Hold::default() })].into_iter().collect();
     a.record_more(&snap(NOW, vec![pane(441, true, &t)], Vec::new()), &holds);
     let got = rows(&a, "boundary");
-    assert_eq!(got[0].1, "holds=tasks,user tasks=1 oldest_s=90 helpers=0 child=0 timer=0 user=1 focus=0 tokens=-");
+    assert_eq!(got[0].1, "holds=tasks,user tasks=1 oldest_s=90 helpers=0 child=0 timer=0 user=1 focus=0 tokens=- shells=0 agents=1 agent_tokens=31005");
     writeln!(f, r#"{{"type":"system","subtype":"compact_boundary","timestamp":"{}","compactMetadata":{{"trigger":"manual","preTokens":257614}}}}"#, at(5)).unwrap();
     writeln!(f, r#"{{"type":"assistant","timestamp":"{}","message":{{"usage":{{"input_tokens":3,"cache_read_input_tokens":40000,"output_tokens":7}}}}}}"#, at(8)).unwrap();
     a.record_more(&snap(NOW + 10, vec![pane(441, true, &t)], Vec::new()), &holds);
@@ -128,7 +133,7 @@ fn allocation_boundary_unread_process_tree_is_unknown_and_holds() {
     let holds: IdMap<u64, Hold> = [(441, Hold { claude_pid: 9, ..Hold::default() })].into_iter().collect();
     a.record_more(&snap(NOW, vec![pane(441, true, &t)], Vec::new()), &holds);
     let got = rows(&a, "boundary");
-    assert_eq!(got[0].1, "holds=tasks,child,timer tasks=1 oldest_s=90 helpers=0 child=- timer=- user=0 focus=0 tokens=-");
+    assert_eq!(got[0].1, "holds=tasks,child,timer tasks=1 oldest_s=90 helpers=0 child=- timer=- user=0 focus=0 tokens=- shells=1 agents=0 agent_tokens=-");
     fs::remove_dir_all(&d).unwrap();
 }
 
@@ -218,5 +223,60 @@ fn allocation_reading_carries_the_five_hour_window() {
     assert_eq!(got[1].1, format!("week=0.5 fable=- week_renews={week} fable_renews={week} open=1 measured_at={NOW}"));
     assert_eq!(got[2].1, format!("week=0.9 fable=- week_renews={week} fable_renews={week} open=1 five=0.82 five_renews={renews} measured_at={}", NOW + 300));
     assert_eq!(got[3].1, format!("week=0.9 fable=- week_renews={week} fable_renews={week} open=1 five=0 five_renews=- measured_at={}", NOW + 600));
+    fs::remove_dir_all(&d).unwrap();
+}
+
+/// A turn a background task's notice starts at once ends between two
+/// scans, which see the pane busy throughout: its busy span starts at
+/// the last turn end the transcript shows, not at the scan that first
+/// saw it busy an hour ago.
+#[test]
+fn allocation_busy_since_moves_to_every_turn_end_the_transcript_shows() {
+    let d = root("busy");
+    let t = d.join("s.jsonl");
+    let mut f = fs::File::create(&t).unwrap();
+    let end = |s: i64| format!(r#"{{"type":"system","subtype":"turn_duration","durationMs":900,"isSidechain":false,"timestamp":"{}"}}"#, stamp(s));
+    writeln!(f, "{}", end(-7200)).unwrap();
+    let mut a = Allocation::new(d.join("alloc_events"));
+    a.last.insert(441, super::super::allocation_adapter::Last { busy_since: Some(NOW - 3600), ..Default::default() });
+    let holds: IdMap<u64, Hold> = [(441, Hold { claude_pid: 9, ..Hold::default() })].into_iter().collect();
+    let since = |a: &Allocation| a.last.get(&441).and_then(|l| l.busy_since);
+    a.record_more(&snap(NOW, vec![pane(441, false, &t)], Vec::new()), &holds);
+    assert_eq!(since(&a), Some(NOW - 3600), "an end before the busy span leaves it");
+    writeln!(f, "{}", end(-3)).unwrap();
+    writeln!(f, "{}", end(-1).replace(r#""isSidechain":false"#, r#""isSidechain":true"#)).unwrap();
+    a.record_more(&snap(NOW + 2, vec![pane(441, false, &t)], Vec::new()), &holds);
+    assert_eq!(since(&a), Some(NOW - 3), "a subagent's turn end is not the pane's");
+    // a resting pane has no busy span to move
+    a.last.insert(441, super::super::allocation_adapter::Last { busy_since: None, ..Default::default() });
+    writeln!(f, "{}", end(3)).unwrap();
+    a.record_more(&snap(NOW + 4, vec![pane(441, true, &t)], Vec::new()), &holds);
+    assert_eq!(since(&a), None);
+    fs::remove_dir_all(&d).unwrap();
+}
+
+/// A long turn that ended and began again since the last scan: the scan
+/// reads the turn end (`read_turns`) before it decides, and the decision
+/// (`observe`) judges the turn from that end, not as one turn an hour
+/// long that a move onto lapsing week may cut.
+#[test]
+fn allocation_a_scan_judges_a_turn_from_the_turn_end_it_read_before_deciding() {
+    let d = root("busy-first");
+    let t = d.join("s.jsonl");
+    let mut f = fs::File::create(&t).unwrap();
+    let end = |s: i64| format!(r#"{{"type":"system","subtype":"turn_duration","durationMs":900,"isSidechain":false,"timestamp":"{}"}}"#, stamp(s));
+    writeln!(f, "{}", end(-7200)).unwrap();
+    let mut a = Allocation::new(d.join("alloc_events"));
+    let holds: IdMap<u64, Hold> = [(441, Hold { claude_pid: 9, ..Hold::default() })].into_iter().collect();
+    let since = |a: &Allocation| a.last.get(&441).and_then(|l| l.busy_since);
+    let busy = |at: i64| snap(at, vec![pane(441, false, &t)], Vec::new());
+    a.read_turns(&busy(NOW - 4000), &holds);
+    a.observe(&busy(NOW - 4000));
+    assert_eq!(since(&a), Some(NOW - 4000), "busy from the scan that first saw it");
+    writeln!(f, "{}", end(-1)).unwrap();
+    a.read_turns(&busy(NOW), &holds);
+    assert_eq!(since(&a), Some(NOW - 4000), "reading moves nothing by itself");
+    a.observe(&busy(NOW));
+    assert_eq!(since(&a), Some(NOW - 1), "the scan's decision reads the turn end it read");
     fs::remove_dir_all(&d).unwrap();
 }

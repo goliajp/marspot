@@ -104,7 +104,7 @@ fn allocation_replay_of_every_would_move_is_the_same_decision() {
             whys.insert(why.to_string());
         }
     }
-    assert_eq!(whys.into_iter().collect::<Vec<_>>(), ["lapse", "out"]);
+    assert_eq!(whys.into_iter().collect::<Vec<_>>(), ["lapse-boundary", "out"]);
 }
 
 /// P1's week will lapse; on P2 the resting plain panes `plain` eat the

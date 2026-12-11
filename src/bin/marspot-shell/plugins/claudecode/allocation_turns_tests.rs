@@ -58,11 +58,11 @@ fn allocation_turns_count_a_shell_without_a_notice_only_while_a_process_runs_und
     let mut turns = Turns::default();
     assert!(turns.read(&t, 10).is_empty());
     let now = at(600);
-    assert_eq!(turns.open(&t, true, now), Open { tasks: 2, oldest_s: Some(600), prompt_at: None });
+    assert_eq!(turns.open(&t, true, now), Open { tasks: 2, shells: 2, agents: 0, agent_tokens: None, oldest_s: Some(600), prompt_at: None });
     assert_eq!(turns.open(&t, false, now).tasks, 0, "no process under claude: the shells are over");
     append(&t, &[agent_started(700, "a2")]);
     turns.read(&t, 10);
-    assert_eq!(turns.open(&t, false, at(760)), Open { tasks: 1, oldest_s: Some(60), prompt_at: None }, "an agent has no process to look for");
+    assert_eq!(turns.open(&t, false, at(760)), Open { tasks: 1, shells: 0, agents: 1, agent_tokens: None, oldest_s: Some(60), prompt_at: None }, "an agent has no process to look for");
     append(&t, &[notice(800, "a2", "running")]);
     turns.read(&t, 10);
     assert_eq!(turns.open(&t, false, at(800)).tasks, 1, "a notice with no end status ends nothing");
@@ -130,4 +130,34 @@ fn allocation_turns_step_over_a_line_longer_than_the_read() {
     assert_eq!(got, [Compacted { at: at(40), before: 250_000, after: 30_000, auto: true }]);
     assert_eq!(turns.open(&t, false, at(70)).prompt_at, Some(at(60)));
     fs::remove_dir_all(&d).unwrap();
+}
+
+/// A shell and two subagents open: counted by kind, the subagents'
+/// contexts the last reply each wrote to its own transcript, read again
+/// as they grow; a subagent with no transcript yet adds nothing.
+#[test]
+fn allocation_turns_count_tasks_by_kind_with_the_subagents_contexts() {
+    let d = dir("kinds");
+    let t = d.join("s.jsonl");
+    append(&t, &[shell_started(0, "b1"), agent_started(30, "a1"), agent_started(40, "a2")]);
+    let sub = d.join("s").join("subagents");
+    fs::create_dir_all(&sub).unwrap();
+    let a1 = sub.join("agent-a1.jsonl");
+    append(&a1, &[reply(50, 1000), reply(60, 4000)]);
+    let mut turns = Turns::default();
+    turns.read(&t, 10);
+    let o = turns.open(&t, true, at(600));
+    assert_eq!((o.tasks, o.shells, o.agents, o.agent_tokens), (3, 1, 2, Some(4000)));
+    // without a process under claude the shell is not counted
+    let o = turns.open(&t, false, at(600));
+    assert_eq!((o.tasks, o.shells, o.agents), (2, 0, 2));
+    append(&a1, &[reply(70, 9000)]);
+    append(&sub.join("agent-a2.jsonl"), &[reply(80, 500)]);
+    turns.read(&t, 10);
+    assert_eq!(turns.open(&t, true, at(600)).agent_tokens, Some(9500));
+    let words = super::super::allocation_more::task_words(&turns.open(&t, true, at(600)));
+    assert_eq!(words, " shells=1 agents=2 agent_tokens=9500");
+    append(&t, &[notice(90, "a1", "completed"), notice(91, "a2", "completed")]);
+    turns.read(&t, 10);
+    assert_eq!(super::super::allocation_more::task_words(&turns.open(&t, true, at(600))), " shells=1 agents=0 agent_tokens=-");
 }

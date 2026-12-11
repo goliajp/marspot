@@ -91,17 +91,46 @@ impl More {
 }
 
 impl Allocation {
-    /// One scan's turn ends, compactions, readings and hours.
-    pub(super) fn record_more(&mut self, snap: &Snapshot, holds: &IdMap<u64, Hold>) -> Vec<(&'static str, String)> {
+    /// Each pane's transcript read up to now: its compactions as rows,
+    /// and its last turn end kept for `follow_turn_ends`.  A scan reads
+    /// them before it decides (`observe`), so a turn that ended and began
+    /// again since the last scan is not judged as one long turn.
+    pub(super) fn read_turns(&mut self, snap: &Snapshot, holds: &IdMap<u64, Hold>) -> Vec<(&'static str, String)> {
         let mut log = Vec::new();
-        let now = snap.now;
         for p in &snap.panes {
             let hold = holds.get(&p.sid).copied().unwrap_or_default();
             let Some(t) = p.transcript.as_deref() else { continue };
             for c in self.more.turns.read(t, hold.claude_pid) {
                 let detail = format!("before={} after={} trigger={} at={}", c.before, c.after, if c.auto { "auto" } else { "manual" }, c.at);
-                self.event(now, p.sid, "compacted", Some(p.profile), p.class, detail, &mut log);
+                self.event(snap.now, p.sid, "compacted", Some(p.profile), p.class, detail, &mut log);
             }
+        }
+        log
+    }
+
+    /// Each busy pane's span starts again at the last turn end read: a
+    /// turn a background task's notice starts again at once ends between
+    /// two scans, which never see the pane rest.
+    pub(super) fn follow_turn_ends(&mut self, snap: &Snapshot) {
+        for p in &snap.panes {
+            let Some(t) = p.transcript.as_deref() else { continue };
+            if let Some(end) = self.more.turns.turn_end(t)
+                && let Some(l) = self.last.get_mut(&p.sid)
+                && l.busy_since.is_some_and(|b| b < end)
+            {
+                l.busy_since = Some(end);
+            }
+        }
+    }
+
+    /// One scan's turn ends, compactions, readings and hours.
+    pub(super) fn record_more(&mut self, snap: &Snapshot, holds: &IdMap<u64, Hold>) -> Vec<(&'static str, String)> {
+        let mut log = self.read_turns(snap, holds);
+        self.follow_turn_ends(snap);
+        let now = snap.now;
+        for p in &snap.panes {
+            let hold = holds.get(&p.sid).copied().unwrap_or_default();
+            let Some(t) = p.transcript.as_deref() else { continue };
             let pt = self.more.panes.entry(p.sid).or_default();
             if p.resting && !pt.resting {
                 pt.due = true;
@@ -176,7 +205,8 @@ impl Allocation {
 }
 
 /// `holds=` names what would hold a move at this turn end, `-` when
-/// nothing does; then each part on its own.
+/// nothing does; then each part on its own, and last the background
+/// tasks by kind with the subagents' contexts (`task_words`).
 fn boundary_detail(turns: &Turns, transcript: &Path, h: Hold, tokens: Option<u64>, now: i64) -> String {
     // an unread process tree holds, as it does for the mover
     let (child, timer) = (h.child.unwrap_or(true), h.timer.unwrap_or(true));
@@ -197,7 +227,14 @@ fn boundary_detail(turns: &Turns, transcript: &Path, h: Hold, tokens: Option<u64
         b(user),
         b(h.focus),
         tokens.map_or_else(|| "-".to_string(), |t| t.to_string()),
-    )
+    ) + &task_words(&open)
+}
+
+/// ` shells=<n> agents=<n> agent_tokens=<n|->`: the open tasks by kind,
+/// and the contexts of the subagents among them, `-` when none was read.
+pub(super) fn task_words(open: &super::allocation_turns::Open) -> String {
+    let tokens = open.agent_tokens.map_or_else(|| "-".to_string(), |t| t.to_string());
+    format!(" shells={} agents={} agent_tokens={tokens}", open.shells, open.agents)
 }
 
 /// The reading as the feed gives it, and when it was taken; the

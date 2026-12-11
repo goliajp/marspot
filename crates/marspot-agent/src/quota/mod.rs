@@ -23,6 +23,7 @@ pub mod fill;
 pub mod helper;
 mod ids;
 pub use ids::Ids;
+pub mod lapse;
 pub mod notice;
 pub mod plan;
 pub mod replay;
@@ -167,10 +168,14 @@ impl FiveHour {
     /// work drawing `rate` an hour without its panes waiting.  A renewal
     /// already passed is a full window running from now, as `forecast`
     /// reads it; every later window is a full one of at most five hours,
-    /// so at one speed the first full one decides for all of them.
+    /// so at one speed the first full one decides for all of them.  A
+    /// window turns its panes away once it reads `room::FIVE_HOUR_SPENT`,
+    /// so only that much of it serves them.
     pub fn carries(&self, rate: f64, until_h: f64) -> bool {
-        let (left, first) = if self.renews_h > EPS { (self.left.max(0.0), self.renews_h.min(FIVE_H)) } else { (self.full, FIVE_H) };
-        rate * first.min(until_h) <= left + EPS && (until_h <= first || rate * FIVE_H.min(until_h - first) <= self.full + EPS)
+        let serves = room::FIVE_HOUR_SPENT * self.full;
+        let unserved = self.full - serves;
+        let (left, first) = if self.renews_h > EPS { ((self.left - unserved).max(0.0), self.renews_h.min(FIVE_H)) } else { (serves, FIVE_H) };
+        rate * first.min(until_h) <= left + EPS && (until_h <= first || rate * FIVE_H.min(until_h - first) <= serves + EPS)
     }
 }
 

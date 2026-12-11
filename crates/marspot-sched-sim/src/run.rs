@@ -53,13 +53,17 @@ pub struct Args {
     pub accounts: bool,
     /// Points a switch past the fleet's day is charged; 0: none is made.
     pub past_day: f64,
+    /// Give the accounts of a trace the five-hour windows its first
+    /// readings show, and show them to the rules.
+    pub fives: bool,
 }
 
 pub fn parse(args: &[String]) -> Result<Args, String> {
-    let mut a = Args { policy: Kind::Today, world: None, traces: Vec::new(), fit: None, seed: 1, weeks: 40, warmup: None, profile: Profile::Steady, dense: false, moves: false, measured: false, calib: false, accounts: false, past_day: 0.0 };
+    let mut a = Args { policy: Kind::Today, world: None, traces: Vec::new(), fit: None, seed: 1, weeks: 40, warmup: None, profile: Profile::Steady, dense: false, moves: false, measured: false, calib: false, accounts: false, past_day: 0.0, fives: false };
     let mut it = args.iter();
     while let Some(flag) = it.next() {
-        if flag == "--dense" || flag == "--moves" || flag == "--measured" || flag == "--calib" || flag == "--accounts" {
+        if flag == "--dense" || flag == "--moves" || flag == "--measured" || flag == "--calib" || flag == "--accounts" || flag == "--fives" {
+            a.fives |= flag == "--fives";
             a.calib |= flag == "--calib";
             a.accounts |= flag == "--accounts";
             a.dense |= flag == "--dense";
@@ -119,6 +123,8 @@ pub fn run(a: &Args) -> Result<String, String> {
         Some(def) => Config::of_world(&script, a.policy, def, a.seed),
         None => Config::new(&script, a.policy, name, a.seed),
     };
+    let fives = if a.fives && def.is_none() { trace_fives(&trace_text, script.origin) } else { Vec::new() };
+    cfg.fives = &fives;
     cfg.params = if a.measured { Params::MEASURED } else { Params::of(a.profile) };
     cfg.limits = Limits { past_day: a.past_day / 100.0, ..Limits::of(a.profile) };
     // a run may go on for minutes past its last whole week
@@ -174,6 +180,29 @@ pub fn run(a: &Args) -> Result<String, String> {
     }
     s.push_str(&format!("per_week_s forecast={fc:.4} today={today:.4} planner_input={input:.4} planner_step={step:.4} replayed_checks={checks:.4}\n"));
     Ok(s)
+}
+
+/// Each account's five-hour window at the first reading of the windowed
+/// agent that names one, its end from `origin`.
+fn trace_fives(text: &str, origin: i64) -> Vec<sim::five::Start> {
+    let mut out: Vec<sim::five::Start> = Vec::new();
+    for l in text.lines() {
+        let mut f = l.splitn(3, '\t');
+        let (Some(_), Some("read"), Some(kv)) = (f.next(), f.next(), f.next()) else { continue };
+        let get = |k: &str| sim::trace::get(kv, k);
+        if get("agent") != Some("claude") || get("src").is_some() {
+            continue;
+        }
+        let id = get("acct").and_then(|a| a.strip_prefix('P')).and_then(|a| a.parse::<u8>().ok());
+        let used = get("five").and_then(|x| x.parse::<f64>().ok());
+        let renew = get("five_renews").and_then(|x| x.parse::<i64>().ok());
+        if let (Some(id), Some(used), Some(renew)) = (id, used, renew)
+            && !out.iter().any(|s| s.id == id)
+        {
+            out.push(sim::five::Start { id, used, renew: renew - origin });
+        }
+    }
+    out
 }
 
 /// One refusal or switch: points, the speed points an hour.

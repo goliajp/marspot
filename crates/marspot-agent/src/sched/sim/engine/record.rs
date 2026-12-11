@@ -160,7 +160,7 @@ impl Run<'_> {
     pub(super) fn state(&mut self, k: usize, i: usize) {
         let v = &self.cfg.script.states[&self.cfg.script.panes[k].sid];
         if self.st.panes[k].alive {
-            self.st.panes[k].resting = v[i].1;
+            self.st.panes[k].set_resting(v[i].1, v[i].0);
         }
         if let Some(n) = v.get(i + 1) {
             self.st.q.push(n.0, Ev::State(k, i + 1));

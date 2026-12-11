@@ -52,6 +52,13 @@ pub(super) struct Last {
     pub rest_moves: VecDeque<i64>,
     /// The session the last `bound` or `session` line named.
     pub session: Option<String>,
+    /// Busy since this moment, with no turn end in between.
+    pub busy_since: Option<i64>,
+    /// Its last move onto lapsing week went to an account that renews
+    /// at this moment (`Why::lapse`).
+    pub lapse_until: Option<i64>,
+    /// The account that move went to.
+    pub lapse_to: Option<u8>,
 }
 
 /// The span the resting-move limit counts over.
@@ -151,6 +158,8 @@ impl Allocation {
         let profiles: Vec<u8> = snap.accounts.iter().map(|a| a.profile).collect();
         self.slopes.retain(|p, _| profiles.contains(p));
         self.count_made(snap.now);
+        // the turn ends `read_turns` read this scan, before a turn is judged long
+        self.follow_turn_ends(snap);
         self.view = super::allocation_decide::decide(self, snap, &mut log);
         log
     }
@@ -223,6 +232,7 @@ impl Allocation {
             let kind = if p.resting { "rest" } else { "busy" };
             self.event(now, p.sid, kind, Some(p.profile), p.class, String::new(), log);
             next.resting = Some(p.resting);
+            next.busy_since = (!p.resting).then_some(now);
         }
         if p.refused_at.is_some_and(|at| last.refused_at.is_none_or(|was| at > was)) {
             self.event(now, p.sid, "refused", Some(p.profile), p.class, format!("at={}", p.refused_at.unwrap_or(0)), log);

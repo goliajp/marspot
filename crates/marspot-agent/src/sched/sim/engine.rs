@@ -62,6 +62,9 @@ pub fn run(cfg: &Config) -> Outcome {
     r.drv.probe(cfg.probe);
     r.drv.ask(cfg.ask);
     cfg.five.inspect(|w| super::five::init(&mut r.st, w, cfg.world, cfg.seed));
+    if !cfg.fives.is_empty() {
+        super::five::start(&mut r.st, cfg.fives);
+    }
     r.seed_events();
     while let Some((t, ev)) = r.st.q.pop() {
         if t >= s.end {
@@ -168,10 +171,13 @@ impl Run<'_> {
                 match s.panes[k].turns.get(cur + 1) {
                     Some(n) if n.at == t && !n.rest => self.start_turn(k, cur + 1, t),
                     Some(n) => {
-                        st.panes[k].resting |= rests;
+                        if rests {
+                            st.panes[k].set_resting(true, t);
+                        }
                         st.q.push(n.at, Ev::Turn(k, cur + 1));
                     }
-                    None => st.panes[k].resting |= rests,
+                    None if rests => st.panes[k].set_resting(true, t),
+                    None => {}
                 }
             }
             Ev::Renew(_) | Ev::RenewCredited(_) | Ev::Lot(_) | Ev::Reset(_) | Ev::Read | Ev::Feed(_) | Ev::Lose | Ev::Roster(_) => self.accounts(t, ev),
@@ -198,7 +204,8 @@ impl Run<'_> {
         let rests = self.rests_at(k, t);
         let st = &mut self.st;
         let p = &mut st.panes[k];
-        (p.alive, p.resting) = (true, rests);
+        p.alive = true;
+        p.set_resting(rests, t);
         p.bound_at = Some(t);
         p.used.watched(t);
         // a reading measures only live panes: one born after the
@@ -217,7 +224,9 @@ impl Run<'_> {
         let s = self.cfg.script;
         let p = &mut self.st.panes[k];
         let turn = s.panes[k].turns[i];
-        (p.turn, p.resting, p.attended) = (Some(i), s.states.contains_key(&p.sid) && p.resting, turn.attended);
+        let rests = s.states.contains_key(&p.sid) && p.resting;
+        (p.turn, p.attended) = (Some(i), turn.attended);
+        p.set_resting(rests, t);
         self.st.q.push(turn.until.max(t + 1), Ev::TurnEnd(k));
     }
 
@@ -291,6 +300,12 @@ impl Run<'_> {
             Why::Out => {}
             _ => p.rest_moves.push(t),
         }
+        if why.lapse() {
+            let j = self.st.windowed_ix(to);
+            let renews = j.and_then(|j| self.st.renewals[j].iter().copied().filter(|r| *r > t).min());
+            self.st.panes[k].lapse_until = renews;
+        }
+        let p = &self.st.panes[k];
         self.drv.log.push((t, "sim.switch", format!("sid={} to={to} why={}", p.sid, why.word())));
     }
 }

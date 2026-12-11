@@ -74,7 +74,8 @@ impl Feed {
     pub fn quants_now(&self, now: i64) -> Vec<Quant> {
         let h = (now - self.at) as f64 / 3600.0;
         let stale = self.accounts_stale(now);
-        self.quants.iter().map(|q| Quant { t: q.t - h, tf: q.tf - h, stale: q.stale || stale, ..q.clone() }).collect()
+        let five = |q: &Quant| q.five.map(|w| crate::quota::FiveHour { renews_h: w.renews_h - h, ..w });
+        self.quants.iter().map(|q| Quant { t: q.t - h, tf: q.tf - h, stale: q.stale || stale, five: five(q), ..q.clone() }).collect()
     }
 }
 
@@ -107,6 +108,9 @@ pub fn scene(st: &State, feed: &Feed, now: i64, rest: bool, slope_f: f64) -> tod
                 bound_at: p.bound_at,
                 left: p.left,
                 rest_moves: p.rest_moves.clone(),
+                // a scene judging no resting pane judges no busy one either
+                busy_since: p.busy_since.filter(|_| rest),
+                lapse_until: p.lapse_until,
             }
         })
         .collect();

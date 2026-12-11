@@ -52,7 +52,7 @@ fn a_move_with_background_tasks_running_records_what_it_interrupted() {
     assert_eq!((got[1].0.as_str(), got[1].1), ("interrupted", Some(1)), "under the account the tasks ran on");
     let oldest: i64 = got[1].2.split(' ').find_map(|w| w.strip_prefix("oldest_s=")).unwrap().parse().unwrap();
     assert!((120..=125).contains(&oldest), "its age at the move, not at the scan: {}", got[1].2);
-    assert_eq!(got[1].2, format!("tasks=1 oldest_s={oldest} why=leave_early"));
+    assert_eq!(got[1].2, format!("tasks=1 oldest_s={oldest} why=leave_early shells=0 agents=1 agent_tokens=-"));
 }
 
 #[test]
