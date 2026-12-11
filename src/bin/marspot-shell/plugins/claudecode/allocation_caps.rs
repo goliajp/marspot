@@ -40,15 +40,24 @@ impl Last {
     }
 }
 
-/// When the account a lapse move logged as `e` went to renews, from the
-/// inputs the line carries: the `to=P<n>` of a would-move, the line's
-/// account for a move made.  A pane is moved onto lapsing week once
-/// until then.
-fn lapse_renews(e: &Event) -> Option<i64> {
+/// The account a lapse move logged as `e` went to: the `to=P<n>` of a
+/// would-move, the line's account for a move made.
+fn lapse_to(e: &Event) -> Option<u8> {
     let to = e.detail.split(' ').find_map(|w| w.strip_prefix("to=P")).and_then(|p| p.parse::<u8>().ok());
-    let to = to.or(e.profile.filter(|_| e.kind == "moved"))?;
+    to.or(e.profile.filter(|_| e.kind == "moved"))
+}
+
+/// When account `to` of a lapse move logged as `e` renews, from the
+/// inputs the line carries.  A pane is moved onto lapsing week once
+/// until then.
+fn lapse_renews(e: &Event, to: u8) -> Option<i64> {
     let q = Inputs::decode(&e.detail)?.accounts.into_iter().find(|q| q.id == to)?;
     Some(e.at + (q.t * 3600.0) as i64)
+}
+
+/// The account a correction `e` put its pane back from (`from=P<n>`).
+fn put_back_from(e: &Event) -> Option<u8> {
+    e.detail.split(' ').find_map(|w| w.strip_prefix("from=P")).and_then(|p| p.parse::<u8>().ok())
 }
 
 /// The reason a `would_move` or `moved` line gives.
@@ -82,16 +91,28 @@ impl Allocation {
     }
 
     /// The counts from `events`, oldest first: would-moves in a dry
-    /// run, moves made when live.
+    /// run, moves made when live.  A lapse move whose switch failed and
+    /// put the pane back (its correction) leaves the pane its lapse move.
     pub(in super::super) fn count_from(&mut self, events: &[Event], now: i64) {
         let kind = if self.live { "moved" } else { "would_move" };
-        for e in events.iter().filter(|e| a_move(e, kind) && now - e.at < WEEK_S) {
+        for e in events.iter().filter(|e| e.kind == kind && now - e.at < WEEK_S) {
             let Some(word) = why_of(&e.detail) else { continue };
+            if word == super::super::alloc_moves::RELAUNCH {
+                // a pane may be moved onto lapsing week only while the
+                // mark is spent, so none stood before the failed move
+                if let Some(l) = self.last.get_mut(&e.sid).filter(|l| l.lapse_to.is_some() && l.lapse_to == put_back_from(e)) {
+                    l.lapse_until = None;
+                    l.lapse_to = None;
+                }
+                continue;
+            }
             self.count_move(e.at, e.sid, word);
             if Why::from_word(word).is_some_and(Why::lapse)
                 && let Some(l) = self.last.get_mut(&e.sid)
+                && let Some(to) = lapse_to(e)
             {
-                l.lapse_until = lapse_renews(e).or(l.lapse_until);
+                l.lapse_until = lapse_renews(e, to).or(l.lapse_until);
+                l.lapse_to = Some(to);
             }
         }
         self.band_moves.retain(|t| now - t < HOUR_S);
@@ -114,6 +135,7 @@ impl Allocation {
         for l in self.last.values_mut() {
             l.rest_moves.clear();
             l.lapse_until = None;
+            l.lapse_to = None;
         }
         let events = self.events.read_since(now - WEEK_S, now);
         self.count_from(&events, now);
@@ -128,8 +150,8 @@ impl Allocation {
         let swept = super::super::allocation_handover::last_swept();
         let fresh = self.events.read_new(&mut self.tail, now);
         if self.live {
-            let made: Vec<Event> = fresh.into_iter().filter(|e| a_move(e, "moved")).collect();
-            for e in &made {
+            let made: Vec<Event> = fresh.into_iter().filter(|e| e.kind == "moved").collect();
+            for e in made.iter().filter(|e| a_move(e, "moved")) {
                 self.day_pending.made(e.sid);
             }
             self.count_from(&made, now);

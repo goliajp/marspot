@@ -130,3 +130,41 @@ fn allocation_caps_a_lapse_move_is_remembered_until_its_target_renews() {
     assert_eq!(other.last.get(&2).and_then(|l| l.lapse_until), None);
     fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A lapse move whose switch failed and put the pane back is no move
+/// made: the pane keeps its move onto lapsing week, live as the lines
+/// come and when they are read back after a restart.  The correction of
+/// a later move elsewhere leaves a move that landed remembered.
+#[test]
+fn allocation_caps_a_lapse_move_put_back_does_not_spend_the_pane_s_lapse_move() {
+    let dir = std::env::temp_dir().join(format!("marspot-alloc-caps-lapse-back-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let mut main = EventLog::new(dir.clone());
+    let inputs = "here=5 class=plain rate=0.02 kappa=- bf=0 bn=0.02 acc=5:0.5:0.5:100:100:1:0;11:0.3:0.3:5:5:1:0 loads=0:0.02;0:0 kind=busy turn_h=2 since=- left= band=0 stale_feed=0 keeps=0 week=0";
+    let lapse = |at: i64| Event { profile: Some(11), ..ev(at, "moved", &format!("from=P5 why=lapse-working {inputs}")) };
+    let back = |at: i64, to: u8, from: u8| Event { profile: Some(from), ..ev(at, "moved", &format!("from=P{to} why=relaunch")) };
+    main.append(&ev(NOW - 7000, "busy", "")).unwrap();
+    let mut live = Allocation::new(dir.clone());
+    // going live after the rebuild starts reading new lines from here
+    live.rebuild(NOW - 900);
+    live.set_live(true, NOW - 900);
+    main.append(&lapse(NOW - 800)).unwrap();
+    live.count_made(NOW - 800);
+    assert_eq!(live.last.get(&1).unwrap().lapse_until, Some(NOW - 800 + 5 * 3600));
+    main.append(&back(NOW - 790, 11, 5)).unwrap();
+    live.count_made(NOW - 790);
+    assert_eq!(live.last.get(&1).unwrap().lapse_until, None, "put back: not spent");
+    let mut again = Allocation::new(dir.clone());
+    again.set_live(true, NOW);
+    again.rebuild(NOW);
+    assert_eq!(again.last.get(&1).unwrap().lapse_until, None, "read back after a restart");
+    // a lapse move that landed, then a failed move from P11 to P7
+    main.append(&lapse(NOW - 600)).unwrap();
+    main.append(&Event { profile: Some(7), ..ev(NOW - 500, "moved", "from=P11 why=waste") }).unwrap();
+    main.append(&back(NOW - 490, 7, 11)).unwrap();
+    let mut landed = Allocation::new(dir.clone());
+    landed.set_live(true, NOW);
+    landed.rebuild(NOW);
+    assert_eq!(landed.last.get(&1).unwrap().lapse_until, Some(NOW - 600 + 5 * 3600));
+    fs::remove_dir_all(&dir).unwrap();
+}

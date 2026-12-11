@@ -57,6 +57,8 @@ pub(super) struct Last {
     /// Its last move onto lapsing week went to an account that renews
     /// at this moment (`Why::lapse`).
     pub lapse_until: Option<i64>,
+    /// The account that move went to.
+    pub lapse_to: Option<u8>,
 }
 
 /// The span the resting-move limit counts over.
