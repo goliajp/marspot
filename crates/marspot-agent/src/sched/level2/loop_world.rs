@@ -122,9 +122,9 @@ pub(super) fn hours() -> Vec<[f64; 2]> {
 
 #[derive(Clone)]
 pub(super) struct P {
-    /// A resting switch from account `.1` to `.2` waits until `.0`: a
-    /// fork that holds a switch the run took.  Moves to other accounts
-    /// go ahead.
+    /// A resting switch from account `.1` (0: any) to `.2` waits until
+    /// `.0`: a fork that holds a switch the run took.  Moves to other
+    /// accounts go ahead.
     pub held: (i64, u8, u8),
     pub on: u8,
     pub restricted: bool,

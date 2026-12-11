@@ -72,11 +72,11 @@ fn onto_lapse(q: &[Quant], panes: &[P], k: usize, to: u8, now: i64) -> bool {
 }
 
 /// Whether a fork holds pane `p` off moving onto `to` now: it is on
-/// the held source, the move is the held one and the hold runs.  A move
-/// to any other account goes ahead.
+/// the held source (source 0 is any), the move is the held one and the
+/// hold runs.  A move to any other account goes ahead.
 fn held(p: &P, now: i64, to: u8) -> bool {
     let (until, from, onto) = p.held;
-    now < until && p.on == from && to == onto
+    now < until && (from == 0 || p.on == from) && to == onto
 }
 
 /// `st`: the planner's standing plan, `watch` the switches it last
