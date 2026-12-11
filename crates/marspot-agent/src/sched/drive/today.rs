@@ -245,7 +245,7 @@ impl Today {
     fn limits_end(&self, s: &Scene, now: i64) -> Option<i64> {
         let cool = (BAND_COOLDOWN_H * 3600.0) as i64;
         let back = (NO_RETURN_H * 3600.0) as i64;
-        let panes = s.panes.iter().filter(|x| x.resting && !x.out).flat_map(|x| {
+        let panes = s.panes.iter().filter(|x| !x.out).flat_map(|x| {
             let week = x.rest_moves.iter().filter(|at| now - **at < WEEK_S).map(|at| at + WEEK_S);
             x.bound_at.map(|t| t + cool).into_iter().chain(x.left.map(|l| l.1 + back)).chain(week)
         });
@@ -294,11 +294,14 @@ impl Policy for Today {
             }
             None => s.panes.iter().zip(&decided).filter_map(|(x, d)| d.map(|(to, why)| (x.sid, to, why))).collect(),
         };
+        // a move held back for one this pass made (one at a turn boundary
+        // before one that ends work) is weighed again at the next scan
+        let again = (!moves.is_empty()).then_some(obs.now + 1);
         for (sid, to, why) in moves {
             self.made(why, obs.now);
             out.moves.push((sid, to, why));
         }
-        self.next = self.limits_end(&s, obs.now);
+        self.next = self.limits_end(&s, obs.now).into_iter().chain(again).min();
     }
 
     /// Between passes nothing today's rule reads moves but the clock: a
