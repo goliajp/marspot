@@ -1,5 +1,5 @@
-//! What one Fable renewal lapses, as the closed loop counts it.  The
-//! replay still counts the whole window left, uncapped by the week.
+//! What one Fable renewal lapses, as the closed loop and the replay of
+//! the records both count it.
 //!
 //! Fable use draws on the Fable window and on the week at once, and the
 //! Fable renewal refills only the window.  So the most Fable work the

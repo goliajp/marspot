@@ -106,5 +106,13 @@ impl W<'_> {
             self.panes.get_mut(&sid).expect("the pane").stalled = false;
         }
         self.out.unmet += rest.max(0.0);
+        // Fable work refused here and not served where it moved counts
+        // against the account it was refused on: that window was to serve it
+        if class == Class::Restricted
+            && rest > 0.0
+            && let Some(a) = self.accs.iter_mut().find(|a| a.q.id == on)
+        {
+            a.unmet_f += rest;
+        }
     }
 }
