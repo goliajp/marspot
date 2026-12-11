@@ -283,6 +283,9 @@ mod tests;
 #[cfg(test)]
 #[path = "replay_lapse_tests.rs"]
 mod lapse_tests;
+#[cfg(test)]
+#[path = "replay_twice_tests.rs"]
+mod twice_tests;
 #[path = "replay_drive.rs"]
 mod drive;
 #[cfg(test)]
