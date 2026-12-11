@@ -193,10 +193,16 @@ pub fn core_held(pane: &Pane, busy: f64, resting: bool, short_there: bool, anoth
 /// for the gap goes, once it pays with the cut turn (`pays(true)`).  A
 /// move on its way, a helper, the user, a timer, the cooldown and the
 /// machine's load hold every one.  A pane the state machine has resting
-/// (`resting`) is held for its screen, as `core_held` says.
+/// (`resting`) whose screen still moves is no turn to cut: it is held
+/// for its screen, as `core_held` holds it, and goes only at a turn
+/// boundary.
 pub fn lapse_held(p: &Pane, busy: f64, resting: bool, decided: Why, pays: impl Fn(bool) -> bool) -> (Why, Option<Veto>) {
-    let (tag, veto) = lapse_veto(p, busy, decided, pays);
-    (tag, veto.map(|v| if v == Veto::Working && resting { Veto::ScreenBusy } else { v }))
+    // the state machine may have missed a turn the screen shows: what
+    // the turn is, and so whether cutting it pays, is not known
+    if resting && !p.awaiting_user {
+        return (Why::LapseBoundary, core_held(p, busy, true, false, false));
+    }
+    lapse_veto(p, busy, decided, pays)
 }
 
 fn lapse_veto(p: &Pane, busy: f64, decided: Why, pays: impl Fn(bool) -> bool) -> (Why, Option<Veto>) {

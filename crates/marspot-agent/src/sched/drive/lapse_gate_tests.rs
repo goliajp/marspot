@@ -58,10 +58,37 @@ fn sched_lapse_gate_a_resting_pane_whose_screen_moves_is_held_for_its_screen_as_
     // the words core_held gives the same pane
     assert_eq!(super::gate::core_held(&working(), BUSY, true, false, false), Some(Veto::ScreenBusy));
     assert_eq!(lapse_held(&working(), BUSY, true, Why::LapseBoundary, no), (Why::LapseBoundary, Some(Veto::ScreenBusy)));
-    assert_eq!(lapse_held(&working(), BUSY, true, Why::LapseWorking, no), (Why::LapseWorking, Some(Veto::ScreenBusy)));
+    assert_eq!(lapse_held(&working(), BUSY, true, Why::LapseWorking, no), (Why::LapseBoundary, Some(Veto::ScreenBusy)));
     assert_eq!(lapse_held(&working(), BUSY, false, Why::LapseBoundary, no), (Why::LapseBoundary, Some(Veto::Working)));
     // a veto other than the turn keeps its word
     assert_eq!(lapse_held(&inflight(), BUSY, true, Why::LapseBoundary, no), (Why::LapseInflight, Some(Veto::WorkInFlight)));
+}
+
+/// A pane the state machine has resting whose screen moves may be in a
+/// turn the state machine missed: no move onto lapsing week cuts it,
+/// however much the move would pay; it goes only once the screen is
+/// quiet, at a turn boundary.
+#[test]
+fn sched_lapse_gate_a_resting_pane_whose_screen_moves_is_never_cut_however_much_it_pays() {
+    let yes = |_: bool| true;
+    for decided in [Why::LapseWorking, Why::LapseInflight, Why::LapseBoundary] {
+        for f in [working(), Facts { work_in_flight: true, ..working() }] {
+            assert_eq!(lapse_held(&f, BUSY, true, decided, yes), (Why::LapseBoundary, Some(Veto::ScreenBusy)), "{decided:?} {f:?}");
+        }
+    }
+    // the same pane the state machine has working is in a turn that may be cut
+    assert_eq!(lapse_held(&working(), BUSY, false, Why::LapseWorking, yes), (Why::LapseWorking, None));
+    // through a pass: the transcript has it in a turn an hour long, the
+    // state machine resting, the screen moving
+    let s = scene(vec![pane(1, false)]);
+    let decided = vec![Some((11, Why::LapseWorking))];
+    let mut d = desk(vec![working()]);
+    assert_eq!(carry_out(&s, &decided, &d, OPEN), vec![(1, 11, Why::LapseWorking)]);
+    d.panes[0].resting = true;
+    assert!(carry_out(&s, &decided, &d, OPEN).is_empty());
+    // its screen quiet, it goes as a move at a turn boundary
+    d.panes[0].facts = facts();
+    assert_eq!(carry_out(&s, &decided, &d, OPEN), vec![(1, 11, Why::LapseBoundary)]);
 }
 
 fn home() -> Quant {
@@ -120,4 +147,20 @@ fn sched_lapse_gate_a_turn_is_judged_after_an_hour_and_once_a_renewal_cycle() {
     assert_eq!(scene(vec![moved.clone()]).decide(0, 0).to, None);
     let renewed = Pane { lapse_until: Some(NOW - 1), ..moved };
     assert_eq!(scene(vec![renewed]).decide(0, 0).to, Some((11, Why::LapseWorking)));
+}
+
+/// A pane on an account no reading names (an unnumbered config
+/// directory, which the shell numbers 255) is weighed against nothing:
+/// no move onto lapsing week starts from it, resting or in a turn, so a
+/// failed switch from it never has a lapse move to give back.
+#[test]
+fn sched_lapse_gate_no_move_onto_lapsing_week_starts_from_an_account_no_reading_names() {
+    // a slower pane stays on P5 to keep its week
+    let keeper = Pane { n: 0.01, ..pane(2, true) };
+    for resting in [true, false] {
+        let d = scene(vec![pane(1, resting), keeper.clone()]).decide(0, 0);
+        assert!(d.to.is_some_and(|(to, why)| to == 11 && why.lapse()), "resting={resting} {:?}", d.to);
+        let unnumbered = Pane { profile: u8::MAX, ..pane(1, resting) };
+        assert_eq!(scene(vec![unnumbered, keeper.clone()]).decide(0, 0).to, None, "resting={resting}");
+    }
 }
