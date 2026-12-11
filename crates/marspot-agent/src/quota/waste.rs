@@ -400,9 +400,9 @@ pub fn keeps_the_rest(q: &Quant, load: &Load, class: Class, kappa: Option<f64>) 
 
 /// Where the resting pane on `accounts[hi]` goes, if moving saves more
 /// than it costs; `loads` count the pane where it is.  A target whose
-/// five-hour windows until its week renews cannot serve its panes with
-/// this one added is none: past what they carry the panes there wait,
-/// which the forecast does not charge.  A move onto an account that
+/// five-hour windows cannot serve its panes with this one added until the
+/// window running when its week renews ends is none (`carried`).  A move
+/// onto an account that
 /// without it leaves week to lapse at its renewal is `Why::LapseBoundary`.
 fn rest(accounts: &[Quant], loads: &[Load], m: Mover, hi: usize, kappa: Option<f64>, p: &Params, allow: impl Fn(&Quant) -> bool) -> Option<(u8, Why)> {
     let mut others = loads.to_vec();
@@ -422,11 +422,12 @@ fn rest(accounts: &[Quant], loads: &[Load], m: Mover, hi: usize, kappa: Option<f
     Some((accounts[i].id, if lapses { Why::LapseBoundary } else { Why::Waste }))
 }
 
-/// The five-hour windows of `q` until its week renews serve `load`
-/// with `m` added without the panes there waiting; an account without a
-/// window read always does.
+/// The five-hour windows of `q` serve `load` with `m` added until the
+/// window running when its week renews ends; an account without a window
+/// read always does.  A placed pane stays past the renewal, and a window
+/// read spent then refuses the panes there.
 pub fn carried(q: &Quant, load: &Load, m: Mover) -> bool {
-    q.five.is_none_or(|w| w.carries(load.total() + m.rate, q.t))
+    q.five.is_none_or(|w| w.carries(load.total() + m.rate, w.end_of_window_at(q.t)))
 }
 
 /// What mover `m` on `q` takes from the other panes: the week (and for

@@ -262,6 +262,19 @@ fn alloc_waste_five_hour_windows_carry_a_steady_speed_until_the_renewal() {
     assert!(renewed.carries(serves / FIVE_H, 100.0) && !renewed.carries(FIVE_FULL / FIVE_H, 100.0));
 }
 
+#[test]
+fn alloc_waste_a_stale_window_reading_is_carried_to_the_end_of_a_full_window_from_now() {
+    // read four hours ago: a full window runs from now and ends in five
+    // hours, so a week renewing in half an hour still needs all of it
+    let stale = FiveHour { left: 0.0, renews_h: -4.0, full: FIVE_FULL };
+    assert!((stale.end_of_window_at(0.5) - FIVE_H).abs() < EPS);
+    assert!((stale.end_of_window_at(6.0) - 2.0 * FIVE_H).abs() < EPS);
+    let serves = super::room::FIVE_HOUR_SPENT * FIVE_FULL;
+    let q = Quant { t: 0.5, tf: 0.5, five: Some(stale), ..p11(None) };
+    let at = |rate: f64| super::waste::carried(&q, &Load::default(), plain(rate));
+    assert!(at(serves / FIVE_H - 1e-4) && !at(0.1));
+}
+
 fn windowed(left: f64, renews_h: f64) -> Quant {
     Quant { five: Some(FiveHour { left, renews_h, full: FIVE_FULL }), ..home(7) }
 }

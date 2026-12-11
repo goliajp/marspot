@@ -140,8 +140,9 @@ pub const FIVE_H: f64 = 5.0;
 pub const FIVE_FULL: f64 = 0.29;
 
 /// One account's five-hour window: what any work there draws on besides
-/// the week, refilled every `FIVE_H`.  A spent window refuses nothing
-/// for good: its panes wait for the renewal.
+/// the week, refilled every `FIVE_H`.  Once it reads
+/// `room::FIVE_HOUR_SPENT` the account refuses its panes until the
+/// window renews.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FiveHour {
     /// Left of the running window, weeks.
@@ -165,8 +166,17 @@ impl FiveHour {
         rate * FIVE_H < room::FIVE_HOUR_SPENT * self.full - EPS
     }
 
+    /// When the window running at `t_h` hours from now ends: a pane placed
+    /// on an account whose week renews then stays past the renewal, so
+    /// its windows must carry it that far.  A renewal already passed is a
+    /// full window running from now, as `carries` reads it.
+    pub fn end_of_window_at(&self, t_h: f64) -> f64 {
+        let r = if self.renews_h > EPS { self.renews_h } else { FIVE_H };
+        if t_h <= r { r } else { r + FIVE_H * ((t_h - r) / FIVE_H).ceil() }
+    }
+
     /// The running window and every one after it until `until_h` serve
-    /// work drawing `rate` an hour without its panes waiting.  A renewal
+    /// work drawing `rate` an hour without refusing its panes.  A renewal
     /// already passed is a full window running from now, as `forecast`
     /// reads it; every later window is a full one of at most five hours,
     /// so at one speed the first full one decides for all of them.  A

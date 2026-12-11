@@ -25,8 +25,8 @@
 use super::choose::{MUST_LAST_H, Mover};
 use super::replay::{Inputs, Kind, Why};
 use super::rest::{BAND_COOLDOWN_H, BAND_PER_HOUR, MOVES_PER_WEEK, NO_RETURN_H};
-use super::waste::{PARAMS, Params, STAYS, added, best, forecast, past_last, span_h, switch_cost};
-use super::{Class, EPS, FIVE_H, Load, Quant, fill};
+use super::waste::{PARAMS, Params, STAYS, added, best, carried, forecast, past_last, span_h, switch_cost};
+use super::{Class, EPS, Load, Quant, fill};
 
 /// A pane in its turn is moved only once it has written no turn end
 /// for this long, hours.
@@ -66,17 +66,6 @@ pub fn cost(m: Mover, working: bool) -> f64 {
     switch_cost(m.class, m.tokens) + cut
 }
 
-/// The five-hour windows of `q` serve `load` with `m` added until the
-/// window running when its week renews ends: a pane that ended work to
-/// come stays past the renewal, and the window refusing it there would
-/// cost a second restart.
-fn carried_past(q: &Quant, load: &Load, m: Mover) -> bool {
-    q.five.is_none_or(|w| {
-        let past = if q.t <= w.renews_h { w.renews_h } else { w.renews_h + FIVE_H * ((q.t - w.renews_h) / FIVE_H).ceil() };
-        w.carries(load.total() + m.rate, past)
-    })
-}
-
 /// Moving the pane `i` decides about to `to` saves more week than the
 /// restart costs it, in its turn (`working`) or between turns.
 pub fn pays(i: &Inputs, to: u8, working: bool) -> bool {
@@ -86,7 +75,7 @@ pub fn pays(i: &Inputs, to: u8, working: bool) -> bool {
     if !matches!(i.kind, Kind::Out { .. } | Kind::New { .. }) {
         others[hi].add_mover(i.mover, -1.0);
     }
-    carried_past(&i.accounts[ti], &others[ti], i.mover) && saved(&i.accounts, &others, i.mover, hi, ti, i.kappa) > cost(i.mover, working)
+    carried(&i.accounts[ti], &others[ti], i.mover) && saved(&i.accounts, &others, i.mover, hi, ti, i.kappa) > cost(i.mover, working)
 }
 
 /// Where a pane in a turn with no turn end for `TURN_GAP_H` goes: of the
@@ -107,7 +96,7 @@ pub fn busy(accounts: &[Quant], loads: &[Load], m: Mover, here: u8, kappa: Optio
     let allow = |q: &Quant| !q.stale && !returning(q.id) && !(*keeps_restricted && m.class == Class::Plain && q.phi() <= EPS) && (!capped || fill::fills(accounts, loads, q.id));
     let mut others = loads.to_vec();
     others[hi].add_mover(m, -1.0);
-    let open = accounts.iter().enumerate().filter(|(i, q)| *i != hi && q.accepts(m.class) && allow(q) && lapses(q, &others[*i], kappa) && carried_past(q, &others[*i], m)).map(|(i, _)| i).collect();
+    let open = accounts.iter().enumerate().filter(|(i, q)| *i != hi && q.accepts(m.class) && allow(q) && lapses(q, &others[*i], kappa) && carried(q, &others[*i], m)).map(|(i, _)| i).collect();
     let price = cost(m, true);
     let gains: Vec<(usize, f64, bool)> = past_last(accounts, m.class, kappa, open)
         .into_iter()

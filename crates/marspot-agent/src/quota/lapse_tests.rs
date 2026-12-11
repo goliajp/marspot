@@ -123,7 +123,8 @@ fn sched_lapse_an_interrupting_move_needs_the_window_running_at_the_renewal_to_c
     // (0.186 of 0.2, then 0.124 of a full one) but not the full one
     // running from three hours to eight (0.31 of 0.29)
     let tight = with_load(0.042, busy(2.0));
-    assert!(waste::carried(&tight.accounts[1], &tight.loads[1], tight.mover));
+    assert!(w.carries(0.062, 5.0), "the windows carry it until the renewal");
+    assert!(!waste::carried(&tight.accounts[1], &tight.loads[1], tight.mover));
     assert_eq!(decided(&tight), None);
     assert!(!pays(&tight, 11, false));
     let room = with_load(0.03, busy(2.0));
