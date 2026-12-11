@@ -158,10 +158,11 @@ impl FiveHour {
         self.full / FIVE_H
     }
 
-    /// Work drawing at most `rate` an hour cannot spend a full window
-    /// within its five hours, so a full window never caps it.
+    /// Work drawing at most `rate` an hour cannot bring a full window to
+    /// `room::FIVE_HOUR_SPENT` within its five hours, so a full window
+    /// never turns it away.
     pub fn out_of_reach(&self, rate: f64) -> bool {
-        rate * FIVE_H < self.full - EPS
+        rate * FIVE_H < room::FIVE_HOUR_SPENT * self.full - EPS
     }
 
     /// The running window and every one after it until `until_h` serve

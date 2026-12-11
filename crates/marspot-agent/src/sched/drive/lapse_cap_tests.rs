@@ -75,10 +75,14 @@ fn sched_drive_lapse_today_moves_onto_p11_only_what_its_five_hour_windows_carry(
     println!("moves {moves:?}; P11 {:.2} points an hour, its windows carry {:.2}", 100.0 * load, 100.0 * most);
     assert!(!onto.is_empty(), "nothing moved onto P11: {moves:?}");
     assert!(load <= most + 1e-9, "P11 loaded past its windows: {:.2} against {:.2} points an hour: {moves:?}", 100.0 * load, 100.0 * most);
-    // full: no pane left on P5 that would save more than the margin still fits
+    // full: no pane left on P5 that would save more than the margin still
+    // fits under what P11's windows serve while it stays, which runs past
+    // the renewal, where a full window reads spent at 0.98 of it and the
+    // account refuses the panes there
+    let past = FIVE_HOUR_SPENT * w.full / FIVE_H;
     let worth = |r: &f64| r * p11.t > crate::quota::waste::PARAMS.margin;
     let left: Vec<f64> = panes.iter().filter(|x| x.profile == 5 && !onto.iter().any(|m| m.0 == x.sid)).map(Pane::rate).filter(worth).collect();
-    assert!(left.iter().all(|r| load + r > most), "P11 at {load} of {most}, left on P5 {left:?}: {moves:?}");
+    assert!(left.iter().all(|r| load + r > most.min(past)), "P11 at {load} of {most} (past the renewal {past}), left on P5 {left:?}: {moves:?}");
     // every move onto P11 uses week P11 would lapse at its renewal
     assert!(onto.iter().all(|m| m.2 == Why::LapseBoundary), "{moves:?}");
 }
