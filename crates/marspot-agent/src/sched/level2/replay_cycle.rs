@@ -69,9 +69,17 @@ impl W {
     /// still use of it has not lapsed (the closed loop counts no lapse at
     /// its end either); each account's state is read there.
     pub(super) fn close(&mut self) {
-        for a in &self.accs {
-            let beyond = a.q.f.max(0.0) - fable_lapse(&a.q);
-            self.out.ends.push(End { id: a.q.id, week: a.q.r, fable: a.q.f.max(0.0), beyond, certain: a.renew >= a.renew_f, taken_reserve: a.taken_reserve, unmet_f: a.unmet_f });
-        }
+        self.out.ends = self.ends();
+    }
+
+    /// Every account's state now, as `close` reads it.
+    pub(super) fn ends(&self) -> Vec<End> {
+        self.accs
+            .iter()
+            .map(|a| {
+                let beyond = a.q.f.max(0.0) - fable_lapse(&a.q);
+                End { id: a.q.id, week: a.q.r, fable: a.q.f.max(0.0), beyond, certain: a.renew >= a.renew_f, taken_reserve: a.taken_reserve, unmet_f: a.unmet_f }
+            })
+            .collect()
     }
 }

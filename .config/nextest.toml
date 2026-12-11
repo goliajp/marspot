@@ -179,13 +179,24 @@ threads-required = "num-cpus"
 filter = 'package(marspot-agent)'
 slow-timeout = { period = "60s", terminate-after = 10 }
 
-# The replay's bars at four record cuts run eight replays each, a
-# thread per replay, so each test wants the cores; one after another the
-# eight passed two minutes in a debug build beside the suite.
+# A tier's bars over the window delays: seventeen replays, today's rule
+# and one per seed, a thread each.
+[[profile.default.overrides]]
+filter = 'package(marspot-agent) & test(/^sched::level2::replay_world::ens_tests::/)'
+threads-required = "num-cpus"
+slow-timeout = { period = "60s", terminate-after = 10 }
+
+# The record-cut report runs sixteen replays one after another.
 [[profile.default.overrides]]
 filter = 'package(marspot-agent) & test(/^sched::level2::replay_world::cut_tests::/)'
-threads-required = 8
-slow-timeout = { period = "60s", terminate-after = 4 }
+slow-timeout = { period = "60s", terminate-after = 10 }
+
+# One run read at four record cuts against a run of each cut, and today's
+# rule twice: seven replays, a thread each.
+[[profile.default.overrides]]
+filter = 'package(marspot-agent) & test(/^sched::level2::replay_world::run_::tests::/)'
+threads-required = "num-cpus"
+slow-timeout = { period = "60s", terminate-after = 10 }
 
 # The replay drives the planner over the recorded days the way the shell
 # does, a profile and today's rule per test: about forty seconds each in

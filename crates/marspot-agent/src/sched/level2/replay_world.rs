@@ -31,8 +31,9 @@
 
 use std::collections::BTreeMap;
 
-use super::exec::{NOTICE_S, Watched};
-use fx::{Ev, Fx};
+use super::exec::Watched;
+use super::standing_delay::Delay;
+use fx::Ev;
 pub(super) use out::{End, Look, Out};
 use super::route::Routing;
 use crate::sched::drive::Planner;
@@ -135,49 +136,8 @@ pub(super) struct W {
     pub stuck: bool,
     /// Refused panes go where the table's priced pick says.
     pub priced: bool,
-}
-
-pub(super) fn run(fx: &Fx, mode: Mode) -> Out {
-    run_holding(fx, mode, false)
-}
-
-/// `run`, new and refused panes placed by price.
-#[cfg(test)]
-pub(super) fn run_priced(fx: &Fx, mode: Mode) -> Out {
-    run_with(fx, mode, false, true)
-}
-
-/// `run`, with strict protection's waits made, not only rehearsed.
-pub(super) fn run_holding(fx: &Fx, mode: Mode, hold: bool) -> Out {
-    run_with(fx, mode, hold, false)
-}
-
-fn run_with(fx: &Fx, mode: Mode, hold: bool, priced: bool) -> Out {
-    let accs = fx.start.iter().map(|&(id, r, f, renew, renew_f)| Acc::new(id, r, f, renew, renew_f)).collect();
-    let mut w = W { mode, accs, panes: BTreeMap::new(), gone: BTreeMap::new(), went: false, out: Out::default(), planner: Planner::default(), refused: false, table: None, watch: Vec::new(), facts: Facts::default(), forecast: None, forecast_hour: None, hours: BTreeMap::new(), classes: Classes::default(), slopes: BTreeMap::new(), waits: Vec::new(), hold, stuck: false, priced };
-    let mut next = 0;
-    for k in 0..fx.len / fx.step {
-        let now = fx.t0 + k * fx.step;
-        w.renew(now);
-        // today's rule ran the planner in shadow: its level 1 still says what Fable was to use
-        w.pass(now, if let Mode::Planner(lim) = mode { lim } else { Limits::STEADY });
-        // the shell scans every few seconds: a window found open is told
-        // now and its switch made when the notice's time is over
-        if let Mode::Planner(lim) = mode {
-            w.execute(now, &lim);
-            w.execute(now + NOTICE_S, &lim);
-        }
-        while next < fx.events.len() && fx.events[next].0 < now + fx.step {
-            let (at, ev) = fx.events[next];
-            w.event(at, ev);
-            next += 1;
-        }
-        for &(sid, class, amount, ctx) in fx.usage.get(&k).map_or(&[][..], Vec::as_slice) {
-            w.use_(now, sid, class, amount * USAGE_SCALE, ctx);
-        }
-    }
-    w.close();
-    w.out
+    /// How late the planner's windows open; `None` under today's rule.
+    pub delay: Option<Delay>,
 }
 
 impl W {
@@ -242,11 +202,18 @@ impl W {
     /// first one back restarts the planner as the shell's restart does.
     fn back(&mut self, sid: u64, p: P) {
         if std::mem::take(&mut self.went) {
-            self.planner = Planner::default();
+            self.planner = self.fresh_planner();
             self.watch.clear();
             self.table = None;
         }
         self.panes.insert(sid, P { busy: false, stalled: false, ..p });
+    }
+
+    /// A planner started afresh, its windows as late as the replay's.
+    pub(super) fn fresh_planner(&self) -> Planner {
+        let mut p = Planner::default();
+        p.standing.delay = self.delay.filter(|_| matches!(self.mode, Mode::Planner(_)));
+        p
     }
 
     /// `sid` moves to `to`; a planned switch's kind and whether it is exempt.
@@ -278,6 +245,12 @@ mod out;
 #[path = "replay_cut_tests.rs"]
 mod cut_tests;
 #[cfg(test)]
+#[path = "replay_ens.rs"]
+mod ens;
+#[cfg(test)]
+#[path = "replay_ens_tests.rs"]
+mod ens_tests;
+#[cfg(test)]
 #[path = "replay_tests.rs"]
 mod tests;
 #[cfg(test)]
@@ -286,6 +259,11 @@ mod lapse_tests;
 #[cfg(test)]
 #[path = "replay_twice_tests.rs"]
 mod twice_tests;
+#[path = "replay_run.rs"]
+mod run_;
+pub(super) use run_::{run, run_cuts};
+#[cfg(test)]
+pub(super) use run_::run_priced;
 #[path = "replay_drive.rs"]
 mod drive;
 #[cfg(test)]

@@ -6,7 +6,7 @@ use super::super::Kind;
 use super::cycle::Cycle;
 
 /// What one run did; quota in weeks.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(in super::super) struct Out {
     /// `fable_lapse` at Fable renewals.
     pub fable_lapsed: f64,

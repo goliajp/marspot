@@ -69,6 +69,8 @@ pub fn full_on(g: &Grid, standing: &mut Standing, input: &Input, digest: u64, no
         (Verdict::Kept { .. }, Some(t)) => t,
         _ => cand,
     };
+    #[cfg(test)]
+    let plan = standing.delay_plan(plan);
     Pass { plan, verdict: Some(verdict), ended }
 }
 
@@ -95,6 +97,8 @@ pub fn retimed_on(g: &Grid, standing: &mut Standing, input: &Input, now: i64) ->
         standing.retime(&plan, now);
         standing.anchored = Some(still);
     }
+    #[cfg(test)]
+    let plan = standing.delay_plan(plan);
     Ok(Pass { plan, verdict: None, ended })
 }
 

@@ -50,6 +50,8 @@ mod sim;
 mod tally;
 mod totals;
 pub mod standing;
+#[cfg(test)]
+pub mod standing_delay;
 pub mod trigger;
 pub mod v5;
 mod v5_run;

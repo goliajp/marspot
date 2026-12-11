@@ -7,7 +7,6 @@ use std::collections::HashMap;
 use super::super::Limits;
 use super::fx::{Fx, fixture, refused_today};
 use super::propose::{most_in_a_day, proposals};
-use super::cut_tests::{Reading, at_cuts, over_bar};
 use super::{Mode, Out, run};
 
 const JST: i64 = 9 * 3600;
@@ -167,15 +166,6 @@ fn detail(o: &Out) {
     println!("  watched switches by pane: {}", churn.join("; "));
 }
 
-fn profile(lim: Limits) -> (Fx, Sum) {
-    let fx = fixture();
-    let o = run(&fx, Mode::Planner(lim));
-    let s = sum(&fx, &o);
-    report(&fx, lim.profile.word(), &s);
-    detail(&o);
-    (fx, s)
-}
-
 /// Today's rule on the same world: panes where they really were.
 fn today(fx: &Fx) -> Sum {
     sum(fx, &run(fx, Mode::Actual))
@@ -193,146 +183,6 @@ fn sched_replay_the_fixture_reads_as_recorded_and_today_matches_it() {
     let s = sum(&fx, &o);
     report(&fx, "today", &s);
     detail(&o);
-}
-
-/// What each profile holds against today's rule on these records until
-/// the scheduler's model replaces the planner: no more refusals than
-/// today's rule in the same world; its bars on lost Fable are read at
-/// every record cut (`replay_cut_tests`).  With
-/// the Fable window worth 0.528 of a week balanced held half of today's
-/// refusals; at half the week it refuses 11 against 15 (32 moved by
-/// today's rule as recorded), so halving is the model's bar to meet, not
-/// this planner's.
-fn no_worse_than_today(fx: &Fx, name: &str, s: &Sum) {
-    refuses_no_more_than_today(fx, name, s);
-}
-
-fn refuses_no_more_than_today(fx: &Fx, name: &str, s: &Sum) {
-    let t = today(fx);
-    println!("{name} against today's rule: refusals {} against {}", s.refusals, t.refusals);
-    assert!(s.refusals <= t.refusals, "{name}: {} refusals against {} of today's rule in the same world", s.refusals, t.refusals);
-    assert!(s.refusals <= refused_today(fx), "{name}: {} refusals against today's {}", s.refusals, refused_today(fx));
-}
-
-/// Each profile's bars on these records with the queued bar left out:
-/// no more refusals than today's rule, and each profile's daily limit on switches where it holds (steady's
-/// proposed switches in any 24 hours, full's counted switches a day).  The three tests below
-/// assert the queued bar beside these and are ignored until their queue
-/// row is closed.  One test per profile keeps each inside the runner's
-/// per-test limit in a debug build.
-#[test]
-fn sched_replay_balanced_holds_its_bars_but_the_queued_one() {
-    let (fx, s) = profile(Limits::BALANCED);
-    no_worse_than_today(&fx, "balanced", &s);
-}
-
-#[test]
-fn sched_replay_steady_holds_its_bars_but_the_queued_one() {
-    let (fx, s) = profile(Limits::STEADY);
-    refuses_no_more_than_today(&fx, "steady", &s);
-    proposes_at_most_the_fleets_day(&fx, &s);
-}
-
-/// Steady's daily limit read on the plan, not on what the executor let
-/// through: at most `fleet_per_day` switches the planner proposed in any
-/// 24 hours, exempt ones not counted, before the executor's own limit
-/// held any back.  What was made in 24 hours cannot pass the limit (the
-/// executor stops there), so it measures nothing of the plan; the
-/// switches held back are the plan asking for more than the day allows.
-fn proposes_at_most_the_fleets_day(fx: &Fx, s: &Sum) {
-    let d = days(fx);
-    println!(
-        "steady: most proposed in any 24 hours {} (exempt {}), most made {}, held back by the daily limit {:.1}/day (exempt {:.1}/day), from boundaries a day planned {:.1} counted {:.1} all switches {:.1}",
-        s.proposed_day.0,
-        s.proposed_day.1,
-        s.planned_day,
-        s.held.0 as f64 / d,
-        s.held.1 as f64 / d,
-        s.late_per_day.0,
-        s.late_per_day.1,
-        s.late_per_day.2
-    );
-    assert!(s.proposed_day.0 <= Limits::STEADY.fleet_per_day, "{} switches proposed in 24 hours", s.proposed_day.0);
-}
-
-#[test]
-fn sched_replay_full_holds_its_bars_but_the_queued_one() {
-    let (fx, s) = profile(Limits::FULL);
-    no_worse_than_today(&fx, "full", &s);
-    counts_at_most_the_fleets_day(&s, Limits::FULL);
-}
-
-/// Full's daily limit from the first recorded boundary on: the switches
-/// the fleet's day counts, planned and not averting a refusal.  Exempt
-/// switches and moves of refused panes are outside the day; every change
-/// of account is printed beside the bar.
-fn counts_at_most_the_fleets_day(s: &Sum, lim: Limits) {
-    let name = lim.profile.word();
-    println!("{name}: from boundaries a day counted {:.1} (bar {}), planned {:.1}, all switches {:.1}", s.late_per_day.1, lim.fleet_per_day, s.late_per_day.0, s.late_per_day.2);
-    assert!(s.late_per_day.1 <= lim.fleet_per_day as f64, "{name}: {:.1} counted switches a day", s.late_per_day.1);
-}
-
-/// Steady's switch of 488 onto P1 averts a refusal: the fleet's day
-/// neither counts nor holds it.  While the replay's executor counted
-/// exempt switches the day's cap held 488's switch off P8 onto P1 (gain
-/// 0.38) from +62 h to +74.85 h; now 488 reaches P1 at +62.5 h (by way
-/// of P5, the day having let an earlier exempt switch go).
-#[test]
-fn sched_replay_steady_holds_no_exempt_switch_by_the_fleet_day() {
-    let fx = fixture();
-    let o = run(&fx, Mode::Planner(Limits::STEADY));
-    let h = |at: i64| (at - fx.t0) as f64 / 3600.0;
-    let of: Vec<(f64, u8, u8, bool)> = o.planned.iter().filter(|x| x.1 == 488).map(|x| (h(x.0), x.2, x.3, x.5)).collect();
-    println!("488's planned switches (hours, from, to, exempt): {of:?}");
-    let first = of.iter().find(|x| x.2 == 1).copied();
-    assert!(first.is_some_and(|(at, _, _, exempt)| exempt && at < 63.0), "488 onto P1: {first:?}");
-}
-
-/// From the first recorded boundary on balanced changes accounts 17.1
-/// times a day against its 16 (6.4 on the old replay).
-#[test]
-#[ignore = "CC-sched-faithful-balanced-switches: balanced changes accounts 17.1 times a day against 16 on these records"]
-fn sched_replay_balanced_is_no_worse_than_today_and_switches_at_most_sixteen_a_day() {
-    let (fx, s) = profile(Limits::BALANCED);
-    no_worse_than_today(&fx, "balanced", &s);
-    println!("balanced: from boundaries a day all switches {:.1} (bar {}), counted {:.1}", s.late_per_day.2, Limits::BALANCED.fleet_per_day, s.late_per_day.1);
-    // a day's switches are counted where the recorded boundaries decide them
-    assert!(s.late_per_day.2 <= Limits::BALANCED.fleet_per_day as f64, "{:.1} switches a day", s.late_per_day.2);
-}
-
-/// Steady's refusals and daily limit; its Fable bars are read at every
-/// record cut, where it certainly loses 86.9 points at the end of the
-/// records against today's 74.8.
-#[test]
-fn sched_replay_steady_refuses_no_more_than_today_and_plans_eight_a_day() {
-    let (fx, s) = profile(Limits::STEADY);
-    no_worse_than_today(&fx, "steady", &s);
-    proposes_at_most_the_fleets_day(&fx, &s);
-}
-
-/// Full changes one pane's account twice within an hour once on these
-/// records (never on the old replay).
-#[test]
-#[ignore = "CC-sched-faithful-full-twice: full changes one pane's account twice within an hour on these records"]
-fn sched_replay_full_never_switches_a_pane_twice_in_an_hour() {
-    let (fx, s) = profile(Limits::FULL);
-    assert_eq!(s.within_hour, 0, "changes of account of one pane within an hour");
-    no_worse_than_today(&fx, "full", &s);
-    counts_at_most_the_fleets_day(&s, Limits::FULL);
-}
-
-/// Full's bar on lost Fable, with strict protection's waits made: at
-/// most 10 points certainly lost, and 10 for want of the reserve, at
-/// every record cut.  Without the waits made full certainly loses 52.7
-/// at the end of the records, 16.9 of it at P4's and P1's renewals.
-#[test]
-#[ignore = "CC-sched-full-lapse: full certainly loses 51.9/52.1/52.4/52.7 Fable points at cuts -12/-6/-3/0 h against 10"]
-fn sched_replay_full_loses_under_ten() {
-    let rows = at_cuts(Limits::FULL, true);
-    let bar = |of: fn(&Reading) -> f64| -> Vec<(i64, f64, f64, f64)> { rows.iter().map(|(h, t, r)| (*h, of(r), of(t), 10.0)).collect() };
-    let certain = over_bar("full", "certain", &bar(|r| r.certain()));
-    let reserve = over_bar("full", "reserve", &bar(|r| r.reserve));
-    assert!(certain.is_empty() && reserve.is_empty(), "full: certainly lost {certain:?}, for want of the reserve {reserve:?}");
 }
 
 /// The routing table's priced pick placing new and refused panes, each
