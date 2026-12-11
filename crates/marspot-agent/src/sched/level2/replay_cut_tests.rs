@@ -93,15 +93,25 @@ fn sched_replay_fable_lost_by_record_cut_report() {
 
 pub(super) const CUTS: [i64; 4] = [12, 6, 3, 0];
 
-/// Today's rule and `lim` on the records at each cut.
+/// Today's rule and `lim` on the records at each cut, the eight replays
+/// a thread each: one after another they pass the suite's time limit in
+/// a debug build.
 pub(super) fn at_cuts(lim: Limits, hold: bool) -> Vec<(i64, Reading, Reading)> {
-    CUTS.iter()
-        .map(|&back_h| {
-            let fx = cut(&fixture(), back_h);
-            let today = reading(&fx, &run(&fx, Mode::Actual));
-            (back_h, today, reading(&fx, &run_holding(&fx, Mode::Planner(lim), hold)))
-        })
-        .collect()
+    std::thread::scope(|s| {
+        let runs: Vec<_> = CUTS
+            .iter()
+            .map(|&back_h| {
+                let fx = cut(&fixture(), back_h);
+                let today = s.spawn({
+                    let fx = fx.clone();
+                    move || reading(&fx, &run(&fx, Mode::Actual))
+                });
+                let planned = s.spawn(move || reading(&fx, &run_holding(&fx, Mode::Planner(lim), hold)));
+                (back_h, today, planned)
+            })
+            .collect();
+        runs.into_iter().map(|(h, t, p)| (h, t.join().expect("today's replay"), p.join().expect("the planner's replay"))).collect()
+    })
 }
 
 /// One bar at every cut, `(cut, value, today, bar)`, printed before any
