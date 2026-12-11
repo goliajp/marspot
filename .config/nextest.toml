@@ -187,6 +187,13 @@ filter = 'package(marspot-agent) & test(/^sched::level2::replay_world::cut_tests
 threads-required = 8
 slow-timeout = { period = "60s", terminate-after = 4 }
 
+# The window delays' ensemble runs today's rule and a replay per seed,
+# a thread each.
+[[profile.default.overrides]]
+filter = 'package(marspot-agent) & test(/^sched::level2::replay_world::ens_tests::/)'
+threads-required = "num-cpus"
+slow-timeout = { period = "60s", terminate-after = 10 }
+
 # One run read at four record cuts against a run of each cut, and today's
 # rule twice: seven replays, a thread each.
 [[profile.default.overrides]]

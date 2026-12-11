@@ -245,6 +245,12 @@ mod out;
 #[path = "replay_cut_tests.rs"]
 mod cut_tests;
 #[cfg(test)]
+#[path = "replay_ens.rs"]
+mod ens;
+#[cfg(test)]
+#[path = "replay_ens_tests.rs"]
+mod ens_tests;
+#[cfg(test)]
 #[path = "replay_tests.rs"]
 mod tests;
 #[cfg(test)]
@@ -255,7 +261,7 @@ mod lapse_tests;
 mod twice_tests;
 #[path = "replay_run.rs"]
 mod run_;
-pub(super) use run_::{run, run_holding};
+pub(super) use run_::{run, run_cuts, run_holding};
 #[cfg(test)]
 pub(super) use run_::run_priced;
 #[path = "replay_drive.rs"]
