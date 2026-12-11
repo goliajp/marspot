@@ -10,13 +10,14 @@
 use super::super::Limits;
 use super::{Mode, W};
 use crate::quota::{Class, EPS};
+use crate::sched::forecast::{HOUR, ix};
 
 /// A pane with the user at a boundary this recently is attended, seconds.
 const ATTENDED_S: i64 = 3600;
 /// Another account with this much other-model room left counts as room.
 const ROOM: f64 = 0.01;
 
-impl W<'_> {
+impl W {
     /// What account `id` serves of `amount` of `class`.
     pub(super) fn serve(&mut self, id: u8, class: Class, amount: f64) -> f64 {
         let Some(q) = self.accs.iter().find(|a| a.q.id == id).map(|a| a.q.clone()) else { return 0.0 };
@@ -71,18 +72,13 @@ impl W<'_> {
     }
 
     pub(super) fn use_(&mut self, now: i64, sid: u64, class: Class, amount: f64, ctx: u64) {
-        let h = ((now - self.fx.t0) / 3600) as usize;
-        if self.hours_r.len() <= h {
-            self.hours_r.resize(h + 1, 0.0);
-        }
-        if class == Class::Restricted {
-            self.hours_r[h] += amount;
-        }
+        self.hours.entry(now.div_euclid(HOUR) * HOUR).or_default()[ix(class)] += amount;
         let Some(p) = self.panes.get_mut(&sid) else {
             self.out.unmet += amount;
             return;
         };
         p.used.add(now, class, amount);
+        self.facts.used(now, sid, class, amount);
         if ctx > 0 {
             p.ctx = ctx;
         }

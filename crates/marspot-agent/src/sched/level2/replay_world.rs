@@ -3,15 +3,24 @@
 //!
 //! - `Actual`: every pane where it really was; a refused pane waits for
 //!   the move that really happened.
-//! - `Planner(lim)`: the planner as the shell drives it under `lim` with
-//!   the executor live (`replay_drive`): every step a full search when a
-//!   trigger is due, else the standing plan re-timed.  New and refused
-//!   panes go where the routing table says, by today's objective on the
-//!   replay's own accounts when it has no entry; a new pane keeps its
-//!   recorded account only when that objective has none either.  From the first recorded boundary
-//!   a committed switch is decided at each of its pane's boundaries by
-//!   the executor's stopping rule; before it every rest is taken as a
-//!   chance (the replay of the planner's first version did so).
+//! - `Planner(lim)`: the planner as the shell drives it under `lim`:
+//!   every step one pass on the input the shell's own code assembles
+//!   (`replay_input`), a full search when a trigger is due, else the
+//!   standing plan re-timed, and the shell's executor on the switches
+//!   the pass hands over (`replay_drive`): a window found open is told
+//!   at the pass and switched when the notice's time is over, with the
+//!   ladder at the step that switches unattended panes.  A pane appears
+//!   where the shell has it appear: one the replay already had (the
+//!   shell restarted under it) on the account it was on here, with all
+//!   it had read of it, which the shell keeps in its facts; a new one
+//!   on its recorded account while that is open here, else by today's
+//!   objective on the replay's own accounts; the routing table books a
+//!   new one as the shell's shadow placement does.  A shell that
+//!   restarts starts its planner afresh, so the first pane coming back
+//!   does the same here.  Refused panes go where the routing table
+//!   says, by today's objective when it has no entry.  The recorded
+//!   boundaries say whether the user was at a pane; they decide no
+//!   switch.
 //!
 //! Counted: Fable lapsing at a renewal, the window stranded there and
 //! on accounts whose week is spent at the end, plain use that took what only Fable could use
@@ -22,13 +31,15 @@
 
 use std::collections::BTreeMap;
 
-use super::exec::Watched;
+use super::exec::{NOTICE_S, Watched};
 use cycle::Cycle;
 use fx::{Ev, Fx};
 use super::route::Routing;
 use crate::sched::drive::Planner;
 use super::{Kind, Limits};
-use crate::quota::speed::PaneUse;
+use crate::quota::speed::{PaneUse, Slope};
+use crate::sched::drive::classes::Classes;
+use crate::sched::forecast::{Facts, Forecast};
 use crate::quota::{Class, Quant};
 
 pub(super) const WEEK: i64 = 7 * 86_400;
@@ -71,14 +82,13 @@ pub(super) struct P {
     pub busy: bool,
     pub used: PaneUse,
     pub stalled: bool,
-    pub first_at: i64,
+    /// When it opened, for a pane that opened in the records.
+    pub opened_at: Option<i64>,
     /// Planned switches taken.
     pub planned: Vec<i64>,
     pub moved_at: Option<i64>,
     pub left: Option<(u8, i64)>,
     pub ctx: u64,
-    /// Clean rests seen at its recorded boundaries.
-    pub clean: u32,
     /// A notice went out for a switch to this account.
     pub noticed: Option<(i64, u8)>,
     /// The last recorded boundary with the user at it.
@@ -116,9 +126,12 @@ pub(super) struct Out {
     pub unmet: f64,
     pub full: usize,
     pub cycles: Vec<Cycle>,
-    /// At recorded boundaries: with a watched switch, the user at the
-    /// pane, before the window opened, and the executor's answers.
-    pub diag: [usize; 6],
+    /// The executor's answers on open windows: wait, notify, switch.
+    pub diag: [usize; 3],
+    /// By pane, over passes: with a watched switch, re-targeted, dropped,
+    /// its deadline put later, a notice left for another target, and the
+    /// committed switches ended for their gain and for any other reason.
+    pub churn: BTreeMap<u64, [usize; 7]>,
 }
 
 /// One committed switch whose window the last pass left open.
@@ -130,28 +143,36 @@ pub(super) struct Watch {
     pub w: Watched,
 }
 
-pub(super) struct W<'a> {
-    pub fx: &'a Fx,
+pub(super) struct W {
     pub mode: Mode,
     pub accs: Vec<Acc>,
     pub panes: BTreeMap<u64, P>,
+    /// Each pane that went, for its return.
+    pub gone: BTreeMap<u64, P>,
+    /// A pane went since the planner last started afresh.
+    pub went: bool,
     pub out: Out,
     /// The planner as the shell drives it.
     pub planner: Planner,
     pub refused: bool,
     pub table: Option<Routing>,
     pub watch: Vec<Watch>,
-    /// Notices sent, for the hourly limit.
-    pub notices: Vec<i64>,
-    /// Restricted use recorded so far, by hour.
-    pub hours_r: Vec<f64>,
+    /// What the shell keeps for its planner's input: the facts, the
+    /// forecast and the hour it was built in, the fleet's use by hour
+    /// `[restricted, plain]`, the class plan, the Fable readings' slopes.
+    pub facts: Facts,
+    pub forecast: Option<Forecast>,
+    pub forecast_hour: Option<i64>,
+    pub hours: BTreeMap<i64, [f64; 2]>,
+    pub classes: Classes,
+    pub slopes: BTreeMap<u8, Slope>,
     /// The other-model panes strict protection would make wait, and
     /// whether the replay makes the unattended ones wait.
     pub waits: Vec<u64>,
     pub hold: bool,
     /// The use being served is a Fable pane's unavoidable other-model use.
     pub stuck: bool,
-    /// New and refused panes go where the table's priced pick says.
+    /// Refused panes go where the table's priced pick says.
     pub priced: bool,
 }
 
@@ -172,17 +193,18 @@ pub(super) fn run_holding(fx: &Fx, mode: Mode, hold: bool) -> Out {
 
 fn run_with(fx: &Fx, mode: Mode, hold: bool, priced: bool) -> Out {
     let accs = fx.start.iter().map(|&(id, r, f, renew, renew_f)| Acc::new(id, r, f, renew, renew_f)).collect();
-    let mut w = W { fx, mode, accs, panes: BTreeMap::new(), out: Out::default(), planner: Planner::default(), refused: false, table: None, watch: Vec::new(), notices: Vec::new(), hours_r: Vec::new(), waits: Vec::new(), hold, stuck: false, priced };
+    let mut w = W { mode, accs, panes: BTreeMap::new(), gone: BTreeMap::new(), went: false, out: Out::default(), planner: Planner::default(), refused: false, table: None, watch: Vec::new(), facts: Facts::default(), forecast: None, forecast_hour: None, hours: BTreeMap::new(), classes: Classes::default(), slopes: BTreeMap::new(), waits: Vec::new(), hold, stuck: false, priced };
     let mut next = 0;
     for k in 0..fx.len / fx.step {
         let now = fx.t0 + k * fx.step;
         w.renew(now);
         // today's rule ran the planner in shadow: its level 1 still says what Fable was to use
         w.pass(now, if let Mode::Planner(lim) = mode { lim } else { Limits::STEADY });
-        if let Mode::Planner(_) = mode {
-            if now < fx.bounds_from {
-                w.take_at_rest(now);
-            }
+        // the shell scans every few seconds: a window found open is told
+        // now and its switch made when the notice's time is over
+        if let Mode::Planner(lim) = mode {
+            w.execute(now, &lim);
+            w.execute(now + NOTICE_S, &lim);
         }
         while next < fx.events.len() && fx.events[next].0 < now + fx.step {
             let (at, ev) = fx.events[next];
@@ -197,7 +219,7 @@ fn run_with(fx: &Fx, mode: Mode, hold: bool, priced: bool) -> Out {
     w.out
 }
 
-impl W<'_> {
+impl W {
     pub(super) fn open(&self, id: u8) -> bool {
         self.accs.iter().any(|a| a.q.id == id && a.q.open)
     }
@@ -205,7 +227,8 @@ impl W<'_> {
     fn add(&mut self, at: i64, sid: u64, on: u8, class: Class) {
         let mut used = PaneUse::default();
         used.watched(at);
-        self.panes.insert(sid, P { on, class, busy: false, used, stalled: false, first_at: at, planned: Vec::new(), moved_at: None, left: None, ctx: 0, clean: 0, noticed: None, user_at: None });
+        self.facts.seen(at, sid);
+        self.panes.insert(sid, P { on, class, busy: false, used, stalled: false, opened_at: None, planned: Vec::new(), moved_at: None, left: None, ctx: 0, noticed: None, user_at: None });
     }
 
     fn event(&mut self, at: i64, ev: Ev) {
@@ -220,23 +243,27 @@ impl W<'_> {
                     }
                 }
             },
-            Ev::New(sid, to, class) => {
-                let to = if planner { self.place_new(at, class).unwrap_or(to) } else { to };
-                self.add(at, sid, to, class);
-            }
+            Ev::New(sid, to, class) if planner => match self.gone.remove(&sid) {
+                Some(p) => self.back(sid, p),
+                None => {
+                    let to = self.place_new(at, class, to);
+                    self.add(at, sid, to, class);
+                    self.panes.get_mut(&sid).expect("just added").opened_at = Some(at);
+                }
+            },
+            Ev::New(sid, to, class) => self.add(at, sid, to, class),
             Ev::Gone(sid) => {
-                self.panes.remove(&sid);
+                if let Some(p) = self.panes.remove(&sid) {
+                    self.gone.insert(sid, p);
+                    self.went = true;
+                }
             }
             Ev::Busy(sid, busy) => {
                 if let Some(p) = self.panes.get_mut(&sid) {
                     p.busy = busy;
                 }
             }
-            Ev::Boundary(sid, b) => {
-                if let Mode::Planner(lim) = self.mode {
-                    self.at_boundary(at, sid, b, &lim);
-                }
-            }
+            Ev::Boundary(sid, b) => self.at_boundary(at, sid, b),
             Ev::Out(..) => {}
             Ev::Join(id, r, f, renew, renew_f) => {
                 if !self.accs.iter().any(|a| a.q.id == id) {
@@ -248,6 +275,17 @@ impl W<'_> {
             // a pane still on an account that went is refused at its next use and moves on
             Ev::Leave(id) => self.accs.retain(|a| a.q.id != id),
         }
+    }
+
+    /// Pane `sid` comes back after the shell restarted under it.  The
+    /// first one back restarts the planner as the shell's restart does.
+    fn back(&mut self, sid: u64, p: P) {
+        if std::mem::take(&mut self.went) {
+            self.planner = Planner::default();
+            self.watch.clear();
+            self.table = None;
+        }
+        self.panes.insert(sid, P { busy: false, stalled: false, ..p });
     }
 
     /// `sid` moves to `to`; a planned switch's kind and whether it is exempt.
@@ -281,3 +319,5 @@ mod tests;
 mod lapse_tests;
 #[path = "replay_drive.rs"]
 mod drive;
+#[path = "replay_input.rs"]
+mod input;

@@ -39,7 +39,7 @@ impl Cycle {
     }
 }
 
-impl W<'_> {
+impl W {
     pub(super) fn renew(&mut self, now: i64) {
         for a in &mut self.accs {
             let (lapsed, stranded) = if now >= a.renew_f { (fable_lapse(&a.q), a.q.f.max(0.0) - fable_lapse(&a.q)) } else { (0.0, 0.0) };
