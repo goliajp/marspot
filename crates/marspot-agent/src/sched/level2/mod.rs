@@ -279,6 +279,7 @@ impl Sched {
 #[cfg(test)] mod loop_credits;
 #[cfg(test)] mod loop_diag;
 #[cfg(test)] mod loop_digest_tests;
+#[cfg(test)] mod loop_fable_diag_tests;
 #[cfg(test)] mod loop_due_tests;
 #[cfg(test)] mod loop_fork;
 #[cfg(test)] mod loop_gauge;
