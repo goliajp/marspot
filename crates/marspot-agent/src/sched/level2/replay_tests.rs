@@ -338,10 +338,10 @@ fn sched_replay_balanced_lapses_at_most_ninety_five_percent_of_today() {
     assert!(s.lost() <= 0.95 * t.lost(), "{:.1} against 0.95 of today's {:.1}", s.lost(), t.lost());
 }
 
-/// Steady loses 74.4 Fable points, all stranded, against today's 59.9
-/// (40.5 on the old replay).
+/// Steady loses 30.5 Fable points against today's 59.9 since switches
+/// that avert a refusal stopped counting toward the fleet's day (74.4
+/// before, 40.5 on the old replay).
 #[test]
-#[ignore = "CC-sched-faithful-steady-lost: steady loses 74.4 Fable points against today's 59.9 on these records"]
 fn sched_replay_steady_refuses_no_more_than_today_and_plans_eight_a_day() {
     let (fx, s) = profile(Limits::STEADY);
     no_worse_than_today(&fx, "steady", &s);
