@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1607"  # a lapse move whose switch put the pane back does not spend its lapse move
+shell   = "0.7.1608"  # a scan reads turn ends before it decides; a lapse move never cuts a resting pane whose screen moves
 core    = "0.12.991"  # the id hasher notes snapshot row numbers come from the same user's L3
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock

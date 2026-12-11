@@ -254,3 +254,29 @@ fn allocation_busy_since_moves_to_every_turn_end_the_transcript_shows() {
     assert_eq!(since(&a), None);
     fs::remove_dir_all(&d).unwrap();
 }
+
+/// A long turn that ended and began again since the last scan: the scan
+/// reads the turn end (`read_turns`) before it decides, and the decision
+/// (`observe`) judges the turn from that end, not as one turn an hour
+/// long that a move onto lapsing week may cut.
+#[test]
+fn allocation_a_scan_judges_a_turn_from_the_turn_end_it_read_before_deciding() {
+    let d = root("busy-first");
+    let t = d.join("s.jsonl");
+    let mut f = fs::File::create(&t).unwrap();
+    let end = |s: i64| format!(r#"{{"type":"system","subtype":"turn_duration","durationMs":900,"isSidechain":false,"timestamp":"{}"}}"#, stamp(s));
+    writeln!(f, "{}", end(-7200)).unwrap();
+    let mut a = Allocation::new(d.join("alloc_events"));
+    let holds: IdMap<u64, Hold> = [(441, Hold { claude_pid: 9, ..Hold::default() })].into_iter().collect();
+    let since = |a: &Allocation| a.last.get(&441).and_then(|l| l.busy_since);
+    let busy = |at: i64| snap(at, vec![pane(441, false, &t)], Vec::new());
+    a.read_turns(&busy(NOW - 4000), &holds);
+    a.observe(&busy(NOW - 4000));
+    assert_eq!(since(&a), Some(NOW - 4000), "busy from the scan that first saw it");
+    writeln!(f, "{}", end(-1)).unwrap();
+    a.read_turns(&busy(NOW), &holds);
+    assert_eq!(since(&a), Some(NOW - 4000), "reading moves nothing by itself");
+    a.observe(&busy(NOW));
+    assert_eq!(since(&a), Some(NOW - 1), "the scan's decision reads the turn end it read");
+    fs::remove_dir_all(&d).unwrap();
+}

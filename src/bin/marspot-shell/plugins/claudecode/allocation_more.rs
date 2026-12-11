@@ -91,25 +91,46 @@ impl More {
 }
 
 impl Allocation {
-    /// One scan's turn ends, compactions, readings and hours.
-    pub(super) fn record_more(&mut self, snap: &Snapshot, holds: &IdMap<u64, Hold>) -> Vec<(&'static str, String)> {
+    /// Each pane's transcript read up to now: its compactions as rows,
+    /// and its last turn end kept for `follow_turn_ends`.  A scan reads
+    /// them before it decides (`observe`), so a turn that ended and began
+    /// again since the last scan is not judged as one long turn.
+    pub(super) fn read_turns(&mut self, snap: &Snapshot, holds: &IdMap<u64, Hold>) -> Vec<(&'static str, String)> {
         let mut log = Vec::new();
-        let now = snap.now;
         for p in &snap.panes {
             let hold = holds.get(&p.sid).copied().unwrap_or_default();
             let Some(t) = p.transcript.as_deref() else { continue };
             for c in self.more.turns.read(t, hold.claude_pid) {
                 let detail = format!("before={} after={} trigger={} at={}", c.before, c.after, if c.auto { "auto" } else { "manual" }, c.at);
-                self.event(now, p.sid, "compacted", Some(p.profile), p.class, detail, &mut log);
+                self.event(snap.now, p.sid, "compacted", Some(p.profile), p.class, detail, &mut log);
             }
-            // a turn a background task's notice starts again at once ends
-            // between two scans, which never see the pane rest
+        }
+        log
+    }
+
+    /// Each busy pane's span starts again at the last turn end read: a
+    /// turn a background task's notice starts again at once ends between
+    /// two scans, which never see the pane rest.
+    pub(super) fn follow_turn_ends(&mut self, snap: &Snapshot) {
+        for p in &snap.panes {
+            let Some(t) = p.transcript.as_deref() else { continue };
             if let Some(end) = self.more.turns.turn_end(t)
                 && let Some(l) = self.last.get_mut(&p.sid)
                 && l.busy_since.is_some_and(|b| b < end)
             {
                 l.busy_since = Some(end);
             }
+        }
+    }
+
+    /// One scan's turn ends, compactions, readings and hours.
+    pub(super) fn record_more(&mut self, snap: &Snapshot, holds: &IdMap<u64, Hold>) -> Vec<(&'static str, String)> {
+        let mut log = self.read_turns(snap, holds);
+        self.follow_turn_ends(snap);
+        let now = snap.now;
+        for p in &snap.panes {
+            let hold = holds.get(&p.sid).copied().unwrap_or_default();
+            let Some(t) = p.transcript.as_deref() else { continue };
             let pt = self.more.panes.entry(p.sid).or_default();
             if p.resting && !pt.resting {
                 pt.due = true;

@@ -158,6 +158,8 @@ impl Allocation {
         let profiles: Vec<u8> = snap.accounts.iter().map(|a| a.profile).collect();
         self.slopes.retain(|p, _| profiles.contains(p));
         self.count_made(snap.now);
+        // the turn ends `read_turns` read this scan, before a turn is judged long
+        self.follow_turn_ends(snap);
         self.view = super::allocation_decide::decide(self, snap, &mut log);
         log
     }
