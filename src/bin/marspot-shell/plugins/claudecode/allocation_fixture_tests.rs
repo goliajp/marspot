@@ -32,9 +32,11 @@ const SEED: u64 = 0x5eed_2026_1201;
 const START: i64 = 1_796_083_200;
 const STEP_S: i64 = 60;
 const OUTAGE: (i64, i64) = (10 * 3600, 10 * 3600 + 40 * 60);
-/// The digest and line count of each mode's output, recorded.
-const SHADOW: (u64, usize) = (0x3f74_42de_b1dc_07d0, 8620);
-const LIVE: (u64, usize) = (0xd3fb_5533_fe1c_6aab, 8629);
+/// The digest and line count of each mode's output, recorded on a
+/// test runner: the route lines name the other agents installed, so a
+/// machine with codex or kimi reads other digests.
+const SHADOW: (u64, usize) = (0xea40_7ead_82ab_e522, 8620);
+const LIVE: (u64, usize) = (0x6c63_a6f9_80bb_1d53, 8629);
 
 struct Pane {
     profile: u8,
