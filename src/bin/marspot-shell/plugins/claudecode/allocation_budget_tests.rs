@@ -125,7 +125,11 @@ fn allocation_budget_session_lines_have_their_own_share() {
 
 /// Codex's spend facts at the busiest day measured, 2026-12-07: about
 /// 24200 lines of about 123 bytes beside 0.2 MiB of other kinds, every
-/// one kept, far past what a kind not named may write.
+/// one kept, far past what a kind not named may write.  Most of the day
+/// is written straight to the file, as a shell that restarted in the
+/// middle of the day finds it, so the restarted log rebuilds a spend
+/// far past every share from the file: each append opens the file, and
+/// 24200 appends passed the test's minute on a loaded runner.
 #[test]
 fn allocation_budget_keeps_every_spend_fact_of_the_busiest_day() {
     let d = dir("spend");
@@ -136,13 +140,25 @@ fn allocation_budget_keeps_every_spend_fact_of_the_busiest_day() {
     }
     // `amount=4.689940 balance=45740.408865 in=159496 cached=158976 out=648 model=gpt-6.2-astra`
     let n = 88;
-    let lines = 24_200;
-    for i in 0..lines {
+    let (lines, appended) = (24_200, 200);
+    for i in 0..appended {
         assert!(log.append(&ev(NOW, "spend", n)).unwrap(), "spend line {i} dropped");
     }
-    assert!(log.append(&ev(NOW, "wallet_drop", 40)).unwrap());
+    assert!(appended * line_len("codex", "spend", n) > OTHER, "past a kind not named in this process");
+    let bulk = lines - 2 * appended;
+    let line = format!("{NOW}\tcodex\t7\tspend\t3\tplain\t{}\n", "x".repeat(n));
+    assert_eq!(line.len() as u64, line_len("codex", "spend", n));
+    fs::OpenOptions::new().append(true).open(&path).unwrap().write_all(line.repeat(bulk as usize).as_bytes()).unwrap();
+    forget();
+    let mut again = EventLog::for_agent(d.clone(), "codex");
+    for i in 0..appended {
+        assert!(again.append(&ev(NOW, "spend", n)).unwrap(), "spend line {i} after the restart dropped");
+    }
+    assert!(again.append(&ev(NOW, "wallet_drop", 40)).unwrap());
     assert!(lines * line_len("codex", "spend", n) > 2 << 20, "the day is the size measured");
     assert!(dropped_in(&path).is_empty(), "{:?}", dropped_in(&path));
+    let text = fs::read_to_string(&path).unwrap();
+    assert_eq!(text.lines().filter(|l| l.split('\t').nth(3) == Some("spend")).count() as u64, lines);
     assert!(day_len(&d) <= HARD);
     fs::remove_dir_all(&d).unwrap();
 }
