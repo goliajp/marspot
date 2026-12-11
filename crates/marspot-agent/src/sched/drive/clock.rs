@@ -18,13 +18,15 @@ pub const STALE_FEED_S: i64 = 15 * 60;
 /// A move made for the reason `word` (a `moved` line's `why=`) counts
 /// against the fleet's switches of the day.  The day's cap is about what
 /// the owner lives through, so every switch the scheduler chooses counts:
-/// today's rule, leaving early, a helper's move, the executor's switch.
-/// A move off an account that is out (`out`) is forced, not chosen, and
-/// does not: counted, a morning of refusals used up the day's allowance
-/// and left a renewing account's quota to lapse.  A person's own move by
-/// the badge (`badge`) does not count either.
+/// today's rule and the executor's switch.  A move that avoids or follows
+/// a refusal does not, as the planner counts its own (`exempt`): off an
+/// account that is out (`out`), a refused helper's (`helper`), off an
+/// account that will not last two hours (`leave_early`).  Counted, a
+/// morning of refusals used up the day's allowance and left a renewing
+/// account's quota to lapse.  A person's own move by the badge (`badge`)
+/// does not count either.
 pub fn counts_today(word: &str) -> bool {
-    word != "badge" && word != "out"
+    !matches!(word, "badge" | "out" | "helper" | "leave_early")
 }
 
 /// The moment `at` counts inside a window of `span` seconds at `now`.
@@ -58,11 +60,13 @@ mod tests {
     /// Each moment `next_flip` names is the first at which the inputs read
     /// otherwise than at `now`.
     #[test]
-    fn sched_drive_clock_every_switch_the_scheduler_makes_counts_against_the_day() {
-        for why in crate::quota::replay::Why::ALL {
-            assert_eq!(counts_today(why.word()), why.resting(), "{why:?}");
+    fn sched_drive_clock_every_switch_the_scheduler_chooses_counts_against_the_day() {
+        use crate::quota::replay::Why;
+        for why in Why::ALL {
+            assert_eq!(counts_today(why.word()), why.resting() && why != Why::LeaveEarly, "{why:?}");
         }
-        assert!(counts_today("helper"));
+        assert!(!counts_today("helper"), "a refused helper's move");
+        assert!(!counts_today("leave_early"), "a move off an account that will not last two hours");
         assert!(!counts_today("out"), "a forced move off an account that is out");
         assert!(!counts_today("badge"), "a person's own move");
     }

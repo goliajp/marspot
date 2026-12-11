@@ -79,7 +79,6 @@ pub fn carry_out(s: &Scene, decided: &[Option<(u8, Why)>], d: &Desk, mut left: D
             if let Some((to, why)) = decided[i] {
                 plan.place(to, m, plan.speed_of(sid));
                 out.push((sid, to, why));
-                left.spend();
             }
             continue;
         }
@@ -93,7 +92,6 @@ pub fn carry_out(s: &Scene, decided: &[Option<(u8, Why)>], d: &Desk, mut left: D
                 plan.place(to, m, part.speed);
                 out.push((sid, to, Why::LeaveEarly));
                 moved_one = true;
-                left.spend();
             }
             continue;
         }

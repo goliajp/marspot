@@ -48,8 +48,8 @@ fn sched_drive_sweep_carries_out_one_resting_move_a_pass_past_the_pane_s_own_vet
     assert!(carry_out(&scene, &decided, &refused, OPEN).is_empty(), "a target that refuses the pane is none");
 }
 
-/// One switch left to the day: a refused pane's move takes it whatever
-/// is left, and no resting move follows it in the pass.
+/// A refused pane's move is made whatever the day leaves and takes none
+/// of it: one switch left goes to a resting move, none left holds it.
 #[test]
 fn sched_drive_sweep_a_resting_move_waits_once_the_day_s_cap_is_used_up() {
     let accounts = vec![quant(1, 0.5), quant(2, 0.9)];
@@ -59,8 +59,9 @@ fn sched_drive_sweep_a_resting_move_waits_once_the_day_s_cap_is_used_up() {
     let decided = vec![Some((2, Why::Out)), Some((2, Why::LapseBoundary)), Some((2, Why::Waste))];
     let sids = |left| carry_out(&scene, &decided, &desk, left).iter().map(|m| m.0).collect::<Vec<_>>();
     assert_eq!(sids(DayLeft { fleet: 16, rest: 2 }), vec![1, 2], "the refused pane and one resting, a lapse move like a waste one");
-    assert_eq!(sids(DayLeft { fleet: 16, rest: 1 }), vec![1], "the last slot went to the refused pane");
-    assert_eq!(sids(DayLeft { fleet: 1, rest: 8 }), vec![1], "the fleet's cap holds a resting move too");
+    assert_eq!(sids(DayLeft { fleet: 16, rest: 1 }), vec![1, 2], "the refused pane left the last slot to a resting move");
+    assert_eq!(sids(DayLeft { fleet: 1, rest: 8 }), vec![1, 2], "and the fleet's last slot too");
+    assert_eq!(sids(DayLeft { fleet: 0, rest: 8 }), vec![1], "the fleet's cap holds a resting move");
     assert_eq!(sids(DayLeft::NONE), vec![1], "a refused pane moves on a full day");
 }
 

@@ -2,14 +2,14 @@
 //! the planner's (every switch of the fleet in a day) and today's rule's
 //! (its resting moves stop once the day holds that many switches).
 //!
-//! Both count every switch the scheduler makes.  A scan decides each
-//! pane against the count as the scan began, so several panes can be
+//! Both count every switch the scheduler chooses (`clock::counts_today`).
+//! A scan decides each pane against the count as the scan began, so several panes can be
 //! given the day's last slot, and the planner's orders read the same
 //! count; whoever carries the scan out draws every switch from this one
 //! budget, worked out when the scan is handed over.  A timed order needs
 //! a slot of the fleet's cap, a resting move one of each; a move off a
 //! refusing account or one running short is made whatever is left, and
-//! uses up a slot all the same.
+//! uses up none.
 
 /// The switches left to one pass under each cap.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

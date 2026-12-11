@@ -73,7 +73,7 @@ fn a_move(e: &Event, kind: &str) -> bool {
 
 impl Allocation {
     /// One move made for the reason `word` counted against the limits it
-    /// falls under: the day's for every switch the scheduler makes, the
+    /// falls under: the day's for every switch the scheduler chooses, the
     /// band's and the pane's week for today's rule's reasons.
     pub(in super::super) fn count_move(&mut self, at: i64, sid: u64, word: &str) {
         if clock::counts_today(word) {

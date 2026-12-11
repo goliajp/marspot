@@ -150,6 +150,31 @@ fn rebalance_resting_panes_leave_an_account_with_an_hour_and_a_half_left_but_the
     }
 }
 
+/// Live with the day's switches used up by chosen moves, the faster
+/// panes still leave an account with an hour and a half left, and
+/// leaving takes none of the day: one switch left stays left.
+#[test]
+fn rebalance_a_full_day_holds_no_pane_leaving_a_short_account_and_leaving_takes_none_of_it() {
+    use marspot_agent::sched::drive::day::DayLeft;
+    rebalance_mode(marspot::settings::Rebalance::Live);
+    let home = quota_home("lvday");
+    feed(&home, "lvday", 0.91);
+    let host = FakeHost::new(home.join("state"));
+    let (mut plugin, mut result) = panes_on_p1(&home, "lvday", &host, &[(251, 900.0, false), (252, 100.0, false), (253, 500.0, false)]);
+    p1_trend(&mut result, "lvday");
+    result.day_left = DayLeft::NONE;
+    sweep(&mut plugin, &host, &mut result);
+    assert_eq!(moved(&host), vec![251, 253], "{:?}", host.logged.lock().unwrap());
+
+    let host = FakeHost::new(home.join("state"));
+    let (mut plugin, mut result) = panes_on_p1(&home, "lvday", &host, &[(261, 900.0, false), (262, 100.0, false), (263, 500.0, false)]);
+    p1_trend(&mut result, "lvday");
+    result.day_left = DayLeft { fleet: 1, rest: 1 };
+    sweep(&mut plugin, &host, &mut result);
+    assert_eq!(moved(&host), vec![261, 263]);
+    assert_eq!(plugin.day_left, DayLeft { fleet: 1, rest: 1 }, "leaving spent none of the day");
+}
+
 /// Ordinary moves switched off do not hold it either.
 #[test]
 fn rebalance_off_does_not_hold_leaving_a_short_account() {

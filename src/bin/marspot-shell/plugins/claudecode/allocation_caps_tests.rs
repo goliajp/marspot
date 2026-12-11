@@ -18,8 +18,9 @@ fn counts(a: &Allocation) -> (usize, usize) {
 }
 
 /// Live, every switch the scheduler chooses counts against the fleet's
-/// day; a forced move off an out account, a person's own by the badge
-/// and the correction of a failed switch put back do not.
+/// day; a move off an out account, a refused helper's, one off an account
+/// that will not last two hours, a person's own by the badge and the
+/// correction of a failed switch put back do not.
 #[test]
 fn allocation_caps_every_switch_made_counts_against_the_day() {
     let dir = std::env::temp_dir().join(format!("marspot-alloc-caps-day-{}", std::process::id()));
@@ -31,7 +32,7 @@ fn allocation_caps_every_switch_made_counts_against_the_day() {
     let mut a = Allocation::new(dir.clone());
     a.set_live(true, NOW);
     a.rebuild(NOW);
-    assert_eq!(a.day_moves.len(), 6);
+    assert_eq!(a.day_moves.len(), 4);
     fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -74,6 +75,36 @@ fn allocation_caps_count_would_moves_in_a_dry_run_and_moves_made_live() {
     again.set_live(true, NOW + 30);
     again.rebuild(NOW + 30);
     assert_eq!(counts(&again), (1, 2));
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A day of moves off accounts running short and of refused helpers
+/// leaves the whole allowance to the chosen moves, and the chosen moves
+/// are still capped by it.
+#[test]
+fn allocation_caps_moves_off_short_accounts_and_refused_helpers_leave_the_day_to_chosen_moves() {
+    let dir = std::env::temp_dir().join(format!("marspot-alloc-caps-short-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let mut main = EventLog::new(dir.clone());
+    for k in 0..12 {
+        let why = if k % 2 == 0 { "leave_early among=P3" } else { "helper" };
+        main.append(&ev(NOW - 30_000 + k, "moved", &format!("from=P1 why={why}"))).unwrap();
+    }
+    let per_day = crate::plugins::allocation::waste::PARAMS.per_day;
+    for k in 0..per_day as i64 - 1 {
+        main.append(&ev(NOW - 20_000 + k, "moved", "from=P3 why=waste here=3")).unwrap();
+    }
+    let mut a = Allocation::new(dir.clone());
+    a.rebuild(NOW);
+    a.set_live(true, NOW);
+    assert_eq!(a.day_moves.len(), per_day - 1, "only the chosen moves count");
+    let (_, left) = a.hand_over(None, &[], 16);
+    assert!(left.rest_ok(), "one more chosen move fits the day: {left:?}");
+    main.append(&ev(NOW + 5, "moved", "from=P3 why=waste here=3")).unwrap();
+    main.append(&ev(NOW + 6, "moved", "from=P1 why=leave_early among=P3")).unwrap();
+    a.count_made(NOW + 10);
+    let (_, left) = a.hand_over(None, &[], 16);
+    assert!(!left.rest_ok(), "the chosen moves fill the day: {left:?}");
     fs::remove_dir_all(&dir).unwrap();
 }
 
