@@ -11,11 +11,16 @@ use super::{Mode, Out, run, run_holding};
 const JST: i64 = 9 * 3600;
 
 struct Sum {
+    /// Fable lapsed (`fable_lapse`) at renewals.
     lapsed: f64,
-    /// Fable lapsed for want of what other models took beyond level 1's
-    /// spare, the reserve it judged Fable would use: what the scheduler
-    /// could have saved.
-    lapsed_reserve: f64,
+    /// The window beyond the week at renewals and on spent accounts at
+    /// the end: other models took the week it needed.
+    stranded: f64,
+    /// The stranded window lost for want of what other models took
+    /// beyond level 1's spare, the reserve it judged Fable would use, up
+    /// to the Fable work the account left unserved in the cycle: what
+    /// holding the reserve back would have saved.
+    lost_reserve: f64,
     phi: f64,
     /// `Phi` other models took while another open account had other-model room.
     phi_room: f64,
@@ -55,8 +60,9 @@ fn sum(fx: &Fx, o: &Out) -> Sum {
         within_hour += o.moves[k + 1..].iter().filter(|b| b.1 == a.1 && (b.0 - a.0).abs() < 3600).count();
     }
     Sum {
-        lapsed: 100.0 * (o.fable_lapsed + o.fable_stranded),
-        lapsed_reserve: 100.0 * o.cycles.iter().map(|c| c.3.min(c.5)).sum::<f64>(),
+        lapsed: 100.0 * o.fable_lapsed,
+        stranded: 100.0 * o.fable_stranded,
+        lost_reserve: 100.0 * o.cycles.iter().map(|c| c.for_want_of_reserve()).sum::<f64>(),
         phi: 100.0 * o.phi_taken,
         phi_room: 100.0 * o.phi_taken_room,
         unmet: 100.0 * o.unmet,
@@ -79,6 +85,13 @@ fn sum(fx: &Fx, o: &Out) -> Sum {
     }
 }
 
+impl Sum {
+    /// Every Fable point lost: lapsed or stranded.
+    fn lost(&self) -> f64 {
+        self.lapsed + self.stranded
+    }
+}
+
 fn days(fx: &Fx) -> f64 {
     fx.len as f64 / 86_400.0
 }
@@ -86,9 +99,10 @@ fn days(fx: &Fx) -> f64 {
 fn report(fx: &Fx, name: &str, s: &Sum) {
     let d = days(fx);
     println!(
-        "{name}: fable lapsed {:.1} pts ({:.1} for want of the reserve other models took), phi taken {:.1} pts ({:.1} while another account had other-model room), unmet {:.1} pts, planned {} ({:.1}/day, counted {:.1}/day), all switches {} ({:.1}/day), refusals {}, before boundaries planned {} refusals {}, from boundaries a day planned {:.1} counted {:.1} all {:.1}, most planned per pane per day {} (all changes {}), changes of one pane within an hour {}, notices {}, full searches {}",
+        "{name}: fable lapsed {:.1} pts, stranded by the week cap {:.1} pts ({:.1} of it for want of the reserve other models took), phi taken {:.1} pts ({:.1} while another account had other-model room), unmet {:.1} pts, planned {} ({:.1}/day, counted {:.1}/day), all switches {} ({:.1}/day), refusals {}, before boundaries planned {} refusals {}, from boundaries a day planned {:.1} counted {:.1} all {:.1}, most planned per pane per day {} (all changes {}), changes of one pane within an hour {}, notices {}, full searches {}",
         s.lapsed,
-        s.lapsed_reserve,
+        s.stranded,
+        s.lost_reserve,
         s.phi,
         s.phi_room,
         s.unmet,
@@ -112,7 +126,11 @@ fn report(fx: &Fx, name: &str, s: &Sum) {
 }
 
 fn detail(o: &Out) {
-    let cycles: Vec<String> = o.cycles.iter().map(|c| format!("+{:.1}h P{} week {:.1} fable {:.1} taken {:.1} (reserve {:.1})", (c.0 - fixture().t0) as f64 / 3600.0, c.1, 100.0 * c.2, 100.0 * c.3, 100.0 * c.4, 100.0 * c.5)).collect();
+    let cycles: Vec<String> = o
+        .cycles
+        .iter()
+        .map(|c| format!("+{:.1}h P{} week {:.1} fable {:.1} lapsed {:.1} stranded {:.1} taken {:.1} (reserve {:.1}) fable unserved {:.1}", (c.at - fixture().t0) as f64 / 3600.0, c.id, 100.0 * c.week, 100.0 * c.fable, 100.0 * c.lapsed, 100.0 * c.stranded, 100.0 * c.taken, 100.0 * c.taken_reserve, 100.0 * c.unmet_f))
+        .collect();
     println!("  cycles: {}", cycles.join("; "));
     println!("  reserve taken {:.1} pts (a mixed pane's where nothing held both classes {:.1}); phi taken while another account had other-model room {:.1} pts; other-model use held by strict waits {:.1} pts", 100.0 * o.reserve_taken, 100.0 * o.unavoidable, 100.0 * o.phi_taken_room, 100.0 * o.waited);
     let mut by: Vec<(&(u8, u64), &f64)> = o.taken_by.iter().filter(|x| *x.1 >= 0.005).collect();
@@ -156,21 +174,39 @@ fn sched_replay_the_fixture_reads_as_recorded_and_today_matches_it() {
 
 /// What each profile holds against today's rule on these records until
 /// the scheduler's model replaces the planner: no more refusals than
-/// today's rule in the same world, no more Fable lapsed in all and none
-/// more for want of what other models took.  With the Fable window
-/// worth 0.528 of a week balanced held half of today's refusals; at
-/// half the week it refuses 11 against 15 (32 moved by today's rule as
-/// recorded), so halving is the model's bar to meet, not this planner's.
+/// today's rule in the same world, no more Fable lost in all (lapsed or
+/// stranded) and none more for want of what other models took.  With
+/// the Fable window worth 0.528 of a week balanced held half of today's
+/// refusals; at half the week it refuses 11 against 15 (32 moved by
+/// today's rule as recorded), so halving is the model's bar to meet, not
+/// this planner's.
 fn no_worse_than_today(fx: &Fx, name: &str, s: &Sum) {
+    refuses_no_more_than_today(fx, name, s);
+    loses_no_more_fable_than_today(fx, name, s);
+}
+
+fn refuses_no_more_than_today(fx: &Fx, name: &str, s: &Sum) {
     let t = today(fx);
-    println!(
-        "{name} against today's rule: refusals {} against {}, fable lapsed {:.1} against {:.1}, for want of the reserve {:.1} against {:.1}",
-        s.refusals, t.refusals, s.lapsed, t.lapsed, s.lapsed_reserve, t.lapsed_reserve
-    );
+    println!("{name} against today's rule: refusals {} against {}", s.refusals, t.refusals);
     assert!(s.refusals <= t.refusals, "{name}: {} refusals against {} of today's rule in the same world", s.refusals, t.refusals);
     assert!(s.refusals <= refused_today(fx), "{name}: {} refusals against today's {}", s.refusals, refused_today(fx));
-    assert!(s.lapsed <= t.lapsed + 1e-9, "{name}: {:.1} Fable points lapsed against today's {:.1}", s.lapsed, t.lapsed);
-    assert!(s.lapsed_reserve <= t.lapsed_reserve + 1e-9, "{name}: {:.1} Fable points lapsed for want of the reserve against today's {:.1}", s.lapsed_reserve, t.lapsed_reserve);
+}
+
+fn loses_no_more_fable_than_today(fx: &Fx, name: &str, s: &Sum) {
+    let t = today(fx);
+    println!(
+        "{name} against today's rule: fable lost {:.1} ({:.1} lapsed, {:.1} stranded) against {:.1} ({:.1}, {:.1}), for want of the reserve {:.1} against {:.1}",
+        s.lost(),
+        s.lapsed,
+        s.stranded,
+        t.lost(),
+        t.lapsed,
+        t.stranded,
+        s.lost_reserve,
+        t.lost_reserve
+    );
+    assert!(s.lost() <= t.lost() + 1e-9, "{name}: {:.1} Fable points lost against today's {:.1}", s.lost(), t.lost());
+    assert!(s.lost_reserve <= t.lost_reserve + 1e-9, "{name}: {:.1} Fable points lost for want of the reserve against today's {:.1}", s.lost_reserve, t.lost_reserve);
 }
 
 #[test]
@@ -181,14 +217,18 @@ fn sched_replay_balanced_is_no_worse_than_today_and_switches_at_most_sixteen_a_d
     assert!(s.late_per_day.2 <= Limits::BALANCED.fleet_per_day as f64, "{:.1} switches a day", s.late_per_day.2);
 }
 
-/// Balanced's bar on lapsed Fable: every Fable point that lapsed at a
-/// renewal or was stranded, and, inside that, those lapsed for want of
-/// what other models took beyond level 1's spare.
+/// Balanced's bar on lost Fable: every Fable point that lapsed (the
+/// window left capped by the week left, `fable_lapse`) or was stranded
+/// (the window beyond the week), and, inside that, those lost for want
+/// of what other models took beyond level 1's spare, where Fable work
+/// went unserved.  On these records balanced loses 11.7 points (6.8
+/// lapsed, 4.9 stranded), none for want of the reserve: the 2.4 points
+/// of P4's window the reserve take stranded had no Fable work waiting.
 #[test]
-fn sched_replay_balanced_lapses_under_twenty() {
+fn sched_replay_balanced_loses_under_twenty() {
     let (_, s) = profile(Limits::BALANCED);
-    assert!(s.lapsed <= 20.0, "{:.1} Fable points lapsed in all", s.lapsed);
-    assert!(s.lapsed_reserve <= 20.0, "{:.1} Fable points lapsed for want of what other models took", s.lapsed_reserve);
+    assert!(s.lost() <= 20.0, "{:.1} Fable points lost in all ({:.1} lapsed, {:.1} stranded)", s.lost(), s.lapsed, s.stranded);
+    assert!(s.lost_reserve <= 20.0, "{:.1} Fable points lost for want of what other models took", s.lost_reserve);
 }
 
 #[test]
@@ -208,28 +248,21 @@ fn sched_replay_full_never_switches_a_pane_twice_in_an_hour() {
     assert!(s.late_per_day.2 <= Limits::FULL.fleet_per_day as f64, "{:.1} switches a day", s.late_per_day.2);
 }
 
-/// Full's bar on lapsed Fable does not hold on these records: 22.8
-/// points lapse, 19.3 of them on P4 at its renewal 67 hours in, and 13.2
-/// of those were taken by 428, a Fable session whose agents run Opus.
-/// Another account held both its classes for the stay, so the mixed-pane
-/// rule would not send it to P4 now, but that rule only filters targets:
-/// a mixed pane already on an account whose week is all Fable-usable is
-/// moved only when the plan's money says so, and no plan moved it (its
-/// Fable use there draws on a window that lapses at that renewal; which
-/// term of the money keeps it was not traced).  The rest is 5.8 points
-/// of P4's window no Fable pane used, 2.6 on P1 and 0.9 on P6.  Making
-/// strict protection's waits instead of rehearsing
-/// them changes nothing: some account always had other-model room.  The
-/// routing table's placements while the fleet is short change none of
-/// these numbers either.  The breakdown above was read with a Fable
-/// window worth 0.528 of a week; at half the week the two totals are
-/// 27.5 and 12.8.
+/// Full's bar on lost Fable, with strict protection's waits made, does
+/// not hold on these records: 27.6 points are lost, none lapsed, all
+/// stranded.  25.1 of them are P4's window at its renewal 67 hours in:
+/// other models took P4's week, 482 taking 15.5 points of the reserve
+/// there and 428 9.6, but no Fable work on P4 went unserved in that
+/// cycle, so none of it is lost for want of the reserve.  The other 2.5
+/// are P1's window at its renewal 55 hours in, where no other model took
+/// any of its `Phi` in the replay.  Making strict protection's waits
+/// instead of rehearsing them changes neither number.
 #[test]
-#[ignore = "measures total Fable lapsed and Fable lapsed for want of the reserve other models took, both against 10 points: 27.5 and 12.8 on these records, see the comment"]
-fn sched_replay_full_lapses_under_ten() {
+#[ignore = "measures Fable lost (lapsed and stranded) against 10 points: 27.6 on these records (0.0 of it for want of the reserve), see the comment"]
+fn sched_replay_full_loses_under_ten() {
     let (_, s) = profile_holding(Limits::FULL, true);
-    assert!(s.lapsed <= 10.0, "{:.1} Fable points lapsed in all", s.lapsed);
-    assert!(s.lapsed_reserve <= 10.0, "{:.1} Fable points lapsed for want of what other models took", s.lapsed_reserve);
+    assert!(s.lost() <= 10.0, "{:.1} Fable points lost in all ({:.1} lapsed, {:.1} stranded)", s.lost(), s.lapsed, s.stranded);
+    assert!(s.lost_reserve <= 10.0, "{:.1} Fable points lost for want of what other models took", s.lost_reserve);
 }
 
 /// The routing table's priced pick placing new and refused panes, each
