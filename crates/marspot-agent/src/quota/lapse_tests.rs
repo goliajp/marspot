@@ -146,6 +146,7 @@ fn sched_lapse_busy_inputs_read_back_and_old_readers_skip_them() {
 #[test]
 fn sched_lapse_tags_agree_with_what_was_logged_before_them() {
     assert_eq!(Why::from_word("lapse"), Some(Why::LapseBoundary));
+    assert_eq!(Why::from_word(crate::sched::drive::clock::EXEMPT_ORDER), Some(Why::Plan));
     for w in [Why::LapseBoundary, Why::LapseInflight, Why::LapseWorking] {
         assert_eq!(Why::from_word(w.word()), Some(w));
         assert!(w.lapse() && w.by_waste() && w.resting());

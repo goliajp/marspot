@@ -36,6 +36,32 @@ fn allocation_caps_every_switch_made_counts_against_the_day() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The planner's order that averts a refusal (`plan_exempt`) is left out
+/// of the fleet's day only: the hourly band and the pane's week count it
+/// as any planned move, live as the line comes and read back after a
+/// restart.
+#[test]
+fn allocation_caps_an_exempt_planned_move_counts_in_the_hour_and_the_pane_s_week() {
+    let dir = std::env::temp_dir().join(format!("marspot-alloc-caps-exempt-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let mut main = EventLog::new(dir.clone());
+    main.append(&ev(NOW - 3000, "bound", "")).unwrap();
+    let mut a = Allocation::new(dir.clone());
+    a.rebuild(NOW - 900);
+    a.set_live(true, NOW - 900);
+    main.append(&ev(NOW - 800, "moved", &format!("from=P2 why={}", clock::EXEMPT_ORDER))).unwrap();
+    a.count_made(NOW - 800);
+    assert_eq!((counts(&a), a.day_moves.len()), ((1, 1), 0), "live");
+    main.append(&ev(NOW - 700, "moved", "from=P2 why=plan")).unwrap();
+    a.count_made(NOW - 700);
+    assert_eq!((counts(&a), a.day_moves.len()), ((2, 2), 1), "a planned move counts in all three");
+    let mut again = Allocation::new(dir.clone());
+    again.set_live(true, NOW);
+    again.rebuild(NOW);
+    assert_eq!((counts(&again), again.day_moves.len()), ((2, 2), 1), "read back after a restart");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn allocation_caps_count_would_moves_in_a_dry_run_and_moves_made_live() {
     let dir = std::env::temp_dir().join(format!("marspot-alloc-caps-{}", std::process::id()));

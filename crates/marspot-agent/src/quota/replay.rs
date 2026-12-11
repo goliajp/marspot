@@ -95,10 +95,16 @@ impl Why {
     }
 
     /// The reason `w` names; `lapse`, written before the point of the
-    /// turn was told apart, is a move at a turn boundary.
+    /// turn was told apart, is a move at a turn boundary.  The planner's
+    /// order that averts a refusal (`clock::EXEMPT_ORDER`) is a plan
+    /// move: only the fleet's day leaves it out, the hourly band and the
+    /// pane's week count it.
     pub fn from_word(w: &str) -> Option<Why> {
         if w == "lapse" {
             return Some(Why::LapseBoundary);
+        }
+        if w == crate::sched::drive::clock::EXEMPT_ORDER {
+            return Some(Why::Plan);
         }
         Why::ALL.into_iter().find(|y| y.word() == w)
     }
