@@ -147,6 +147,77 @@ fn sched_closing_not_when_the_window_renews_first_or_there_is_none() {
     assert_eq!(closing(&o), None, "but that is not the five hours");
 }
 
+/// P12 at 2026-12-11 19:00Z: its five hours read 0.21 to 0.24 over the
+/// ninety minutes before they renewed at 1797015599, the week 0.68, Fable
+/// 0.49.  Six seconds past the renewal the row still carries the old end
+/// and the room reads the five hours as unused; at about 0.02 an hour the
+/// fresh window lasts days, far past the five hours it can run.  Read as
+/// a window with no end, it closed (its lead at that speed is some eighty
+/// hours) and sent every pane the lapse rules had just put on P12 away
+/// with `leave_early`.
+/// P12 six seconds past its five hours renewing, as `last` reads it:
+/// the row with the old end, the speeds and the room as the scan has
+/// them, and the time.
+fn p12_just_renewed() -> (&'static burn::Speeds, Usage, Room, i64) {
+    let (renewed, now) = (1_797_015_599, 1_797_015_605);
+    let at = |t: i64, five: f64| Usage {
+        email: "p12".into(),
+        util_5h: Some(five),
+        util_7d: Some(0.68),
+        reset_5h: Some(renewed),
+        reset_7d: Some(1_797_472_799),
+        caps: vec![Cap { label: "Fable".into(), util: Some(0.49), reset: Some(1_797_472_799) }],
+        collected_at: t,
+        ..Usage::default()
+    };
+    let mut trends = Trends::default();
+    for (t, five) in [(1_797_010_475, 0.21), (1_797_012_325, 0.23), (1_797_015_398, 0.24)] {
+        trends.note(&[at(t, five)], t);
+    }
+    let last = at(1_797_015_398, 0.24);
+    trends.note(std::slice::from_ref(&last), now);
+    let speeds: &'static _ = Box::leak(Box::new(trends.speeds(now)));
+    let h5 = speeds.per_hour("p12", "5h").unwrap();
+    assert!((0.02..0.023).contains(&h5), "{h5}");
+    // the room as the scan reads it past the renewal: nothing used
+    let room = room(&Usage { util_5h: Some(0.0), ..last.clone() });
+    (speeds, last, room, now)
+}
+
+#[test]
+fn sched_closing_not_for_a_five_hour_window_that_has_just_renewed() {
+    let (speeds, last, room, now) = p12_just_renewed();
+    let o = Outlook { speeds, account: &last, room: &room, now };
+    assert_eq!(closing(&o), None, "{:?}", shut(&o));
+    let taking = vec![(429u64, 12u8, Some("opus-5-5")), (441, 12, Some("opus-5-5")), (479, 12, Some("fable-5-2")), (487, 12, Some("opus-5-5"))];
+    let tokens: IdMap<u64, f64> = taking.iter().map(|(s, _, _)| (*s, 1.0)).collect();
+    let plan = leave::plan(speeds, &[(12, room)], std::slice::from_ref(&last), &[(12, Some("p12".into()))], &taking, &tokens, &IdMap::default(), now);
+    for (sid, _, _) in &taking {
+        let part = plan.part(*sid);
+        assert!(!part.closing && !part.short, "{sid}: {part:?}");
+    }
+}
+
+/// The same P12 as a target: its week read 0.68 throughout, no speed
+/// over these readings.  A pane using 0.05 of a week an hour adds 0.17
+/// an hour to its five hours, 0.19 with the 0.02 they run at, so at
+/// that speed the fresh window would fill in 5.1 hours; but it renews
+/// within five, so only the week bounds P12, 0.32 left at 0.05 an hour,
+/// 6.4 hours, and it lasts the six hours a target must.  Read as a
+/// window that never renews, P12 was no target and the hours given for
+/// it were the five hours' 5.1.
+#[test]
+fn sched_lasting_counts_a_five_hour_window_that_has_just_renewed_as_renewing() {
+    let (speeds, last, room, now) = p12_just_renewed();
+    let o = Outlook { speeds, account: &last, room: &room, now };
+    let week = 0.32 / (speeds.per_hour("p12", "7d").unwrap_or(0.0) + 0.05);
+    assert!((6.0..6.5).contains(&week), "{week}");
+    let plan = leave::plan(speeds, &[(12, room.clone())], std::slice::from_ref(&last), &[(12, Some("p12".into()))], &[], &IdMap::default(), &IdMap::default(), now);
+    assert!(plan.lasting(6, Some("opus-5-5"), 0.05).iter().any(|(p, _)| *p == 12), "lasts {}", plan.lasts(12, Some("opus-5-5"), 0.05));
+    let h = o.hours_left(Some("opus-5-5"), burn::Load { week: 0.05, fable: 0.0 }, None).unwrap();
+    assert!((h - week).abs() < 1e-9, "{h} against the week's {week}");
+}
+
 fn working() -> Pane {
     Pane {
         awaiting_user: false,

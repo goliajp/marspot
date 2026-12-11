@@ -50,6 +50,17 @@ const LAST_OF_FIVE_HOURS: f64 = 1.0 - FIVE_HOUR_SPENT + 0.01;
 /// The feed's figures are two-decimal fractions; `1.0 - 0.99` is a hair
 /// over `0.01`.
 const EPS: f64 = 1e-9;
+/// A five-hour window never runs longer.
+const FIVE_S: i64 = 5 * 3600;
+
+/// When the five-hour window running at `now` ends, for a row reading
+/// it to end at `reset`: no later than five hours on, an end read later
+/// being wrong; and once the end read has passed the window has renewed
+/// and the next one ends within five hours, not never.  `None` while no
+/// end is read.
+pub fn five_ends(reset: Option<i64>, now: i64) -> Option<i64> {
+    reset.map(|r| if r > now { r.min(now + FIVE_S) } else { now + FIVE_S })
+}
 
 /// Is this account, for a pane on `model`, one step from refusing it?
 pub fn nearly_out(room: &Room, model: Option<&str>) -> bool {
@@ -252,7 +263,7 @@ impl Outlook<'_> {
         }
         if let Some(u) = util_5h.filter(|_| five) {
             let speed = self.speeds.per_hour(&a.email, "5h").or(unknown.map(|u| u.week / FIVE_FULL)).map(|s| s + added.week / FIVE_FULL);
-            window(FIVE_HOUR_SPENT - u, a.reset_5h, speed);
+            window(FIVE_HOUR_SPENT - u, five_ends(a.reset_5h, self.now), speed);
         }
         if let Some(m) = model {
             let want = m.to_ascii_lowercase();

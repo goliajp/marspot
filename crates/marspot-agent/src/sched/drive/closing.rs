@@ -21,7 +21,7 @@
 //! renews, days off, and whether a turn could still finish there is the
 //! week's own question.
 
-use super::burn::{MIN_SPAN_S, Outlook};
+use super::burn::{MIN_SPAN_S, Outlook, five_ends};
 use super::gate::{LANDING, Pane, Veto};
 use crate::quota::room::{FIVE_HOUR_SPENT, Room};
 use crate::sched::level2::objective::REFUSAL_STALL_S;
@@ -31,8 +31,6 @@ use crate::sched::level2::v5;
 pub const READ_EVERY_S: i64 = 300;
 /// Readings are whole percent.
 const STEP: f64 = 0.01;
-/// A five-hour window never runs longer.
-const FIVE_S: i64 = 5 * 3600;
 
 /// When an account's five hours fill and how long they stay shut then.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -54,8 +52,7 @@ pub fn shut(o: &Outlook) -> Option<Shut> {
         return None;
     }
     let fills_in_h = (FIVE_HOUR_SPENT - u).max(0.0) / speed;
-    // a window never runs longer than five hours: a later end read is wrong
-    let renews_h = o.account.reset_5h.filter(|r| *r > o.now).map(|r| (r.min(o.now + FIVE_S) - o.now) as f64 / 3600.0);
+    let renews_h = five_ends(o.account.reset_5h, o.now).map(|r| (r - o.now) as f64 / 3600.0);
     if renews_h.is_some_and(|r| r < fills_in_h) {
         return None;
     }
