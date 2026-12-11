@@ -246,3 +246,24 @@ fn a_group_is_every_tagged_switch_onto_its_target_until_it_renews() {
     }
     assert!(groups.iter().any(|g| g.members.iter().any(|&i| l.moved[i].at > g.first)), "no group spans two steps in the run");
 }
+
+#[test]
+fn a_group_verdict_reaches_every_member() {
+    let (l, _, groups) = grouped(1000, PLANNER, World::BASE);
+    let (_, moved) = forked(1000, PLANNER, World::BASE);
+    let mut want = vec![false; moved.len()];
+    for g in &groups {
+        let used = g.lapse - lapsed(&l, g.to, g.renew) > AVERTS;
+        for &i in &g.members {
+            want[i] = used;
+        }
+    }
+    for (i, (m, used)) in moved.iter().enumerate() {
+        assert!(m.lapse || !*used, "untagged switch {i} reads lapse-use");
+        assert_eq!(*used, want[i], "switch {i} onto {} at {} does not carry its group's verdict", m.to, m.at);
+    }
+    assert!(
+        groups.iter().any(|g| g.members.len() > 1 && g.lapse - lapsed(&l, g.to, g.renew) > AVERTS),
+        "no lapse-use group has more than one member in the run"
+    );
+}
