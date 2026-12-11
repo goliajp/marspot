@@ -235,17 +235,21 @@ fn alloc_waste_a_full_p11_keeps_its_panes_while_its_window_has_room() {
 
 /// What a window carries until the week renews: the running window over
 /// what is left of it, then a full one over each five hours, a renewal
-/// already passed being a full window from now.
+/// already passed being a full window from now; each window only until
+/// it reads spent, when the account turns its panes away.
 #[test]
 fn alloc_waste_five_hour_windows_carry_a_steady_speed_until_the_renewal() {
-    // 0.29 over the first 4.926 h, then 0.29 over five hours
-    assert!(P11_FIVE.carries(FIVE_FULL / FIVE_H, P11_T));
-    assert!(!P11_FIVE.carries(FIVE_FULL / FIVE_H + 1e-4, P11_T));
+    let serves = super::room::FIVE_HOUR_SPENT * FIVE_FULL;
+    // 0.98 of 0.29 over the first 4.926 h, then over five hours
+    assert!(P11_FIVE.carries(serves / FIVE_H, P11_T));
+    assert!(!P11_FIVE.carries(serves / FIVE_H + 1e-4, P11_T));
+    // the last 2% of a window serves no one
+    assert!(!P11_FIVE.carries(FIVE_FULL / FIVE_H, P11_T));
     // a week renewing inside the running window needs only that window
-    assert!(P11_FIVE.carries(FIVE_FULL / 4.0, 4.0) && !P11_FIVE.carries(FIVE_FULL / 3.9, 4.0));
+    assert!(P11_FIVE.carries(serves / 4.0, 4.0) && !P11_FIVE.carries(serves / 3.9, 4.0));
     // a last window cut short by the renewal carries more an hour
     let late = FiveHour { left: FIVE_FULL, renews_h: 0.5, full: FIVE_FULL };
-    assert!(late.carries(FIVE_FULL / 2.0, 2.5) && !late.carries(FIVE_FULL / 2.0, 6.0));
+    assert!(late.carries(serves / 2.0, 2.5) && !late.carries(serves / 2.0, 6.0));
     let renewed = FiveHour { left: 0.0, renews_h: 0.0, full: FIVE_FULL };
-    assert!(renewed.carries(FIVE_FULL / FIVE_H, 100.0));
+    assert!(renewed.carries(serves / FIVE_H, 100.0) && !renewed.carries(FIVE_FULL / FIVE_H, 100.0));
 }

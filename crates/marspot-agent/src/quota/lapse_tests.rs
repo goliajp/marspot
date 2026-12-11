@@ -48,15 +48,26 @@ fn sched_lapse_working_moves_only_after_an_hour_without_a_turn_end() {
     assert_eq!(held(Kind::Busy { since_boundary_h, since_move_h: None, left, band_last_hour, stale_feed: false, keeps_restricted, moves_week: 6 }), None);
 }
 
+/// What moving the pane of `i` to P11 saves, weeks.
+fn value(i: &Inputs) -> f64 {
+    let pos = |id: u8| i.accounts.iter().position(|q| q.id == id).unwrap();
+    let mut others = i.loads.clone();
+    others[pos(i.here)].add_mover(i.mover, -1.0);
+    saved(&i.accounts, &others, i.mover, pos(i.here), pos(11), i.kappa)
+}
+
 #[test]
 fn sched_lapse_moves_only_when_the_week_saved_beats_the_restart() {
-    // the pane uses 0.1 of P11's lapsing week in its five hours: the value
+    // the pane uses P11's lapsing week until it renews, and stays there
+    // past it as long as a placed pane is assumed to stay
     let m = plain(0.02, None);
+    let v = value(&on_home(lapsing(0.3, None), m, busy(2.0)));
+    assert!(v > 0.1, "{v}");
     let cut = crate::sched::drive::input::in_flight([m.a(), m.b()]);
     let rewrite = waste::switch_cost(Class::Plain, None);
     assert!((cost(m, true) - rewrite - cut).abs() < 1e-12 && (cost(m, false) - rewrite).abs() < 1e-12);
     // a context whose rewrite costs the value less `gap`
-    let ctx = |gap: f64| plain(0.02, Some(((0.1 - gap) / rewrite * waste::SWITCH_TOKENS) as u64));
+    let ctx = |gap: f64| plain(0.02, Some(((v - gap) / rewrite * waste::SWITCH_TOKENS) as u64));
     // between the rewrite and the rewrite with the turn it cuts
     let i = on_home(lapsing(0.3, None), ctx(cut / 2.0), busy(2.0));
     assert!(pays(&i, 11, false) && !pays(&i, 11, true));
@@ -64,8 +75,20 @@ fn sched_lapse_moves_only_when_the_week_saved_beats_the_restart() {
     let i = on_home(lapsing(0.3, None), ctx(2.0 * cut), busy(2.0));
     assert!(pays(&i, 11, true));
     assert_eq!(decided(&i), Some((11, Why::LapseWorking)));
-    // nothing lapses: nothing saved
-    assert!(!pays(&on_home(lapsing(0.0, None), m, busy(2.0)), 11, false));
+    // nothing lapses there: no move onto lapsing week
+    assert_eq!(decided(&on_home(lapsing(0.0, None), m, busy(2.0))), None);
+}
+
+/// A pane whose own account would lapse without it saves there what it
+/// would use there: moving it saves only the difference.
+#[test]
+fn sched_lapse_value_is_less_what_the_pane_s_own_account_lapses_without_it() {
+    let m = plain(0.02, None);
+    let i = on_home(lapsing(0.3, None), m, busy(2.0));
+    let mut idle = i.clone();
+    idle.loads[0] = Load { restricted: 0.0, plain: m.rate };
+    idle.accounts[0] = Quant { r: 0.9, t: 30.0, tf: 30.0, ..home() };
+    assert!(value(&idle) < value(&i), "{} against {}", value(&idle), value(&i));
 }
 
 #[test]
@@ -79,11 +102,7 @@ fn sched_lapse_value_stops_where_the_five_hour_windows_stop_carrying() {
     // that cannot serve the pane's speed until it renews carries it not
     let short = FiveHour { left: 0.05, renews_h: 5.0, full: FIVE_FULL };
     let i = on_home(lapsing(0.3, Some(short)), plain(0.02, None), busy(2.0));
-    let pos = |id: u8| i.accounts.iter().position(|q| q.id == id).unwrap();
-    let mut others = i.loads.clone();
-    others[0].add_mover(i.mover, -1.0);
-    let s = saved(&i.accounts, &others, i.mover, pos(5), pos(11), i.kappa);
-    assert!((s - 0.05).abs() < 1e-9, "{s}");
+    assert!(value(&i) < value(&on_home(lapsing(0.3, None), plain(0.02, None), busy(2.0))));
     assert_eq!(decided(&i), None);
     let room = FiveHour { left: 0.2, renews_h: 5.0, full: FIVE_FULL };
     assert_eq!(decided(&on_home(lapsing(0.3, Some(room)), plain(0.02, None), busy(2.0))), Some((11, Why::LapseWorking)));

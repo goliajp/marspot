@@ -6,11 +6,13 @@
 //! What the pane would use there is its own speed until the target
 //! renews, as far as the target's five-hour windows leave room once the
 //! panes there are served (those this scan already moved there count),
-//! and no more than lapses there without it: `forecast` runs both.  What
-//! the pane would have used on its own account of week lapsing there is
-//! taken off.  Background shells and subagents the restart ends use no
-//! quota and are priced at nothing; the session is told they were ended
-//! and to start them again.
+//! and no more than lapses there without it: `forecast` runs both.  The
+//! pane stays past the renewal, as long as the objective assumes a
+//! placed pane stays, so what it saves is counted over that stay at
+//! every renewal, week and restricted window alike, less what its own
+//! account then lapses without it.  Background shells and subagents the
+//! restart ends use no quota and are priced at nothing; the session is
+//! told they were ended and to start them again.
 //!
 //! Such a pane stays past the target's renewal, so the target's
 //! five-hour windows must carry it until the window running then ends.
@@ -23,28 +25,38 @@
 use super::choose::{MUST_LAST_H, Mover};
 use super::replay::{Inputs, Kind, Why};
 use super::rest::{BAND_COOLDOWN_H, BAND_PER_HOUR, MOVES_PER_WEEK, NO_RETURN_H};
-use super::waste::{Params, added, best, forecast, past_last, switch_cost};
+use super::waste::{PARAMS, Params, STAYS, added, best, forecast, past_last, span_h, switch_cost};
 use super::{Class, EPS, FIVE_H, Load, Quant, fill};
 
 /// A pane in its turn is moved only once it has written no turn end
 /// for this long, hours.
 pub const TURN_GAP_H: f64 = 1.0;
 
-/// The week lapsing at `q`'s next renewal that a pane `m` on it for
-/// `stay_h` keeps from lapsing, with `load` there besides.
+/// What a pane `m` on `q` for `stay_h` keeps from lapsing there, week
+/// and restricted window, at every renewal of the objective's span,
+/// with `load` there besides; less than nothing where it takes week
+/// the panes there would have used.
 fn kept(q: &Quant, load: &Load, m: Mover, kappa: Option<f64>, stay_h: f64) -> f64 {
-    let without = forecast(q, load, None, kappa, q.t).w7;
-    let with = forecast(q, load, Some((m, stay_h)), kappa, q.t).w7;
-    (without - with).max(0.0)
+    let span = span_h(&PARAMS);
+    forecast(q, load, None, kappa, span).waste() - forecast(q, load, Some((m, stay_h)), kappa, span).waste()
 }
 
-/// What moving `m` from `accounts[hi]` to `accounts[to]` until the
-/// target renews saves of the week lapsing at their renewals, weeks;
-/// `others` leave `m` out.  What its own account loses is what the pane
-/// would have kept from lapsing there over the same hours.
+/// What moving `m` from `accounts[hi]` to `accounts[to]` saves of the
+/// quota lapsing at their renewals, weeks; `others` leave `m` out.  The
+/// pane stays on the target past its renewal, as long as a placed pane
+/// is assumed to stay (the objective's stays around `PARAMS.stay_h`),
+/// and its own account goes without it as long.
 pub fn saved(accounts: &[Quant], others: &[Load], m: Mover, hi: usize, to: usize, kappa: Option<f64>) -> f64 {
-    let stay = accounts[to].t;
-    kept(&accounts[to], &others[to], m, kappa, stay) - kept(&accounts[hi], &others[hi], m, kappa, stay)
+    let each = STAYS.iter().map(|k| {
+        let stay = PARAMS.stay_h * k;
+        kept(&accounts[to], &others[to], m, kappa, stay) - kept(&accounts[hi], &others[hi], m, kappa, stay)
+    });
+    each.sum::<f64>() / STAYS.len() as f64
+}
+
+/// Without the pane, `q` leaves week to lapse at its next renewal.
+fn lapses(q: &Quant, load: &Load, kappa: Option<f64>) -> bool {
+    forecast(q, load, None, kappa, q.t).w7 > EPS
 }
 
 /// What the restart costs `m`, weeks: the rewrite, and in a turn the
@@ -77,8 +89,9 @@ pub fn pays(i: &Inputs, to: u8, working: bool) -> bool {
     carried_past(&i.accounts[ti], &others[ti], i.mover) && saved(&i.accounts, &others, i.mover, hi, ti, i.kappa) > cost(i.mover, working)
 }
 
-/// Where a pane in a turn with no turn end for `TURN_GAP_H` goes: the
-/// account whose lapsing week it saves most beyond the restart's cost,
+/// Where a pane in a turn with no turn end for `TURN_GAP_H` goes: of the
+/// accounts that leave week to lapse at their renewal, the one where it
+/// saves most beyond the restart's cost,
 /// among those that take it, carry it in their five-hour windows and do
 /// not refuse it within the must-move horizon; past the day's or the
 /// hour's moves only a rationed stock still being filled.
@@ -94,7 +107,7 @@ pub fn busy(accounts: &[Quant], loads: &[Load], m: Mover, here: u8, kappa: Optio
     let allow = |q: &Quant| !q.stale && !returning(q.id) && !(*keeps_restricted && m.class == Class::Plain && q.phi() <= EPS) && (!capped || fill::fills(accounts, loads, q.id));
     let mut others = loads.to_vec();
     others[hi].add_mover(m, -1.0);
-    let open = accounts.iter().enumerate().filter(|(i, q)| *i != hi && q.accepts(m.class) && allow(q) && carried_past(q, &others[*i], m)).map(|(i, _)| i).collect();
+    let open = accounts.iter().enumerate().filter(|(i, q)| *i != hi && q.accepts(m.class) && allow(q) && lapses(q, &others[*i], kappa) && carried_past(q, &others[*i], m)).map(|(i, _)| i).collect();
     let price = cost(m, true);
     let gains: Vec<(usize, f64, bool)> = past_last(accounts, m.class, kappa, open)
         .into_iter()

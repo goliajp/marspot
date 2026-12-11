@@ -248,7 +248,7 @@ pub fn forecast(q: &Quant, load: &Load, extra: Option<(Mover, f64)>, kappa: Opti
 
 /// How long a placed pane stays is not known: the cost is the mean over
 /// half, once and twice the typical stay.
-const STAYS: [f64; 3] = [0.5, 1.0, 2.0];
+pub(super) const STAYS: [f64; 3] = [0.5, 1.0, 2.0];
 
 /// The span every placement is compared over: the longest stay, then a
 /// week in which each account renews once more.
