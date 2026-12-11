@@ -33,23 +33,35 @@ fn working() -> Facts {
 fn sched_lapse_gate_tags_each_point_of_the_turn_and_passes_work_only_when_it_pays() {
     let yes = |_: bool| true;
     let no = |_: bool| false;
-    assert_eq!(lapse_held(&facts(), BUSY, Why::LapseBoundary, no), (Why::LapseBoundary, None));
-    assert_eq!(lapse_held(&inflight(), BUSY, Why::LapseBoundary, yes), (Why::LapseInflight, None));
-    assert_eq!(lapse_held(&inflight(), BUSY, Why::LapseBoundary, no), (Why::LapseInflight, Some(Veto::WorkInFlight)));
+    assert_eq!(lapse_held(&facts(), BUSY, false, Why::LapseBoundary, no), (Why::LapseBoundary, None));
+    assert_eq!(lapse_held(&inflight(), BUSY, false, Why::LapseBoundary, yes), (Why::LapseInflight, None));
+    assert_eq!(lapse_held(&inflight(), BUSY, false, Why::LapseBoundary, no), (Why::LapseInflight, Some(Veto::WorkInFlight)));
     // between turns the cut turn is not charged, in a turn it is
     let between = |working: bool| !working;
-    assert_eq!(lapse_held(&inflight(), BUSY, Why::LapseBoundary, between), (Why::LapseInflight, None));
-    assert_eq!(lapse_held(&working(), BUSY, Why::LapseWorking, between), (Why::LapseWorking, Some(Veto::Working)));
-    assert_eq!(lapse_held(&working(), BUSY, Why::LapseWorking, yes), (Why::LapseWorking, None));
+    assert_eq!(lapse_held(&inflight(), BUSY, false, Why::LapseBoundary, between), (Why::LapseInflight, None));
+    assert_eq!(lapse_held(&working(), BUSY, false, Why::LapseWorking, between), (Why::LapseWorking, Some(Veto::Working)));
+    assert_eq!(lapse_held(&working(), BUSY, false, Why::LapseWorking, yes), (Why::LapseWorking, None));
     // a turn begun after a decision made at its boundary is not cut
-    assert_eq!(lapse_held(&working(), BUSY, Why::LapseBoundary, yes), (Why::LapseBoundary, Some(Veto::Working)));
+    assert_eq!(lapse_held(&working(), BUSY, false, Why::LapseBoundary, yes), (Why::LapseBoundary, Some(Veto::Working)));
     // a move on its way, the user, the cooldown hold every one
     for p in [facts(), inflight(), working()] {
-        let held = |f: Facts| lapse_held(&f, BUSY, Why::LapseWorking, yes).1;
+        let held = |f: Facts| lapse_held(&f, BUSY, false, Why::LapseWorking, yes).1;
         assert_eq!(held(Facts { move_in_flight: true, ..p }), Some(Veto::MoveOnItsWay));
         assert_eq!(held(Facts { user_here: true, ..p }), Some(Veto::UserHere));
         assert_eq!(held(Facts { since_last: Some(Duration::from_secs(60)), ..p }), Some(Veto::Cooldown));
     }
+}
+
+#[test]
+fn sched_lapse_gate_a_resting_pane_whose_screen_moves_is_held_for_its_screen_as_a_resting_move_is() {
+    let no = |_: bool| false;
+    // the words core_held gives the same pane
+    assert_eq!(super::gate::core_held(&working(), BUSY, true, false, false), Some(Veto::ScreenBusy));
+    assert_eq!(lapse_held(&working(), BUSY, true, Why::LapseBoundary, no), (Why::LapseBoundary, Some(Veto::ScreenBusy)));
+    assert_eq!(lapse_held(&working(), BUSY, true, Why::LapseWorking, no), (Why::LapseWorking, Some(Veto::ScreenBusy)));
+    assert_eq!(lapse_held(&working(), BUSY, false, Why::LapseBoundary, no), (Why::LapseBoundary, Some(Veto::Working)));
+    // a veto other than the turn keeps its word
+    assert_eq!(lapse_held(&inflight(), BUSY, true, Why::LapseBoundary, no), (Why::LapseInflight, Some(Veto::WorkInFlight)));
 }
 
 fn home() -> Quant {

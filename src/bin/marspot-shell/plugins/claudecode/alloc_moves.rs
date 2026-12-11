@@ -184,7 +184,7 @@ impl ClaudecodePlugin {
         let another = p.already_moved_one && !dry;
         let (why, held) = if why.lapse() {
             let pays = |working: bool| crate::plugins::allocation::lapse::pays(&inputs, target, working);
-            let (tag, v) = marspot_agent::sched::drive::gate::lapse_held(&pane, marspot::host_load::BUSY, why, pays);
+            let (tag, v) = marspot_agent::sched::drive::gate::lapse_held(&pane, marspot::host_load::BUSY, rest.is_some(), why, pays);
             (tag, v.or(short_there.then_some(Veto::ShortThere)).or(another.then_some(Veto::AnotherMoved)))
         } else {
             (why, marspot_agent::sched::drive::gate::core_held(&pane, marspot::host_load::BUSY, rest.is_some(), short_there, another))

@@ -105,7 +105,7 @@ pub fn carry_out(s: &Scene, decided: &[Option<(u8, Why)>], d: &Desk, mut left: D
         let another = moved_one && !d.dry;
         let (why, held) = if why.lapse() {
             let pays = |working: bool| s.inputs(i).is_some_and(|x| crate::quota::lapse::pays(&x, to, working));
-            let (tag, v) = gate::lapse_held(&d.panes[i].facts, d.busy, why, pays);
+            let (tag, v) = gate::lapse_held(&d.panes[i].facts, d.busy, d.panes[i].resting, why, pays);
             (tag, v.or(short_there.then_some(Veto::ShortThere)).or(another.then_some(Veto::AnotherMoved)))
         } else {
             (why, gate::core_held(&d.panes[i].facts, d.busy, d.panes[i].resting, short_there, another))

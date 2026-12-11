@@ -192,8 +192,14 @@ pub fn core_held(pane: &Pane, busy: f64, resting: bool, short_there: bool, anoth
 /// (`LapseWorking`), only a move decided for a turn with no turn end
 /// for the gap goes, once it pays with the cut turn (`pays(true)`).  A
 /// move on its way, a helper, the user, a timer, the cooldown and the
-/// machine's load hold every one.
-pub fn lapse_held(p: &Pane, busy: f64, decided: Why, pays: impl Fn(bool) -> bool) -> (Why, Option<Veto>) {
+/// machine's load hold every one.  A pane the state machine has resting
+/// (`resting`) is held for its screen, as `core_held` says.
+pub fn lapse_held(p: &Pane, busy: f64, resting: bool, decided: Why, pays: impl Fn(bool) -> bool) -> (Why, Option<Veto>) {
+    let (tag, veto) = lapse_veto(p, busy, decided, pays);
+    (tag, veto.map(|v| if v == Veto::Working && resting { Veto::ScreenBusy } else { v }))
+}
+
+fn lapse_veto(p: &Pane, busy: f64, decided: Why, pays: impl Fn(bool) -> bool) -> (Why, Option<Veto>) {
     let plain = not_now(p, busy);
     let tag = if !p.awaiting_user {
         Why::LapseWorking
