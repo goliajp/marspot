@@ -30,9 +30,11 @@ struct Side {
     gauge: Gauge,
 }
 
-/// A switch at a rest: when, which pane, from and to which account, and
+/// A switch at a rest: when, which pane, from and to which account,
 /// whether its reason was the week lapsing on its target
-/// (`loop_rest::onto_lapse`).
+/// (`loop_rest::onto_lapse`), and, under the planner, the planning pass
+/// whose output it was taken from, passes counted from 1; None under
+/// today's rule, which plans nothing.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Moved {
     pub at: i64,
@@ -40,6 +42,7 @@ pub(super) struct Moved {
     pub from: u8,
     pub to: u8,
     pub lapse: bool,
+    pub pass: Option<u64>,
 }
 
 std::thread_local! {
@@ -67,6 +70,8 @@ pub(super) struct Loop {
     demand: [f64; 2],
     // the committed switches the planner last handed the executor
     watch: Vec<Watch>,
+    // the planning passes run so far
+    passes: u64,
     pub now: i64,
     weeks: Weeks,
     lim: super::Limits,
@@ -101,6 +106,7 @@ impl Loop {
             last_unmet: None,
             demand: [0.0; 2],
             watch: Vec::new(),
+            passes: 0,
             now: 0,
             weeks,
             lim,
@@ -175,13 +181,15 @@ impl Loop {
         self.feed.step(&self.acc, &self.err, &self.panes, now, STEP);
         if let Some(v) = drive(&mut self.planner, (lim, pricing), policy, &Read { acc: &self.acc, err: &self.err, feed: &self.feed, now }, &self.panes, now, false) {
             self.watch = v;
+            self.passes += 1;
         }
+        let pass = matches!(policy, Policy::Planner { .. }).then_some(self.passes);
         for (k, rate) in RESTS.iter().enumerate().take(self.panes.len()) {
             if self.rng.next() < 1.0 - crate::detmath::exp(-rate / 12.0) {
                 let from = self.panes[k].on;
                 let read = Read { acc: &self.acc, err: &self.err, feed: &self.feed, now };
                 if let Some(lapse) = rest(&read, &mut self.panes, k, now, policy, (&self.planner.standing, &self.watch, lim.dwell_h, pricing), &mut self.w) {
-                    self.moved.push(Moved { at: now, k, from, to: self.panes[k].on, lapse });
+                    self.moved.push(Moved { at: now, k, from, to: self.panes[k].on, lapse, pass });
                 }
             }
         }
@@ -203,6 +211,7 @@ impl Loop {
         }
         if refused && let Some(v) = drive(&mut self.planner, (lim, pricing), policy, &Read { acc: &self.acc, err: &self.err, feed: &self.feed, now }, &self.panes, now, true) {
             self.watch = v;
+            self.passes += 1;
         }
         self.now += STEP;
     }
