@@ -51,14 +51,15 @@ impl Driver {
     }
 
     /// A notice's minute is over: the switch it told of, if the last
-    /// pass still watches it.
-    pub fn noticed(&mut self, st: &State, k: usize) -> Option<u8> {
+    /// pass still watches it, and whether it averts a refusal (the
+    /// planner's `exempt`; a value move never does).
+    pub fn noticed(&mut self, st: &State, k: usize) -> Option<(u8, bool)> {
         let p = &st.panes[k];
         let (to, _, _) = p.notice?;
         if self.mover.told.is_some_and(|t| t.0 == p.sid) {
-            return self.mover.told.take().filter(|t| t.1 == to && p.alive).map(|t| t.1);
+            return self.mover.told.take().filter(|t| t.1 == to && p.alive).map(|t| (t.1, false));
         }
-        self.watch.iter().any(|w| w.sid == p.sid && w.to == to && w.from == p.on).then_some(to)
+        self.watch.iter().find(|w| w.sid == p.sid && w.to == to && w.from == p.on).map(|w| (to, w.w.exempt))
     }
 
     pub fn probe(&mut self, on: bool) {

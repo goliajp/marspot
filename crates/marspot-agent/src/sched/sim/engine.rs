@@ -185,8 +185,8 @@ impl Run<'_> {
                 if st.panes[k].notice.is_some_and(|n| n.2 == g) {
                     let to = self.drv.noticed(&self.st, k);
                     self.st.panes[k].notice = None;
-                    if let Some(to) = to {
-                        self.do_move(k, to, Why::Plan, t);
+                    if let Some((to, exempt)) = to {
+                        self.do_move(k, to, Why::Plan, exempt, t);
                     }
                 }
             }
@@ -247,7 +247,7 @@ impl Run<'_> {
             let moved = acts.iter().any(|a| matches!(a, Act::Move(..)));
             for a in acts {
                 match a {
-                    Act::Move(k, to, why) => self.do_move(k, to, why, t),
+                    Act::Move(k, to, why) => self.do_move(k, to, why, false, t),
                     Act::Notice(k, to) => {
                         self.drv.log.push((t, "sim.notice", format!("sid={} to={to}", self.st.panes[k].sid)));
                         policy::notice(&mut self.st, k, to, t);
@@ -271,7 +271,10 @@ impl Run<'_> {
         }
     }
 
-    fn do_move(&mut self, k: usize, to: u8, why: Why, t: i64) {
+    /// Pane `k` moves to `to` for `why`; `exempt`, a planned switch that
+    /// averts a refusal, is left out of the fleet's day as the shell
+    /// leaves out its `clock::EXEMPT_ORDER` moves.
+    fn do_move(&mut self, k: usize, to: u8, why: Why, exempt: bool, t: i64) {
         let s = self.cfg.script;
         let p = &self.st.panes[k];
         if !p.alive || p.on == to {
@@ -287,7 +290,8 @@ impl Run<'_> {
         p.on = to;
         p.bound_at = Some(t);
         p.notice = None;
-        if clock::counts_today(why.word()) {
+        let word = if exempt { clock::EXEMPT_ORDER } else { why.word() };
+        if clock::counts_today(word) {
             self.st.day_moves.retain(|at| clock::within(t, *at, clock::DAY_S));
             self.st.day_moves.push(t);
         }
@@ -306,6 +310,6 @@ impl Run<'_> {
             self.st.panes[k].lapse_until = renews;
         }
         let p = &self.st.panes[k];
-        self.drv.log.push((t, "sim.switch", format!("sid={} to={to} why={}", p.sid, why.word())));
+        self.drv.log.push((t, "sim.switch", format!("sid={} to={to} why={word}", p.sid)));
     }
 }

@@ -4,7 +4,7 @@ use super::*;
 /// every machine.  It changes with the policies and is then recorded
 /// again; a machine that reads another has a decision resting on its
 /// platform.
-const RECORDED: [(&str, Kind, u64, i64, u64); 2] = [("short", Kind::Today, 7, 7, 0xc246_0759_42e9_990f), ("short", Kind::Planner, 7, 1, 0x1999_09d7_b667_3aa7)];
+const RECORDED: [(&str, Kind, u64, i64, u64); 2] = [("short", Kind::Today, 7, 7, 0xc246_0759_42e9_990f), ("short", Kind::Planner, 7, 1, 0x1715_0611_14aa_de7b)];
 
 fn short_script(hours: i64) -> Script {
     let mut s = synth::generate(&synth::SHORT, 3, (hours as usize).div_ceil(168));
@@ -84,6 +84,19 @@ fn sched_sim_digest_is_the_same_on_every_machine() {
         read.push((a.digest, want));
     }
     assert!(read.iter().all(|(a, w)| a == w), "{read:x?}");
+}
+
+/// The planner's switches on a day of the short world that avert a
+/// refusal are made as the shell makes an exempt order: logged
+/// `plan_exempt` and left out of the fleet's day (`clock::counts_today`).
+#[test]
+fn sched_sim_a_planned_switch_that_averts_a_refusal_is_left_out_of_the_day() {
+    use crate::sched::drive::clock;
+    let o = short_run("short", Kind::Planner, 7, 24, false);
+    let whys: Vec<&str> = o.log.iter().filter(|l| l.1 == "sim.switch").filter_map(|l| l.2.split(' ').find_map(|w| w.strip_prefix("why="))).collect();
+    println!("the planner's switches on seed 7: {whys:?}");
+    assert!(whys.contains(&clock::EXEMPT_ORDER), "{whys:?}");
+    assert!(!clock::counts_today(clock::EXEMPT_ORDER));
 }
 
 /// The planner over a day of five seeds of the short world, where no pane
