@@ -23,6 +23,7 @@ pub mod fill;
 pub mod helper;
 mod ids;
 pub use ids::Ids;
+pub mod lapse;
 pub mod notice;
 pub mod plan;
 pub mod replay;

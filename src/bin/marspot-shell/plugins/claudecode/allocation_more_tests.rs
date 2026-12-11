@@ -58,7 +58,7 @@ fn allocation_boundary_one_row_per_turn_end_at_most_one_per_gap_and_none_lost() 
     step(&mut a, NOW + 32, true);
     let got = rows(&a, "boundary");
     assert_eq!(got.iter().map(|r| r.0).collect::<Vec<_>>(), [NOW + 2, NOW + 32]);
-    assert_eq!(got[0].1, "holds=child,focus tasks=0 oldest_s=- helpers=0 child=1 timer=0 user=0 focus=1 tokens=-");
+    assert_eq!(got[0].1, "holds=child,focus tasks=0 oldest_s=- helpers=0 child=1 timer=0 user=0 focus=1 tokens=- shells=0 agents=0 agent_tokens=-");
     // a turn end inside the gap whose rest is over by then has no row
     step(&mut a, NOW + 40, false);
     step(&mut a, NOW + 41, true);
@@ -80,11 +80,16 @@ fn allocation_boundary_names_live_tasks_and_a_person_writing_and_a_compaction_is
     let mut f = fs::File::create(&t).unwrap();
     writeln!(f, r#"{{"type":"user","timestamp":"{}","message":{{"content":"keep going"}}}}"#, at(-100)).unwrap();
     writeln!(f, r#"{{"type":"user","timestamp":"{}","message":{{"content":[{{"type":"tool_result","content":"ok"}}]}},"toolUseResult":{{"isAsync":true,"agentId":"a1"}}}}"#, at(-90)).unwrap();
+    // the subagent's own transcript: its context at its last reply
+    let sub = d.join("s").join("subagents");
+    fs::create_dir_all(&sub).unwrap();
+    let reply = |s: i64, n: u64| format!(r#"{{"type":"assistant","timestamp":"{}","message":{{"usage":{{"input_tokens":{n},"output_tokens":5}}}}}}"#, at(s));
+    fs::write(sub.join("agent-a1.jsonl"), format!("{}\n{}\n", reply(-80, 1000), reply(-70, 31_000))).unwrap();
     let mut a = Allocation::new(d.join("alloc_events"));
     let holds: IdMap<u64, Hold> = [(441, Hold { child: Some(false), timer: Some(false), claude_pid: 9, ..Hold::default() })].into_iter().collect();
     a.record_more(&snap(NOW, vec![pane(441, true, &t)], Vec::new()), &holds);
     let got = rows(&a, "boundary");
-    assert_eq!(got[0].1, "holds=tasks,user tasks=1 oldest_s=90 helpers=0 child=0 timer=0 user=1 focus=0 tokens=-");
+    assert_eq!(got[0].1, "holds=tasks,user tasks=1 oldest_s=90 helpers=0 child=0 timer=0 user=1 focus=0 tokens=- shells=0 agents=1 agent_tokens=31005");
     writeln!(f, r#"{{"type":"system","subtype":"compact_boundary","timestamp":"{}","compactMetadata":{{"trigger":"manual","preTokens":257614}}}}"#, at(5)).unwrap();
     writeln!(f, r#"{{"type":"assistant","timestamp":"{}","message":{{"usage":{{"input_tokens":3,"cache_read_input_tokens":40000,"output_tokens":7}}}}}}"#, at(8)).unwrap();
     a.record_more(&snap(NOW + 10, vec![pane(441, true, &t)], Vec::new()), &holds);
@@ -128,7 +133,7 @@ fn allocation_boundary_unread_process_tree_is_unknown_and_holds() {
     let holds: IdMap<u64, Hold> = [(441, Hold { claude_pid: 9, ..Hold::default() })].into_iter().collect();
     a.record_more(&snap(NOW, vec![pane(441, true, &t)], Vec::new()), &holds);
     let got = rows(&a, "boundary");
-    assert_eq!(got[0].1, "holds=tasks,child,timer tasks=1 oldest_s=90 helpers=0 child=- timer=- user=0 focus=0 tokens=-");
+    assert_eq!(got[0].1, "holds=tasks,child,timer tasks=1 oldest_s=90 helpers=0 child=- timer=- user=0 focus=0 tokens=- shells=1 agents=0 agent_tokens=-");
     fs::remove_dir_all(&d).unwrap();
 }
 

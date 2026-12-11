@@ -4,7 +4,7 @@ use super::*;
 /// every machine.  It changes with the policies and is then recorded
 /// again; a machine that reads another has a decision resting on its
 /// platform.
-const RECORDED: [(&str, Kind, u64, i64, u64); 2] = [("short", Kind::Today, 7, 7, 0x86a0_f230_98c0_1db4), ("short", Kind::Planner, 7, 1, 0x1999_09d7_b667_3aa7)];
+const RECORDED: [(&str, Kind, u64, i64, u64); 2] = [("short", Kind::Today, 7, 7, 0x2d7c_65d7_2f2c_770d), ("short", Kind::Planner, 7, 1, 0x1999_09d7_b667_3aa7)];
 
 fn short_script(hours: i64) -> Script {
     let mut s = synth::generate(&synth::SHORT, 3, (hours as usize).div_ceil(168));

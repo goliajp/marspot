@@ -136,9 +136,9 @@ fn sched_sim_beside_waste_and_lapse_onto_one_account_are_one_move() {
 fn sched_sim_cascade_waste_and_lapse_onto_one_account_are_followed() {
     use crate::quota::replay::Why;
     use super::cascade::decides;
-    assert!(decides(Some((11, Why::Lapse)), (11, "waste")));
+    assert!(decides(Some((11, Why::LapseBoundary)), (11, "waste")));
     assert!(decides(Some((11, Why::Waste)), (11, "lapse")));
-    assert!(!decides(Some((5, Why::Lapse)), (11, "waste")));
+    assert!(!decides(Some((5, Why::LapseBoundary)), (11, "waste")));
     assert!(!decides(Some((11, Why::Out)), (11, "waste")));
     assert!(!decides(None, (11, "waste")));
 }

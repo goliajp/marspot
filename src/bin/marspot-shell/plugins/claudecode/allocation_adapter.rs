@@ -52,6 +52,11 @@ pub(super) struct Last {
     pub rest_moves: VecDeque<i64>,
     /// The session the last `bound` or `session` line named.
     pub session: Option<String>,
+    /// Busy since this moment, with no turn end in between.
+    pub busy_since: Option<i64>,
+    /// Its last move onto lapsing week went to an account that renews
+    /// at this moment (`Why::lapse`).
+    pub lapse_until: Option<i64>,
 }
 
 /// The span the resting-move limit counts over.
@@ -223,6 +228,7 @@ impl Allocation {
             let kind = if p.resting { "rest" } else { "busy" };
             self.event(now, p.sid, kind, Some(p.profile), p.class, String::new(), log);
             next.resting = Some(p.resting);
+            next.busy_since = (!p.resting).then_some(now);
         }
         if p.refused_at.is_some_and(|at| last.refused_at.is_none_or(|was| at > was)) {
             self.event(now, p.sid, "refused", Some(p.profile), p.class, format!("at={}", p.refused_at.unwrap_or(0)), log);

@@ -71,6 +71,7 @@ pub fn carry_out(s: &Scene, decided: &[Option<(u8, Why)>], d: &Desk, mut left: D
     let mut order: Vec<(bool, u64, usize)> = s.panes.iter().enumerate().map(|(i, x)| (x.helper, x.sid, i)).collect();
     marspot_sort::all(&mut order);
     let (mut out, mut moved_one) = (Vec::new(), false);
+    let mut interrupting = Vec::new();
     for (_, sid, i) in order {
         let (x, m) = (&s.panes[i], model(i));
         let from = x.profile;
@@ -101,15 +102,33 @@ pub fn carry_out(s: &Scene, decided: &[Option<(u8, Why)>], d: &Desk, mut left: D
             continue;
         }
         let short_there = why != Why::UOut && plan.lasts(to, m, plan.speed_of(sid)) < leave::TARGET_H;
-        let held: Option<Veto> = gate::core_held(&d.panes[i].facts, d.busy, d.panes[i].resting, short_there, moved_one && !d.dry);
+        let another = moved_one && !d.dry;
+        let (why, held) = if why.lapse() {
+            let pays = |working: bool| s.inputs(i).is_some_and(|x| crate::quota::lapse::pays(&x, to, working));
+            let (tag, v) = gate::lapse_held(&d.panes[i].facts, d.busy, why, pays);
+            (tag, v.or(short_there.then_some(Veto::ShortThere)).or(another.then_some(Veto::AnotherMoved)))
+        } else {
+            (why, gate::core_held(&d.panes[i].facts, d.busy, d.panes[i].resting, short_there, another))
+        };
         // a rationed stock still being filled takes its panes past the day's caps
         let fills = why.by_waste() && s.inputs(i).is_some_and(|x| crate::quota::fill::fills(&x.accounts, &x.loads, to));
         if held.is_some() || d.dry || !(left.rest_ok() || fills) {
             continue;
         }
+        if matches!(why, Why::LapseInflight | Why::LapseWorking) {
+            interrupting.push((why == Why::LapseWorking, sid, to, why, m));
+            continue;
+        }
         plan.place(to, m, plan.speed_of(sid));
         out.push((sid, to, why));
         moved_one = true;
+        left.spend();
+    }
+    // a move that ends work goes only when nothing at a turn boundary
+    // moved this pass: background work before a turn
+    if !moved_one && let Some(&(_, sid, to, why, m)) = interrupting.iter().min_by_key(|x| x.0) {
+        plan.place(to, m, plan.speed_of(sid));
+        out.push((sid, to, why));
         left.spend();
     }
     out

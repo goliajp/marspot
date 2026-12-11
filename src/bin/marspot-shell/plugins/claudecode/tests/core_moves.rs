@@ -80,7 +80,7 @@ fn rebalance_dryrun_writes_the_plan_move_with_its_inputs_and_live_moves() {
     let mut alloc = Allocation::new(events_dir(&marspot::paths::state_root()));
     let result = scan(&plugin, sid, &mut alloc);
     let (to, why, _) = result.alloc.as_ref().unwrap().rest.get(&sid).cloned().expect("the objective moves it");
-    assert_eq!((to, why.word()), (1, "lapse"));
+    assert_eq!((to, why.word()), (1, "lapse-boundary"));
     let mode = |m| marspot::settings::set_for_test(marspot::settings::Settings { cc_rebalance: m, ..Default::default() });
 
     mode(marspot::settings::Rebalance::DryRun);
@@ -90,7 +90,7 @@ fn rebalance_dryrun_writes_the_plan_move_with_its_inputs_and_live_moves() {
     assert_eq!(would.len(), 1, "{:?}", host.logged.lock().unwrap());
     // the line carries every input: fed back, the same decision comes out
     let inputs = would[0].split_once(") ").unwrap().1;
-    assert_eq!(replay(inputs).unwrap().map(|(t, w)| (t, w.word())), Some((1, "lapse")), "{}", would[0]);
+    assert_eq!(replay(inputs).unwrap().map(|(t, w)| (t, w.word())), Some((1, "lapse-boundary")), "{}", would[0]);
     plugin.sweep_unusable_profiles(&host, &result);
     assert_eq!(host.logged.lock().unwrap().iter().filter(|(e, _)| e == "rebalance.would_move").count(), 1, "said once");
 
@@ -117,7 +117,7 @@ fn rebalance_dryrun_writes_the_plan_move_with_its_inputs_and_live_moves() {
     let moved: Vec<&str> = text.lines().filter(|l| l.split('\t').nth(3) == Some("moved")).collect();
     assert_eq!(moved.len(), 1, "{text}");
     let detail = moved[0].split('\t').nth(6).unwrap();
-    assert!(detail.starts_with("from=P2 why=lapse "), "{detail}");
+    assert!(detail.starts_with("from=P2 why=lapse-boundary "), "{detail}");
     assert_eq!(replay(detail).unwrap().map(|(t, _)| t), Some(1));
 
     plugin.sweep_unusable_profiles(&host, &result);
@@ -157,8 +157,8 @@ fn rebalance_waiting_line_follows_the_reason_and_the_rest_gets_one_boundary_line
     plugin.sweep_unusable_profiles(&host, &result);
     let waiting = lines("rebalance.waiting");
     assert_eq!(waiting.len(), 2, "{waiting:?}");
-    assert!(waiting[0].ends_with("P2 → P1 (lapse) waits: the user is in it"), "{waiting:?}");
-    assert!(waiting[1].ends_with("P2 → P1 (lapse) waits: the machine is overloaded"), "{waiting:?}");
+    assert!(waiting[0].ends_with("P2 → P1 (lapse-boundary) waits: the user is in it"), "{waiting:?}");
+    assert!(waiting[1].ends_with("P2 → P1 (lapse-boundary) waits: the machine is overloaded"), "{waiting:?}");
     assert!(host.submitted.lock().unwrap().is_empty());
     assert!(lines("rebalance.boundary").is_empty(), "the rest goes on");
 
@@ -166,7 +166,7 @@ fn rebalance_waiting_line_follows_the_reason_and_the_rest_gets_one_boundary_line
     plugin.sweep_unusable_profiles(&host, &result);
     let boundary = lines("rebalance.boundary");
     assert_eq!(boundary.len(), 1, "{boundary:?}");
-    assert!(boundary[0].starts_with("sid=81 P2 → P1 (lapse) rest_s="), "{boundary:?}");
+    assert!(boundary[0].starts_with("sid=81 P2 → P1 (lapse-boundary) rest_s="), "{boundary:?}");
     assert!(boundary[0].contains(" outcome=held why=overloaded seen=user_here@") && boundary[0].contains(",overloaded@"), "{boundary:?}");
 }
 
@@ -294,3 +294,42 @@ mod duplicate_login;
 
 #[path = "core_fill.rs"]
 mod core_fill;
+
+/// The same resting pane with background work running: the work holds
+/// the move only while the week saved does not beat the rewrite.  P1's
+/// lapsing week pays for it many times over, so the pane goes, tagged
+/// as a move between turns, and is told its background work was ended.
+#[test]
+fn rebalance_lapse_move_ends_background_work_when_it_pays_and_says_so() {
+    let home = quota_home("plan");
+    feed(&home);
+    let host = FakeHost::new(home.join("state"));
+    let sid = 81u64;
+    let mut on_p2 = pane_on_p1(&home, "u-81");
+    on_p2.profile_num = 2;
+    on_p2.config_dir = Some(home.join(".claude-profile-2").to_string_lossy().into_owned());
+    let mut plugin = stranded_plugin(on_p2.clone(), sid);
+    let mut beside = on_p2;
+    beside.uuid = "u-80".into();
+    plugin.last_meta.insert(BESIDE, beside);
+    plugin.host_load = || None;
+    host.status.lock().unwrap().insert(
+        sid,
+        crate::plugins::PaneStatusView { status: marspot_agent::state::PaneStatus::AwaitingUser, held: Duration::from_secs(600), quiescent: true },
+    );
+    let mut alloc = Allocation::new(events_dir(&marspot::paths::state_root()));
+    let mut result = scan(&plugin, sid, &mut alloc);
+    result.new_vetoes.insert(sid, (true, false));
+    marspot::settings::set_for_test(marspot::settings::Settings { cc_rebalance: marspot::settings::Rebalance::Live, ..Default::default() });
+    plugin.sweep_unusable_profiles(&host, &result);
+    assert_eq!(host.submitted.lock().unwrap().len(), 1, "{:?}", host.logged.lock().unwrap());
+    let sent = host.sent.lock().unwrap().clone();
+    assert!(sent[0].1.contains(".claude-profile-1") && sent[0].1.contains("后台任务"), "told its background work ended: {:?}", sent[0].1);
+    let ended: Vec<String> = host.logged.lock().unwrap().iter().filter(|(e, _)| e == "rebalance.lapse_ended").map(|(_, l)| l.clone()).collect();
+    assert_eq!(ended.len(), 1, "{ended:?}");
+    assert!(ended[0].starts_with("sid=81 P2 → P1 (lapse-inflight) ended tasks="), "{ended:?}");
+    let dir = events_dir(&marspot::paths::state_root());
+    let text: String = fs::read_dir(&dir).unwrap().map(|e| fs::read_to_string(e.unwrap().path()).unwrap()).collect();
+    let moved: Vec<&str> = text.lines().filter(|l| l.split('\t').nth(3) == Some("moved")).collect();
+    assert!(moved.len() == 1 && moved[0].contains("why=lapse-inflight "), "{moved:?}");
+}

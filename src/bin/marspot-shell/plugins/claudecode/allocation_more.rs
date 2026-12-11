@@ -176,7 +176,8 @@ impl Allocation {
 }
 
 /// `holds=` names what would hold a move at this turn end, `-` when
-/// nothing does; then each part on its own.
+/// nothing does; then each part on its own, and last the background
+/// tasks by kind with the subagents' contexts (`task_words`).
 fn boundary_detail(turns: &Turns, transcript: &Path, h: Hold, tokens: Option<u64>, now: i64) -> String {
     // an unread process tree holds, as it does for the mover
     let (child, timer) = (h.child.unwrap_or(true), h.timer.unwrap_or(true));
@@ -197,7 +198,14 @@ fn boundary_detail(turns: &Turns, transcript: &Path, h: Hold, tokens: Option<u64
         b(user),
         b(h.focus),
         tokens.map_or_else(|| "-".to_string(), |t| t.to_string()),
-    )
+    ) + &task_words(&open)
+}
+
+/// ` shells=<n> agents=<n> agent_tokens=<n|->`: the open tasks by kind,
+/// and the contexts of the subagents among them, `-` when none was read.
+pub(super) fn task_words(open: &super::allocation_turns::Open) -> String {
+    let tokens = open.agent_tokens.map_or_else(|| "-".to_string(), |t| t.to_string());
+    format!(" shells={} agents={} agent_tokens={tokens}", open.shells, open.agents)
 }
 
 /// The reading as the feed gives it, and when it was taken; the

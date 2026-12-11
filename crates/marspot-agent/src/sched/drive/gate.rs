@@ -15,6 +15,8 @@
 
 use std::time::Duration;
 
+use crate::quota::replay::Why;
+
 /// How long the session must have written nothing before it counts as
 /// resting rather than between two turns.
 pub const SETTLE: Duration = Duration::from_secs(60);
@@ -179,6 +181,37 @@ pub fn core_held(pane: &Pane, busy: f64, resting: bool, short_there: bool, anoth
         .map(|v| if v == Veto::Working && resting { Veto::ScreenBusy } else { v })
         .or(short_there.then_some(Veto::ShortThere))
         .or(another_moved.then_some(Veto::AnotherMoved))
+}
+
+/// A move onto lapsing week the core decided (`decided`), at the point
+/// of its turn the main thread finds the pane at: the reason it carries
+/// and what holds it.  At a turn boundary with nothing running it is a
+/// resting move (`not_now`).  Between turns with background work
+/// running (`LapseInflight`), the work and the settling minute hold it
+/// only while the move does not pay (`pays(false)`); in a turn
+/// (`LapseWorking`), only a move decided for a turn with no turn end
+/// for the gap goes, once it pays with the cut turn (`pays(true)`).  A
+/// move on its way, a helper, the user, a timer, the cooldown and the
+/// machine's load hold every one.
+pub fn lapse_held(p: &Pane, busy: f64, decided: Why, pays: impl Fn(bool) -> bool) -> (Why, Option<Veto>) {
+    let plain = not_now(p, busy);
+    let tag = if !p.awaiting_user {
+        Why::LapseWorking
+    } else if p.work_in_flight {
+        Why::LapseInflight
+    } else {
+        Why::LapseBoundary
+    };
+    // a turn begun since a decision made at its boundary is not cut
+    if tag == Why::LapseBoundary || (tag == Why::LapseWorking && decided != Why::LapseWorking) {
+        return (if tag == Why::LapseBoundary { tag } else { decided }, plain);
+    }
+    let free = Pane { awaiting_user: true, work_in_flight: false, idle_for: p.idle_for.max(SETTLE), ..*p };
+    match not_now(&free, busy) {
+        Some(v) => (tag, Some(v)),
+        None if pays(tag == Why::LapseWorking) => (tag, None),
+        None => (tag, plain),
+    }
 }
 
 /// What holds an order back, given the pane as the main thread reads

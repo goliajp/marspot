@@ -107,6 +107,9 @@ pub fn scene(st: &State, feed: &Feed, now: i64, rest: bool, slope_f: f64) -> tod
                 bound_at: p.bound_at,
                 left: p.left,
                 rest_moves: p.rest_moves.clone(),
+                // a scene judging no resting pane judges no busy one either
+                busy_since: p.busy_since.filter(|_| rest),
+                lapse_until: p.lapse_until,
             }
         })
         .collect();

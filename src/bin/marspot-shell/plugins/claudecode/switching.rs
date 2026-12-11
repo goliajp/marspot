@@ -107,6 +107,9 @@ impl ClaudecodePlugin {
         let (mode, mut rebalanced_this_pass) = (marspot::settings::get().cc_rebalance, false);
         // each move loads its target for the next: ordinary panes first, helpers fit around them
         let mut spread = Vec::new();
+        // moves onto lapsing week that end a pane's work, held until the
+        // panes at a turn boundary have had their pass
+        let mut interrupting = Vec::new();
         let mut sids: Vec<(bool, u64)> = result.ordinary().map(|(&sid, _)| (result.helpers.is_helper(sid), sid)).collect();
         marspot_sort::all(&mut sids);
         for (_, sid) in sids {
@@ -146,11 +149,14 @@ impl ClaudecodePlugin {
                     continue;
                 }
                 if mode != marspot::settings::Rebalance::Off {
-                    let p = alloc_moves::Resting { sid, meta: &meta, model: as_judged, choice: &choice, in_flight, mode, already_moved_one: rebalanced_this_pass };
-                    let moved = self.follow_core(host, &mut view, &mut plan, result, p);
-                    rebalanced_this_pass |= moved;
-                    if !moved && !in_flight && !result.helpers.is_helper(sid) {
-                        spread.push(room_spread::Candidate { sid, meta: meta.clone(), model: as_judged.map(str::to_string), choice: choice.clone() });
+                    let p = alloc_moves::Resting { sid, meta: &meta, model: as_judged, choice: &choice, in_flight, mode, already_moved_one: rebalanced_this_pass, may_interrupt: false };
+                    match self.follow_core(host, &mut view, &mut plan, result, p) {
+                        alloc_moves::Followed::Moved => rebalanced_this_pass = true,
+                        alloc_moves::Followed::Interrupts { working } => interrupting.push((working, sid, meta.clone(), as_judged.map(str::to_string), choice.clone(), in_flight)),
+                        alloc_moves::Followed::Stayed if !in_flight && !result.helpers.is_helper(sid) => {
+                            spread.push(room_spread::Candidate { sid, meta: meta.clone(), model: as_judged.map(str::to_string), choice: choice.clone() });
+                        }
+                        alloc_moves::Followed::Stayed => {}
                     }
                 }
                 continue;
@@ -175,6 +181,15 @@ impl ClaudecodePlugin {
             }
             let model = as_judged.map(str::to_string);
             self.move_off_refused(host, sid, &mut plan, &mut view, meta, result, choice, Judged { model, for_fable });
+        }
+        // background work before a turn, each in the pass's order
+        interrupting.sort_by_key(|x| x.0);
+        for (_, sid, meta, model, choice, in_flight) in interrupting {
+            if rebalanced_this_pass {
+                break;
+            }
+            let p = alloc_moves::Resting { sid, meta: &meta, model: model.as_deref(), choice: &choice, in_flight, mode, already_moved_one: false, may_interrupt: true };
+            rebalanced_this_pass = self.follow_core(host, &mut view, &mut plan, result, p) == alloc_moves::Followed::Moved;
         }
         self.spread_rooms(host, result, &mut plan, &mut view, mode, spread);
         self.close_unasked_gates(host);

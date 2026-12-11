@@ -22,6 +22,7 @@ use marspot_agent::sched::level2::exec_gate::NOTICE_ANSWER_S;
 use super::super::allocation_adapter::Allocation;
 use super::super::allocation_inputs::{PaneIn, Snapshot};
 use super::super::allocation_more::Hold;
+use super::super::allocation_turns::Open;
 use super::{CAP, Exec, Watch};
 
 #[derive(Clone, Debug)]
@@ -54,40 +55,37 @@ impl Noticed {
 /// the background tasks of the transcript and the age of the oldest,
 /// a process under claude (`-` unread), helpers, a turn running.
 pub(super) fn running(a: &Allocation, p: &PaneIn, hold: Hold, now: i64) -> String {
-    let (tasks, oldest) = open(a, p, hold, now);
+    let o = open(a, p, hold, now);
+    let (tasks, oldest) = (o.tasks, o.oldest_s);
     let child = hold.child.map_or("-", |c| if c { "1" } else { "0" });
     format!("tasks={tasks}/oldest_s={}/child={child}/helpers={}/turn={}", oldest.map_or("-".to_string(), |s| s.to_string()), u8::from(hold.helpers), u8::from(!p.resting))
 }
 
-fn open(a: &Allocation, p: &PaneIn, hold: Hold, now: i64) -> (u32, Option<i64>) {
-    let o = p.transcript.as_deref().map(|t| a.open_of(t, hold.child.unwrap_or(true), now)).unwrap_or_default();
-    (o.tasks as u32, o.oldest_s)
+fn open(a: &Allocation, p: &PaneIn, hold: Hold, now: i64) -> Open {
+    p.transcript.as_deref().map(|t| a.open_of(t, hold.child.unwrap_or(true), now)).unwrap_or_default()
 }
 
-/// Each pane's background tasks, the oldest one's age and the scan's
-/// time, at the last scan, for the main thread to log with its moves.
-static OPEN: Mutex<Vec<(u64, u32, Option<i64>, i64)>> = Mutex::new(Vec::new());
+/// Each pane's background tasks at the last scan and the scan's time,
+/// for the main thread to log with its moves.
+static OPEN: Mutex<Vec<(u64, Open, i64)>> = Mutex::new(Vec::new());
 
 pub(in crate::plugins::claudecode) fn publish_open(a: &Allocation, snap: &Snapshot, holds: &IdMap<u64, Hold>) {
-    let v = snap.panes.iter().take(CAP).map(|p| {
-        let (tasks, oldest) = open(a, p, holds.get(&p.sid).copied().unwrap_or_default(), snap.now);
-        (p.sid, tasks, oldest, snap.now)
-    });
+    let v = snap.panes.iter().take(CAP).map(|p| (p.sid, open(a, p, holds.get(&p.sid).copied().unwrap_or_default(), snap.now), snap.now));
     *OPEN.lock().unwrap_or_else(PoisonError::into_inner) = v.collect();
 }
 
-/// Pane `sid`'s background tasks at the last scan and the oldest one's
-/// age at `now`; `None` when the last scan did not list it.
-pub(in crate::plugins::claudecode) fn open_at(sid: u64, now: i64) -> Option<(u32, Option<i64>)> {
+/// Pane `sid`'s background tasks at the last scan, the oldest one's age
+/// taken at `now`; `None` when the last scan did not list it.
+pub(in crate::plugins::claudecode) fn open_at(sid: u64, now: i64) -> Option<Open> {
     let v = OPEN.lock().unwrap_or_else(PoisonError::into_inner);
-    v.iter().find(|e| e.0 == sid).map(|(_, tasks, oldest, at)| (*tasks, oldest.map(|s| s + (now - at).max(0))))
+    v.iter().find(|e| e.0 == sid).map(|(_, o, at)| Open { oldest_s: o.oldest_s.map(|s| s + (now - at).max(0)), ..*o })
 }
 
 /// `tasks=<n>/oldest_s=<s|->` of pane `sid` at the last scan, `-` unread.
 pub(in crate::plugins::claudecode) fn open_word(sid: u64) -> String {
     let v = OPEN.lock().unwrap_or_else(PoisonError::into_inner);
     match v.iter().find(|e| e.0 == sid) {
-        Some((_, tasks, oldest, _)) => format!("tasks={tasks}/oldest_s={}", oldest.map_or("-".to_string(), |s| s.to_string())),
+        Some((_, o, _)) => format!("tasks={}/oldest_s={}", o.tasks, o.oldest_s.map_or("-".to_string(), |s| s.to_string())),
         None => "tasks=-/oldest_s=-".to_string(),
     }
 }

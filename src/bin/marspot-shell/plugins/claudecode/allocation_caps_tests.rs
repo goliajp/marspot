@@ -98,3 +98,35 @@ fn allocation_caps_a_morning_of_out_moves_leaves_room_for_a_waste_move() {
     assert!(left.rest_ok(), "a waste move still fits the day: {left:?}");
     fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A move onto lapsing week is remembered until the account it went to
+/// renews, read from the inputs its line carries, and read back after a
+/// restart; a would-move in a dry run likewise.  A turn's start is read
+/// back from the busy and rest lines.
+#[test]
+fn allocation_caps_a_lapse_move_is_remembered_until_its_target_renews() {
+    let dir = std::env::temp_dir().join(format!("marspot-alloc-caps-lapse-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let mut main = EventLog::new(dir.clone());
+    let inputs = "here=5 class=plain rate=0.02 kappa=- bf=0 bn=0.02 acc=5:0.5:0.5:100:100:1:0;11:0.3:0.3:5:5:1:0 loads=0:0.02;0:0 kind=busy turn_h=2 since=- left= band=0 stale_feed=0 keeps=0 week=0";
+    main.append(&ev(NOW - 9000, "busy", "")).unwrap();
+    main.append(&ev(NOW - 8000, "rest", "")).unwrap();
+    main.append(&ev(NOW - 7000, "busy", "")).unwrap();
+    main.append(&Event { profile: Some(11), ..ev(NOW - 600, "moved", &format!("from=P5 why=lapse-working {inputs}")) }).unwrap();
+    main.append(&ev(NOW - 500, "would_move", &format!("to=P11 why=lapse-inflight {inputs}"))).unwrap();
+    let mut live = Allocation::new(dir.clone());
+    live.set_live(true, NOW);
+    live.rebuild(NOW);
+    let l = live.last.get(&1).unwrap();
+    assert_eq!((l.lapse_until, l.busy_since), (Some(NOW - 600 + 5 * 3600), Some(NOW - 7000)));
+    let mut dry = Allocation::new(dir.clone());
+    dry.rebuild(NOW);
+    assert_eq!(dry.last.get(&1).unwrap().lapse_until, Some(NOW - 500 + 5 * 3600));
+    // a move for another reason leaves no such memory
+    main.append(&Event { sid: 2, profile: Some(11), ..ev(NOW - 400, "moved", &format!("from=P5 why=waste {inputs}")) }).unwrap();
+    let mut other = Allocation::new(dir.clone());
+    other.set_live(true, NOW);
+    other.rebuild(NOW);
+    assert_eq!(other.last.get(&2).and_then(|l| l.lapse_until), None);
+    fs::remove_dir_all(&dir).unwrap();
+}

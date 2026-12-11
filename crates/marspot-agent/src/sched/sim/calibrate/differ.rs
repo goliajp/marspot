@@ -49,7 +49,7 @@ pub fn differ(rec: &str, sim: &str) -> Vec<String> {
             // lines written before the weekly count carry none
             f("week".into(), !rec.contains(" week=") || moves_week == w2);
         }
-        (Kind::Out { .. }, Kind::Out { .. }) => {}
+        (Kind::Out { .. }, Kind::Out { .. }) | (Kind::Busy { .. }, Kind::Busy { .. }) => {}
         _ => f("kind".into(), false),
     }
     d

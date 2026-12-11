@@ -21,7 +21,7 @@ fn usage(mail: &str, r: f64) -> Usage {
 }
 
 fn pane(sid: u64) -> today::Pane {
-    today::Pane { sid, profile: 1, class: Class::Plain, f: 0.0, n: 0.001, known: true, tokens: Some(1000), out: false, helper: false, resting: true, marked: false, bound_at: None, left: None, rest_moves: Vec::new() }
+    today::Pane { sid, profile: 1, class: Class::Plain, f: 0.0, n: 0.001, known: true, tokens: Some(1000), out: false, helper: false, resting: true, marked: false, bound_at: None, left: None, rest_moves: Vec::new(), busy_since: None, lapse_until: None }
 }
 
 fn facts(idle_s: u64) -> DeskPane {
@@ -39,8 +39,8 @@ fn sched_drive_sweep_carries_out_one_resting_move_a_pass_past_the_pane_s_own_vet
     let decided = vec![Some((2, Why::Waste)); 3];
     assert_eq!(carry_out(&scene, &decided, &desk, OPEN), vec![(2, 2, Why::Waste)]);
     // a move onto week that lapses at its renewal is carried out alike
-    let lapse = vec![Some((2, Why::Lapse)); 3];
-    assert_eq!(carry_out(&scene, &lapse, &desk, OPEN), vec![(2, 2, Why::Lapse)]);
+    let lapse = vec![Some((2, Why::LapseBoundary)); 3];
+    assert_eq!(carry_out(&scene, &lapse, &desk, OPEN), vec![(2, 2, Why::LapseBoundary)]);
     assert!(carry_out(&scene, &lapse, &Desk { waste: false, ..desk.clone() }, OPEN).is_empty());
     assert!(carry_out(&scene, &decided, &Desk { dry: true, ..desk.clone() }, OPEN).is_empty(), "a dry run moves nothing");
     assert!(carry_out(&scene, &decided, &Desk { waste: false, ..desk.clone() }, OPEN).is_empty(), "the executor saves lapsing quota once it acts");
@@ -56,7 +56,7 @@ fn sched_drive_sweep_a_resting_move_waits_once_the_day_s_cap_is_used_up() {
     let out = today::Pane { out: true, ..pane(1) };
     let scene = today::Scene::new(NOW, accounts, (0.0, 0.003), vec![out, pane(2), pane(3)], false, 0);
     let desk = Desk { panes: vec![facts(600); 3], feed: vec![usage("a", 0.5), usage("b", 0.9)], rooms: vec![(1, room(0.5)), (2, room(0.9))], profiles: vec![(1, Some("a".into())), (2, Some("b".into()))], now: NOW, busy: 20.0, waste: true, ..Desk::default() };
-    let decided = vec![Some((2, Why::Out)), Some((2, Why::Lapse)), Some((2, Why::Waste))];
+    let decided = vec![Some((2, Why::Out)), Some((2, Why::LapseBoundary)), Some((2, Why::Waste))];
     let sids = |left| carry_out(&scene, &decided, &desk, left).iter().map(|m| m.0).collect::<Vec<_>>();
     assert_eq!(sids(DayLeft { fleet: 16, rest: 2 }), vec![1, 2], "the refused pane and one resting, a lapse move like a waste one");
     assert_eq!(sids(DayLeft { fleet: 16, rest: 1 }), vec![1], "the last slot went to the refused pane");

@@ -180,7 +180,7 @@ fn alloc_waste_resting_plain_pane_leaves_the_fable_panes_week() {
     let a = vec![acct(4, 0.2, 0.55, 40.0), acct(7, 0.44, 1.0, 120.0)];
     let l = vec![load(0.006, 0.0165), Load::default()];
     let i = resting(a.clone(), l.clone(), PLAIN, 4, 5.0, 0);
-    assert_eq!(rest_with(&i, 0, &PARAMS), Some((7, Why::Lapse)));
+    assert_eq!(rest_with(&i, 0, &PARAMS), Some((7, Why::LapseBoundary)));
     // within its cooldown, past the week's or the day's moves: it stays
     assert_eq!(rest_with(&resting(a.clone(), l.clone(), PLAIN, 4, 1.0, 0), 0, &PARAMS), None);
     assert_eq!(rest_with(&resting(a.clone(), l.clone(), PLAIN, 4, 5.0, 6), 0, &PARAMS), None);
@@ -204,10 +204,10 @@ fn alloc_waste_a_move_onto_a_week_used_up_before_its_renewal_is_waste() {
     let i = resting(a.clone(), vec![load(0.006, 0.0165), busy], PLAIN, 4, 5.0, 0);
     assert_eq!(rest_with(&i, 0, &PARAMS), Some((7, Why::Waste)));
     let idle = resting(a, vec![load(0.006, 0.0165), Load::default()], PLAIN, 4, 5.0, 0);
-    assert_eq!(rest_with(&idle, 0, &PARAMS), Some((7, Why::Lapse)));
-    assert!(Why::Waste.agrees("waste") && Why::Lapse.agrees("waste") && Why::Lapse.agrees("lapse"));
+    assert_eq!(rest_with(&idle, 0, &PARAMS), Some((7, Why::LapseBoundary)));
+    assert!(Why::Waste.agrees("waste") && Why::LapseBoundary.agrees("waste") && Why::LapseBoundary.agrees("lapse"));
     assert!(!Why::Waste.agrees("lapse") && !Why::Plan.agrees("waste") && !Why::Out.agrees("waste"));
-    assert!(Why::Waste.same_move("lapse") && Why::Lapse.same_move("waste") && Why::Waste.same_move("waste"));
+    assert!(Why::Waste.same_move("lapse") && Why::LapseBoundary.same_move("waste") && Why::Waste.same_move("waste"));
     assert!(!Why::Plan.same_move("waste") && !Why::Waste.same_move("out") && !Why::Out.same_move("lapse"));
 }
 

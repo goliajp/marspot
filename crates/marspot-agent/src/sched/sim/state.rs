@@ -122,6 +122,23 @@ pub struct Pane {
     pub live_upto: i64,
     /// Beside the record: the shell did not have it now.
     pub hidden: bool,
+    /// Busy since this moment, with no rest in between.
+    pub busy_since: Option<i64>,
+    /// A policy's last move of it onto lapsing week went to an account
+    /// renewing at this moment.
+    pub lapse_until: Option<i64>,
+}
+
+impl Pane {
+    /// It rests, or goes busy, at `t`.
+    pub fn set_resting(&mut self, resting: bool, t: i64) {
+        if resting {
+            self.busy_since = None;
+        } else if self.resting || self.busy_since.is_none() {
+            self.busy_since = Some(t);
+        }
+        self.resting = resting;
+    }
 }
 
 pub struct State {
@@ -193,6 +210,8 @@ impl State {
                 rebalanced_at: None,
                 live_upto: i64::MIN,
                 hidden: false,
+                busy_since: None,
+                lapse_until: None,
             })
             .collect();
         let renewals = s.windowed.iter().map(|a| a.renew.iter().skip(1).rev().copied().collect()).collect();

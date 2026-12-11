@@ -26,7 +26,7 @@ fn fleet() -> (Vec<Quant>, Vec<Pane>) {
                 let (a, b) = (n(3) / 100.0, n(4) / 100.0);
                 let class = class_of(if a > 0.0 { Class::Restricted } else { Class::Plain }, a);
                 let profile = f[2].parse().expect("an id");
-                panes.push(Pane { sid: f[1].parse().expect("a sid"), profile, class, f: a, n: b, known: true, tokens: None, out: false, helper: false, resting: true, marked: false, bound_at: None, left: None, rest_moves: Vec::new() });
+                panes.push(Pane { sid: f[1].parse().expect("a sid"), profile, class, f: a, n: b, known: true, tokens: None, out: false, helper: false, resting: true, marked: false, bound_at: None, left: None, rest_moves: Vec::new(), busy_since: None, lapse_until: None });
             }
             _ => panic!("{line}"),
         }
@@ -70,7 +70,7 @@ fn sched_drive_lapse_today_moves_onto_p11_only_what_its_five_hour_windows_carry(
     let left: Vec<f64> = panes.iter().filter(|x| x.profile == 5 && !onto.iter().any(|m| m.0 == x.sid)).map(Pane::rate).collect();
     assert!(left.iter().all(|r| load + r > most), "P11 at {load} of {most}, left on P5 {left:?}: {moves:?}");
     // every move onto P11 uses week P11 would lapse at its renewal
-    assert!(onto.iter().all(|m| m.2 == Why::Lapse), "{moves:?}");
+    assert!(onto.iter().all(|m| m.2 == Why::LapseBoundary), "{moves:?}");
 }
 
 /// Without a five-hour window read on any account the scan moves what it

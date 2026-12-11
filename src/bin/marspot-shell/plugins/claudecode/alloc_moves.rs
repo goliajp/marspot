@@ -39,6 +39,20 @@ pub(super) struct Resting<'a> {
     pub in_flight: bool,
     pub mode: Rebalance,
     pub already_moved_one: bool,
+    /// A move onto lapsing week that ends the pane's work may go: no
+    /// pane at a turn boundary moved this pass.
+    pub may_interrupt: bool,
+}
+
+/// What became of a pane's resting move.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Followed {
+    Moved,
+    Stayed,
+    /// A move onto lapsing week that would go but ends the pane's
+    /// background work or, `working`, its turn: it waits for the pass's
+    /// moves at turn boundaries (`Resting::may_interrupt`).
+    Interrupts { working: bool },
 }
 
 impl ClaudecodePlugin {
@@ -114,14 +128,17 @@ impl ClaudecodePlugin {
     }
 
     /// Act on the resting move the core decided for a pane whose account
-    /// is not out, as `claudecode.rebalance` says.  True when a move was
-    /// started.
+    /// is not out, as `claudecode.rebalance` says.
     ///
     /// At most one per pass: several panes restarting at once all land
     /// on the same account, and the next pass sees where they went.  None
     /// once the switches the day leaves the pass are used up, but for a
-    /// move that fills a rationed stock (`allocation::fill`).
-    pub(super) fn follow_core(&mut self, host: &dyn PluginHost, view: &mut View, plan: &mut leave_early::Plan, result: &ScanResult, p: Resting) -> bool {
+    /// move that fills a rationed stock (`allocation::fill`).  A move onto
+    /// lapsing week is tagged by the point of the turn the pane is at and
+    /// may end its background work or its turn when that pays
+    /// (`gate::lapse_held`); such a move goes only when nothing at a turn
+    /// boundary moved this pass.
+    pub(super) fn follow_core(&mut self, host: &dyn PluginHost, view: &mut View, plan: &mut leave_early::Plan, result: &ScanResult, p: Resting) -> Followed {
         let sid = p.sid;
         let from = p.meta.profile_num;
         // once the planner's executor acts, it alone moves panes to save lapsing quota
@@ -140,13 +157,13 @@ impl ClaudecodePlugin {
             self.record_gate(host, sid, from, super::allocation_view::class_of_judged(p.model), None);
             let veto = if transcript_rests { Veto::CoreStays } else { Veto::TranscriptBusy };
             self.boundary(host, sid, from, rest, Outcome::Held(veto));
-            return false;
+            return Followed::Stayed;
         };
         // an account that refused a pane since the feed was written is no target
         if plan.rooms().iter().find(|(n, _)| *n == target).is_none_or(|(_, r)| r.refused_for(p.model)) {
             self.boundary(host, sid, from, rest, Outcome::Held(Veto::RefusedThere));
             self.record_gate(host, sid, from, inputs.mover.class, Some(Answer { to: target, why: why.word(), veto: Some(Veto::RefusedThere), pane: None }));
-            return false;
+            return Followed::Stayed;
         }
         let pane = self.resting(status.as_ref(), sid, p.meta, result, p.in_flight, self.rebalanced.get(&sid).map(|(at, _)| at.elapsed()));
         let dry = p.mode == Rebalance::DryRun;
@@ -164,7 +181,19 @@ impl ClaudecodePlugin {
         let landing = (!dry && fills && self.landing_on(target)).then_some(Veto::Landing);
         let day_full = (!dry && !self.day_left.rest_ok() && !fills).then_some(Veto::DayFull);
         let back = view.left.get(&sid).is_some_and(|(was, at)| *was == target && ((rooms::unix_now() - at) as f64) < marspot_agent::sched::level2::value::DWELL_H * 3600.0);
-        let held = marspot_agent::sched::drive::gate::core_held(&pane, marspot::host_load::BUSY, rest.is_some(), short_there, p.already_moved_one && !dry).or(back.then_some(Veto::Dwell)).or(landing).or(day_full);
+        let another = p.already_moved_one && !dry;
+        let (why, held) = if why.lapse() {
+            let pays = |working: bool| crate::plugins::allocation::lapse::pays(&inputs, target, working);
+            let (tag, v) = marspot_agent::sched::drive::gate::lapse_held(&pane, marspot::host_load::BUSY, why, pays);
+            (tag, v.or(short_there.then_some(Veto::ShortThere)).or(another.then_some(Veto::AnotherMoved)))
+        } else {
+            (why, marspot_agent::sched::drive::gate::core_held(&pane, marspot::host_load::BUSY, rest.is_some(), short_there, another))
+        };
+        let held = held.or(back.then_some(Veto::Dwell)).or(landing).or(day_full);
+        let interrupts = matches!(why, Why::LapseInflight | Why::LapseWorking);
+        if interrupts && held.is_none() && !dry && !p.may_interrupt {
+            return Followed::Interrupts { working: why == Why::LapseWorking };
+        }
         let word = why.word();
         self.record_gate(host, sid, from, inputs.mover.class, Some(Answer { to: target, why: word, veto: held, pane: Some((&pane, rest.is_some())) }));
         let line = match held {
@@ -193,27 +222,37 @@ impl ClaudecodePlugin {
             host.log(LogLevel::Info, event, &line);
         }
         if held.is_some() || dry {
-            return false;
+            return Followed::Stayed;
         }
-        // A resting pane had nothing interrupted, unless it was told
-        // its account was nearly out: it may have stopped for that, and
-        // is told to go on, not to stay idle, whatever the move is for.
-        // Nothing runs under it, or it would not be moved.
         let super::countdown_glue::Gate::Go(permit) = self.counted_down(host, sid, marspot_agent::switch::rules::Row::A6, (from, target), true) else {
-            return false;
+            return Followed::Stayed;
         };
         let warned = self.heads_up.get(&sid).is_some_and(|h| h.landed_on(from));
-        let said = warned.then(|| heads_up::after_warned_move(false));
+        // A resting pane had nothing interrupted, unless it was told its
+        // account was nearly out: it may have stopped for that, and is
+        // told to go on, not to stay idle, whatever the move is for.  A
+        // move that ends background work or a turn says so, as a move
+        // off an account that refused the pane does.
+        let said = match (interrupts, warned) {
+            (true, true) => Some(heads_up::after_warned_move(true)),
+            (true, false) => Some(heads_up::after_ended_work(&resume_word())),
+            (false, _) => warned.then(|| heads_up::after_warned_move(false)),
+        };
         let leave = marspot_agent::switch::rules::Leave::Unasked(permit);
         if !self.start_profile_cycle_to(host, sid, p.meta.clone(), target, said, p.choice.clone(), leave) {
-            return false;
+            return Followed::Stayed;
+        }
+        if interrupts {
+            let open = super::allocation_exec::open_at(sid, rooms::unix_now()).unwrap_or_default();
+            let line = format!("sid={sid} P{from} → P{target} ({word}) ended tasks={}{}", open.tasks, super::allocation_more::task_words(&open));
+            host.log(LogLevel::Info, "rebalance.lapse_ended", &line);
         }
         self.boundary(host, sid, from, rest, Outcome::Moved);
         self.rebalanced.insert(sid, (Instant::now(), target));
         plan.place(target, p.model, plan.speed_of(sid));
         view.placed(sid, target);
         self.record_moved(host, sid, from, target, inputs.mover.class, word, Some(&inputs), None);
-        true
+        Followed::Moved
     }
 
     /// A move to `to` is still on its way: the pane is not bound there yet.

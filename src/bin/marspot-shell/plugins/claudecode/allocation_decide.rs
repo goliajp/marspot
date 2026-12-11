@@ -10,7 +10,7 @@ use super::allocation_line::{kappa_check, plan_key, plan_line, say, say_keyed};
 use super::allocation_view::View;
 use super::fable_need::MARK_FOR;
 use crate::plugins::allocation::notice::{Stranded, stranded};
-use crate::plugins::allocation::replay::{Inputs, Why};
+use crate::plugins::allocation::replay::{Inputs, Kind, Why};
 use crate::plugins::allocation::speed::default_rate;
 use crate::plugins::allocation::{KAPPA_FABLE, shortage};
 use marspot::agent::AgentKind;
@@ -46,8 +46,8 @@ pub(super) fn decide(a: &mut Allocation, snap: &Snapshot, log: &mut Vec<(&'stati
     a.band_moves.retain(|t| now - t < 3600);
     a.day_moves.retain(|t| now - t < 24 * 3600);
     a.sched.prices(AgentKind::Claude.as_str(), &s.t.accounts, &s.t.loads(None));
-    let mut moves = Vec::new();
-    for i in 0..s.t.panes.len() {
+    let mut moves = vec![None; s.t.panes.len()];
+    for i in s.t.order() {
         // a dry run counts its would-moves as it goes; live, a decision
         // holds no slot until its scan hands it over (`allocation_handover`)
         s.t.band_last_hour = a.band_moves.len();
@@ -55,10 +55,11 @@ pub(super) fn decide(a: &mut Allocation, snap: &Snapshot, log: &mut Vec<(&'stati
         s.view.rule = d.rule;
         let (to, inputs) = (d.to, d.inputs);
         let sid = s.t.panes[i].sid;
-        if let Some(x) = &inputs {
+        // the selector shadows the resting decisions, not one in a turn
+        if let Some(x) = inputs.as_ref().filter(|x| !matches!(x.kind, Kind::Busy { .. })) {
             a.sched.decide(AgentKind::Claude.as_str(), sid, x, s.view.rule, to, now);
         }
-        moves.push(to.map(|(t, why)| format!("{sid}→P{t}({})", why.word())));
+        moves[i] = to.map(|(t, why)| format!("{sid}→P{t}({})", why.word()));
         note_move(a, &s, i, to, inputs.as_ref(), log);
         if let (Some((t, why)), Some(inputs)) = (to, inputs)
             && why.resting()
@@ -104,6 +105,8 @@ fn scene<'a>(a: &Allocation, snap: &'a Snapshot, stale_feed: bool) -> Scene<'a> 
                 bound_at: last.and_then(|l| l.bound_at),
                 left: last.and_then(|l| l.left),
                 rest_moves: last.map_or_else(Vec::new, |l| l.rest_moves.iter().copied().collect()),
+                busy_since: last.and_then(|l| l.busy_since).filter(|_| !p.resting),
+                lapse_until: last.and_then(|l| l.lapse_until),
             }
         })
         .collect();

@@ -55,6 +55,8 @@ pub fn cands(i: &Inputs, rule: Rule, allow: &dyn Fn(&Quant) -> bool) -> Cands {
         Kind::Out { horizon_h } => placed(i, Some(i.here), *horizon_h, &p, allow),
         Kind::New { horizon_h } => placed(i, None, *horizon_h, &p, allow),
         Kind::Rest { .. } => resting(i, rule, &p, allow),
+        // a pane in its turn is moved only onto lapsing week, by today's rule
+        Kind::Busy { .. } => Cands::default(),
     }
 }
 

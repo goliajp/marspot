@@ -10,7 +10,7 @@
 
 use super::{Allocation, Last, WEEK_S};
 use super::super::allocation_events::{Event, Tail};
-use crate::plugins::allocation::replay::Why;
+use crate::plugins::allocation::replay::{Inputs, Why};
 use crate::plugins::allocation::rest::MOVES_PER_WEEK;
 use marspot_agent::sched::drive::clock;
 
@@ -38,6 +38,17 @@ impl Last {
         self.would_seen.add(to);
         news
     }
+}
+
+/// When the account a lapse move logged as `e` went to renews, from the
+/// inputs the line carries: the `to=P<n>` of a would-move, the line's
+/// account for a move made.  A pane is moved onto lapsing week once
+/// until then.
+fn lapse_renews(e: &Event) -> Option<i64> {
+    let to = e.detail.split(' ').find_map(|w| w.strip_prefix("to=P")).and_then(|p| p.parse::<u8>().ok());
+    let to = to.or(e.profile.filter(|_| e.kind == "moved"))?;
+    let q = Inputs::decode(&e.detail)?.accounts.into_iter().find(|q| q.id == to)?;
+    Some(e.at + (q.t * 3600.0) as i64)
 }
 
 /// The reason a `would_move` or `moved` line gives.
@@ -77,6 +88,11 @@ impl Allocation {
         for e in events.iter().filter(|e| a_move(e, kind) && now - e.at < WEEK_S) {
             let Some(word) = why_of(&e.detail) else { continue };
             self.count_move(e.at, e.sid, word);
+            if Why::from_word(word).is_some_and(Why::lapse)
+                && let Some(l) = self.last.get_mut(&e.sid)
+            {
+                l.lapse_until = lapse_renews(e).or(l.lapse_until);
+            }
         }
         self.band_moves.retain(|t| now - t < HOUR_S);
         self.day_moves.retain(|t| now - t < DAY_S);
@@ -97,6 +113,7 @@ impl Allocation {
         self.day_pending.clear();
         for l in self.last.values_mut() {
             l.rest_moves.clear();
+            l.lapse_until = None;
         }
         let events = self.events.read_since(now - WEEK_S, now);
         self.count_from(&events, now);

@@ -32,9 +32,9 @@ fn alloc_waste_a_surplus_on_a_full_p11_goes_to_the_stock_that_lapses() {
     assert!(keeps.r < keeps_load.total() * keeps.t, "P4's panes use its stock before it renews");
     let decide_in = |accounts: Vec<Quant>, loads: Vec<Load>| decide(&accounts, &loads, m, 11, Some(KAPPA_FABLE), &rest_kind(), 0, &PARAMS);
     let all = decide_in(vec![lapsing.clone(), keeps.clone(), full.clone()], vec![Load::default(), keeps_load, on_p11]);
-    assert_eq!(all, Some((3, Why::Lapse)));
+    assert_eq!(all, Some((3, Why::LapseBoundary)));
     let reversed = decide_in(vec![full.clone(), keeps.clone(), lapsing], vec![on_p11, keeps_load, Load::default()]);
-    assert_eq!(reversed, Some((3, Why::Lapse)));
+    assert_eq!(reversed, Some((3, Why::LapseBoundary)));
     // the stock that keeps is no place for it: the surplus stays
     assert_eq!(decide_in(vec![keeps, full], vec![keeps_load, on_p11]), None);
 }

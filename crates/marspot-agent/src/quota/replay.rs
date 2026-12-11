@@ -37,8 +37,17 @@ pub enum Why {
     /// the move costs (`waste`).
     Waste,
     /// A `Waste` move whose target, without it, leaves week to lapse at
-    /// its next renewal: what it saves is that week.
-    Lapse,
+    /// its next renewal: what it saves is that week.  Made at a turn
+    /// boundary with nothing running in the background.
+    LapseBoundary,
+    /// The same move made between turns while background work runs,
+    /// which the restart ends: made only when the week it saves beats
+    /// the rewrite (`lapse::pays`).
+    LapseInflight,
+    /// A pane that has written no turn end for an hour, moved in the
+    /// middle of its turn to an account whose week would lapse: made
+    /// only when that week beats the rewrite and the turn cut.
+    LapseWorking,
 }
 
 impl Why {
@@ -50,22 +59,32 @@ impl Why {
             Why::Plan => "plan",
             Why::Rescue => "rescue",
             Why::Waste => "waste",
-            Why::Lapse => "lapse",
+            Why::LapseBoundary => "lapse-boundary",
+            Why::LapseInflight => "lapse-inflight",
+            Why::LapseWorking => "lapse-working",
         }
     }
 
-    pub const ALL: [Why; 7] = [Why::Out, Why::LeaveEarly, Why::UOut, Why::Plan, Why::Rescue, Why::Waste, Why::Lapse];
+    pub const ALL: [Why; 9] = [Why::Out, Why::LeaveEarly, Why::UOut, Why::Plan, Why::Rescue, Why::Waste, Why::LapseBoundary, Why::LapseInflight, Why::LapseWorking];
 
-    /// A resting move of the one objective (`waste`), whatever it saves.
+    /// A move of the one objective (`waste`), whatever it saves.
     pub fn by_waste(self) -> bool {
-        matches!(self, Why::Waste | Why::Lapse)
+        matches!(self, Why::Waste | Why::LapseBoundary | Why::LapseInflight | Why::LapseWorking)
+    }
+
+    /// A move onto week that would lapse, at whatever point of the turn.
+    pub fn lapse(self) -> bool {
+        matches!(self, Why::LapseBoundary | Why::LapseInflight | Why::LapseWorking)
     }
 
     /// This move agrees with one logged as `logged`: a `waste` logged
-    /// before lapse was told apart is either resting move of the
-    /// objective; any other word only itself.
+    /// before lapse was told apart is any move of the objective; a
+    /// lapse move, logged as `lapse` before the point of the turn was
+    /// told apart or with its point, is any lapse move, the point being
+    /// read at the desk and not from the inputs; any other word only
+    /// itself.
     pub fn agrees(self, logged: &str) -> bool {
-        self.word() == logged || (logged == "waste" && self.by_waste())
+        self.word() == logged || (logged == "waste" && self.by_waste()) || (self.lapse() && Why::from_word(logged).is_some_and(Why::lapse))
     }
 
     /// The same move as a logged one when the inputs were rebuilt rather
@@ -75,7 +94,12 @@ impl Why {
         self.agrees(logged) || (self.by_waste() && Why::from_word(logged).is_some_and(Why::by_waste))
     }
 
+    /// The reason `w` names; `lapse`, written before the point of the
+    /// turn was told apart, is a move at a turn boundary.
     pub fn from_word(w: &str) -> Option<Why> {
+        if w == "lapse" {
+            return Some(Why::LapseBoundary);
+        }
         Why::ALL.into_iter().find(|y| y.word() == w)
     }
 
@@ -159,6 +183,18 @@ pub enum Kind {
         keeps_restricted: bool,
         moves_week: usize,
     },
+    /// In a turn with no turn end for `since_boundary_h` hours; `loads`
+    /// count the pane.  Only a move onto week that would lapse is
+    /// decided for it (`lapse::busy`).
+    Busy {
+        since_boundary_h: f64,
+        since_move_h: Option<f64>,
+        left: Vec<(u8, f64)>,
+        band_last_hour: usize,
+        stale_feed: bool,
+        keeps_restricted: bool,
+        moves_week: usize,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -205,6 +241,8 @@ impl Inputs {
                     RestMove::Rescue(t) => Some((t, Why::Rescue)),
                 }
             }
+            // the bands never move a pane in its turn
+            Kind::Busy { .. } => None,
         }
     }
 
@@ -255,6 +293,16 @@ impl Inputs {
                     b(*keeps_restricted)
                 ));
             }
+            Kind::Busy { since_boundary_h, since_move_h, left, band_last_hour, stale_feed, keeps_restricted, moves_week } => {
+                let since = since_move_h.map_or_else(|| "-".to_string(), |h| h.to_string());
+                let left: Vec<String> = left.iter().map(|(id, h)| format!("{id}:{h}")).collect();
+                s.push_str(&format!(
+                    " kind=busy turn_h={since_boundary_h} since={since} left={} band={band_last_hour} stale_feed={} keeps={} week={moves_week}",
+                    left.join(";"),
+                    b(*stale_feed),
+                    b(*keeps_restricted)
+                ));
+            }
         }
         s
     }
@@ -274,16 +322,27 @@ impl Inputs {
             "-" => None,
             k => Some(k.parse().ok()?),
         };
+        let since_move_h = || match get("since")? {
+            "-" => Some(None),
+            h => Some(Some(h.parse().ok()?)),
+        };
+        let left = || list("left")?.into_iter().map(|f| Some((f.first()?.parse().ok()?, f.get(1)?.parse().ok()?))).collect::<Option<Vec<_>>>();
         let kind = match get("kind")? {
             "out" => Kind::Out { horizon_h: num("horizon")? },
             "new" => Kind::New { horizon_h: num("horizon")? },
+            "busy" => Kind::Busy {
+                since_boundary_h: num("turn_h")?,
+                since_move_h: since_move_h()?,
+                left: left()?,
+                band_last_hour: get("band")?.parse().ok()?,
+                stale_feed: flag("stale_feed")?,
+                keeps_restricted: flag("keeps")?,
+                moves_week: get("week")?.parse().ok()?,
+            },
             _ => Kind::Rest {
                 keeper: flag("keeper")?,
-                since_move_h: match get("since")? {
-                    "-" => None,
-                    h => Some(h.parse().ok()?),
-                },
-                left: list("left")?.into_iter().map(|f| Some((f.first()?.parse().ok()?, f.get(1)?.parse().ok()?))).collect::<Option<Vec<_>>>()?,
+                since_move_h: since_move_h()?,
+                left: left()?,
                 band_last_hour: get("band")?.parse().ok()?,
                 demand: num("demand")?,
                 stale_feed: flag("stale_feed")?,
