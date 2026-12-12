@@ -206,9 +206,10 @@ filter = 'package(marspot-agent) & test(/^sched::level2::replay_world::/)'
 slow-timeout = { period = "30s", terminate-after = 4 }
 
 # Check B's unit tests each run one or two two-week closed loops on one
-# seed: inside the minute on mini2, past it on the GitHub runners (debug
-# build beside the suite; the group verdict test on both, the group test
-# on Linux); three minutes still ends a hang.
+# seed: inside the minute on mini2, two to three minutes on the GitHub
+# Linux runner beside the suite, and past three on a slow one (every
+# test of that run took 1.6 times as long); five minutes still ends a
+# hang.
 [[profile.default.overrides]]
 filter = 'package(marspot-agent) & test(/^sched::level2::loop_checkb_tests::/)'
-slow-timeout = { period = "30s", terminate-after = 6 }
+slow-timeout = { period = "30s", terminate-after = 10 }
