@@ -291,7 +291,7 @@ fn a_panel_up_is_read_on_a_pane_not_working() {
 }
 
 /// A claude that takes Esc as the panel's cancel: back to its input box.
-fn esc_closes(k: &[u8], _: &str) -> Option<String> {
+pub(super) fn esc_closes(k: &[u8], _: &str) -> Option<String> {
     (k == b"\x1b").then(|| COMPOSER.to_string())
 }
 
@@ -374,7 +374,7 @@ fn here(screen: &str) -> String {
 
 /// The close run on a pane showing `screen`, its live frame the same
 /// screen as the program redraws it.
-fn run_close(screen: &str, answer: impl FnMut(&[u8], &str) -> Option<String>) -> KeysRan {
+pub(super) fn run_close(screen: &str, answer: impl FnMut(&[u8], &str) -> Option<String>) -> KeysRan {
     let live = Arc::new(Mutex::new(screen.to_string()));
     let read = live.clone();
     run_live(screen, move || Ok(Some(read.lock().unwrap().clone())), mirrored(live, answer))
