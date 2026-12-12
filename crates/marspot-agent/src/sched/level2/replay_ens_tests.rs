@@ -106,8 +106,9 @@ fn sched_replay_full_holds_its_bars_over_the_window_delays() {
     assert!(f.is_empty(), "full: {f:?}");
 }
 
+/// Steady over the window delays: no more Fable certainly lost than
+/// today's rule at every cut.
 #[test]
-#[ignore = "CC-sched-replay-steady-certain-lost: steady certainly loses Fable over 16 window delays, min/median/max/mean/se 73.0/77.0/77.0/76.1/0.41, 77.4/85.1/85.1/83.5/0.77, 77.4/86.6/88.7/85.1/0.93, 77.4/88.2/92.3/86.5/1.12 at cuts -12/-6/-3/0 h against today's 74.8"]
 fn sched_replay_steady_loses_no_more_fable_than_today_at_every_cut_over_the_window_delays() {
     let f = failures("steady", Limits::STEADY, false, &["steady-certain"]);
     assert!(f.is_empty(), "steady: {f:?}");
