@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1627"  # a kept pane waiting for its account to be logged in to is asked again on a growing wait
-core    = "0.12.994"  # the render bench warms up for 100 ms (developer binary, not shipped)
-session = "0.11.569"  # marspot-term: a settings write adds no sched.credits line until chosen (not used by session)
+shell   = "0.7.1628"  # marspot-term: an unset sched.credits acts as last
+core    = "0.12.995"  # marspot-term: an unset sched.credits acts as last
+session = "0.11.570"  # marspot-term: an unset sched.credits acts as last (not used by session)

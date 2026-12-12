@@ -18,10 +18,8 @@
 //! `sched.credits` says when a Codex account's paid credits may be
 //! spent: `last` only when no other account has plan allowance left;
 //! `hold` never; `free` without limit.  A missing line, or a word that
-//! names none of them, is `undecided`: no new work goes to an account
-//! because it still has credits, and a running pane on a paying account
-//! is moved as under `last`, onto plan allowance only, else left where
-//! it is.
+//! names none of them, is `undecided` and acts as `last`; it stays
+//! apart from a written `last` only so that a rewrite adds no line.
 //!
 //! Two words steer the ladder by which the planner goes live, both
 //! written by hand and kept as written:
@@ -92,14 +90,22 @@ impl SchedCredits {
         }
     }
 
+    /// The choice that acts: `last` where none was made.
+    pub fn in_force(self) -> Self {
+        match self {
+            Self::Undecided => Self::Last,
+            c => c,
+        }
+    }
+
     /// New work may be placed on an account because of its credits.
     pub fn places_on_credits(self) -> bool {
-        matches!(self, Self::Last | Self::Free)
+        matches!(self.in_force(), Self::Last | Self::Free)
     }
 
     /// A running pane on a paying account is moved onto plan allowance.
     pub fn moves_off_paying(self) -> bool {
-        matches!(self, Self::Last | Self::Undecided)
+        self.in_force() == Self::Last
     }
 
     pub fn as_str(self) -> &'static str {
@@ -251,9 +257,11 @@ mod tests {
         let chosen = Settings { sched: SchedSettings { credits: SchedCredits::Hold, ..SchedSettings::default() }, ..Settings::default() };
         assert!(render(&chosen, "").contains("sched.credits = hold\n"), "a choice is written");
         let places: Vec<bool> = [SchedCredits::Undecided, SchedCredits::Hold, SchedCredits::Last, SchedCredits::Free].map(SchedCredits::places_on_credits).into();
-        assert_eq!(places, [false, false, true, true], "only last and free place work on credits");
+        assert_eq!(places, [true, false, true, true], "undecided places work on credits as last does; hold never");
         let moves: Vec<bool> = [SchedCredits::Undecided, SchedCredits::Hold, SchedCredits::Last, SchedCredits::Free].map(SchedCredits::moves_off_paying).into();
         assert_eq!(moves, [true, false, true, false], "undecided moves running panes as last does");
+        let acts: Vec<SchedCredits> = [SchedCredits::Undecided, SchedCredits::Hold, SchedCredits::Last, SchedCredits::Free].map(SchedCredits::in_force).into();
+        assert_eq!(acts, [SchedCredits::Last, SchedCredits::Hold, SchedCredits::Last, SchedCredits::Free], "a written choice is kept");
     }
 
     /// Codex's automatic switch is rehearsed unless the file says

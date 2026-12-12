@@ -209,18 +209,22 @@ fn codex_helper_credit_fallback_requires_a_live_spendable_wallet() {
     };
     use marspot::settings::SchedCredits;
     let codex_helper = |mode: SchedCredits| Want { allow_credits: mode.places_on_credits(), ..Want::new(0.5, true) };
-    // explicit `last` keeps the credits placement
+    // `last`, and undecided as a file without the line or with an unknown word reads, use credits once every week is spent
     let helper = codex_helper(SchedCredits::Last);
-    let Pick::Account(paid) = choose_for(&helper, body) else { panic!("the helper could not use its credits") };
-    assert_eq!((paid.number, paid.stop_at), (1, None));
-    assert!(paid.past_stop.unwrap().contains("credits"));
-    // undecided, as a file without the line or with an unknown word reads, places nothing on credits
-    for mode in [SchedCredits::Undecided, SchedCredits::Hold] {
-        let Pick::NoAccount(r) = choose_for(&codex_helper(mode), body) else { panic!("{mode:?} placed a helper on credits") };
-        assert!(!r.is_empty(), "{mode:?}: the no-account answer names when the accounts recover");
+    for mode in [SchedCredits::Last, SchedCredits::Undecided] {
+        let Pick::Account(paid) = choose_for(&codex_helper(mode), body) else { panic!("{mode:?}: the helper could not use its credits") };
+        assert_eq!((paid.number, paid.stop_at), (1, None), "{mode:?}");
+        assert!(paid.past_stop.unwrap().contains("credits"), "{mode:?}");
     }
+    // an explicit `hold` still holds
+    let Pick::NoAccount(r) = choose_for(&codex_helper(SchedCredits::Hold), body) else { panic!("hold placed a helper on credits") };
+    assert!(!r.is_empty(), "hold: the no-account answer names when the accounts recover");
     assert!(matches!(choose_for(&Want { stop_at: Some(0.8), ..helper.clone() }, body), Pick::NoAccount(_)));
+    // an account with week left is preferred to credits, under either reading of the setting
     let plan = body.replace(r#""Codex 2","status":"rejected","utilization_7d":1"#, r#""Codex 2","status":"allowed","utilization_7d":0.1"#);
-    assert_eq!(number(&choose_for(&helper, &plan)), 2);
-
+    for mode in [SchedCredits::Last, SchedCredits::Undecided] {
+        let Pick::Account(week) = choose_for(&codex_helper(mode), &plan) else { panic!("{mode:?}: no account") };
+        assert_eq!(week.number, 2, "{mode:?}");
+        assert!(week.past_stop.as_ref().is_none_or(|t| !t.contains("credits")), "{mode:?}: placed on its week, not on credits");
+    }
 }

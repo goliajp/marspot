@@ -271,12 +271,12 @@ mod default_model_tests {
         }
     }
 
-    /// A Codex helper may be placed on credits only where `sched.credits`
-    /// says `last` or `free`; a file without the line, or with a word
-    /// naming no choice, has not decided and places nothing on credits.
+    /// A Codex helper may be placed on credits unless `sched.credits`
+    /// says `hold`: a file without the line, or with a word naming no
+    /// choice, acts as `last`.
     #[test]
-    fn helpers_codex_credits_only_where_the_setting_allows_them() {
-        for (body, want) in [("", false), ("sched.credits = maybe\n", false), ("sched.credits = hold\n", false), ("sched.credits = last\n", true), ("sched.credits = free\n", true)] {
+    fn helpers_codex_credits_unless_the_setting_holds_them() {
+        for (body, want) in [("", true), ("sched.credits = maybe\n", true), ("sched.credits = hold\n", false), ("sched.credits = last\n", true), ("sched.credits = free\n", true)] {
             marspot::settings::set_for_test(marspot::settings::parse(body));
             assert_eq!(want_of(&args(AgentKind::Codex, None, None, Isolation::Host), true).allow_credits, want, "{body:?}");
             assert!(!want_of(&args(AgentKind::Claude, None, None, Isolation::Host), true).allow_credits, "{body:?}");
