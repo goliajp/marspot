@@ -292,19 +292,27 @@ impl Standing {
         }
     }
 
-    /// The windows of `plan`, in absolute time.
+    /// The windows of `plan`, in absolute time.  A keeper's switch
+    /// (`Switch::late`) that stood before opens no later than it stood: its
+    /// latest moment is
+    /// worked out at the high band, and while the panes run below it the
+    /// moment worked out again moves on with the clock, so a window re-timed
+    /// from each pass would never open.
     pub fn retime(&mut self, plan: &Plan, now: i64) {
         let at = |h: f64| now + (h * 3600.0).round() as i64;
         #[cfg(test)]
         let delay = self.delay;
+        let old = std::mem::take(&mut self.switches);
         self.switches = plan
             .switches
             .iter()
             .take(SWITCHES_CAP)
             .map(|s| {
-                let open_at = at(s.t_open);
+                let fresh = at(s.t_open);
                 #[cfg(test)]
-                let open_at = open_at + delay.map_or(0, |d| d.late(s.sid, s.from, s.to, s.t_open, s.t_dead));
+                let fresh = fresh + delay.map_or(0, |d| d.late(s.sid, s.from, s.to, s.t_open, s.t_dead));
+                let stood = old.iter().find(|o| (o.sid, o.from, o.to, o.order) == (s.sid, s.from, s.to, s.order)).filter(|_| s.late);
+                let open_at = stood.map_or(fresh, |o| o.open_at.min(fresh));
                 Planned { sid: s.sid, from: s.from, to: s.to, order: s.order, open_at, dead_at: at(s.t_dead), gain: s.gain, gain_eff: s.gain_eff, on_renewal: s.on_renewal }
             })
             .collect();
@@ -320,12 +328,21 @@ impl Standing {
         }
         plan
     }
+
+    /// `plan`'s keeper switches open where the standing plan holds them.
+    pub fn held_windows(&self, plan: &mut Plan, now: i64) {
+        for s in plan.switches.iter_mut().filter(|s| s.late) {
+            if let Some(o) = self.switches.iter().find(|o| (o.sid, o.from, o.to, o.order) == (s.sid, s.from, s.to, s.order)) {
+                s.t_open = s.t_open.min(((o.open_at - now) as f64 / 3600.0).max(0.0));
+            }
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::tests::{acct, input, pane};
-    use super::super::{exec, pass};
+    use super::super::{exec, pass, plan};
     use super::*;
 
     #[test]
@@ -344,6 +361,34 @@ mod tests {
         assert!(pass::retime(&mut untold, &input(&a, &p), at).is_some_and(|r| r.ended.missed == vec![10]));
         let r = pass::retime(&mut st, &input(&a, &p), at).expect("the structure holds");
         assert!(r.ended.missed.is_empty() && r.plan.switches.iter().any(|s| s.sid == 10 && s.to == to), "{:?}", r.ended);
+    }
+
+    /// A keeper's switch off an account that empties inside the horizon
+    /// opens a lead before the latest moment, worked out at the high band.  The
+    /// pane runs below it, the next reading finds more left than the high
+    /// band foresaw and the moment worked out again lies later: the window
+    /// stays where it stood, so the switch comes by the moment first
+    /// placed, while a plan searched afresh on the same reading opens later.
+    #[test]
+    fn sched_level2_a_late_window_opens_no_later_than_it_stood() {
+        let mut a = [acct(1, 0.1, 0.0, 100.0), acct(2, 0.9, 0.0, 120.0)];
+        a[0].spare = 0.0;
+        let p = [pane(10, 1, false, 0.0, 0.01)];
+        let mut st = Standing::default();
+        let first = pass::full(&mut st, &input(&a, &p), 1, 0);
+        let sw = *first.plan.switches.iter().find(|s| s.sid == 10).expect("a switch off P1");
+        assert!(sw.late && sw.t_open > 1.0, "{sw:?}");
+        let open_at = st.switches[0].open_at;
+        // an hour on, the pane used half its level
+        a[0].q.r -= 0.005;
+        let now = 3600;
+        let fresh = plan(&input(&a, &p), None);
+        let later = fresh.switches.iter().find(|s| s.sid == 10).expect("still a switch off P1");
+        assert!(now + (later.t_open * 3600.0) as i64 > open_at, "searched afresh it opens later: {later:?}");
+        let r = pass::full(&mut st, &input(&a, &p), 2, now);
+        let held = r.plan.switches.iter().find(|s| s.sid == 10).expect("the switch stands");
+        assert!(now + (held.t_open * 3600.0).round() as i64 <= open_at, "{held:?} against {open_at}");
+        assert!(st.switches.iter().any(|s| s.sid == 10 && s.open_at <= open_at));
     }
 
     /// A search with no standing plan worked out, as after its windows

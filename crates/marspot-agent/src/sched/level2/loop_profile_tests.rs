@@ -10,8 +10,8 @@ use super::loop_world::{Policy, Week, run, run_priced, run_with};
 
 /// The digests of `RUNS` with the planner under balanced and full,
 /// recorded; steady's is `loop_digest_tests::RECORDED`.
-const BALANCED: u64 = 0x39f0_7b55_bcd7_d9a8;
-const FULL: u64 = 0xbc3c_2a77_d221_e306;
+const BALANCED: u64 = 0x8fae_5e2b_e52a_eb45;
+const FULL: u64 = 0x58ea_645b_2172_2ecf;
 
 fn weeks(from: u64, to: u64, policy: Policy, lim: Limits) -> Vec<Week> {
     fan::map(from..to, |k| run_with(k, policy, lim))

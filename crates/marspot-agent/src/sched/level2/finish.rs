@@ -87,6 +87,7 @@ pub(super) fn plan(e: &mut Eval, best: &[Sched], mode: Mode, active: usize, char
                 gain_eff,
                 carried: old.is_some(),
                 on_renewal,
+                late: averts && at_late && !on_renewal,
             });
             from = Some(hop.to as usize);
         }

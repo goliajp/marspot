@@ -65,12 +65,15 @@ pub fn full_on(g: &Grid, standing: &mut Standing, input: &Input, digest: u64, no
     let averts = timed.as_ref().is_some_and(|t| averts::averts(input, g, (&cand.scheds, &cand.totals), (&t.scheds, &t.totals), soon, true));
     let verdict = standing.weigh(&cand, timed.as_ref(), averts, digest, now);
     standing.anchored = Some(still(input));
-    let plan = match (&verdict, timed) {
+    let mut plan = match (&verdict, timed) {
         (Verdict::Kept { .. }, Some(t)) => t,
         _ => cand,
     };
     #[cfg(test)]
-    let plan = standing.delay_plan(plan);
+    {
+        plan = standing.delay_plan(plan);
+    }
+    standing.held_windows(&mut plan, now);
     Pass { plan, verdict: Some(verdict), ended }
 }
 
@@ -89,7 +92,7 @@ pub fn retimed(standing: &mut Standing, input: &Input, now: i64) -> Result<Pass,
 /// As `retimed`, on the grid `g` of `input` already worked out.
 pub fn retimed_on(g: &Grid, standing: &mut Standing, input: &Input, now: i64) -> Result<Pass, Ended> {
     let (timed, ended) = timed(standing, input, g, now, true);
-    let Some(plan) = timed else { return Err(ended) };
+    let Some(mut plan) = timed else { return Err(ended) };
     let still = still(input);
     if standing.anchored == Some(still) {
         standing.carry(&plan);
@@ -98,7 +101,10 @@ pub fn retimed_on(g: &Grid, standing: &mut Standing, input: &Input, now: i64) ->
         standing.anchored = Some(still);
     }
     #[cfg(test)]
-    let plan = standing.delay_plan(plan);
+    {
+        plan = standing.delay_plan(plan);
+    }
+    standing.held_windows(&mut plan, now);
     Ok(Pass { plan, verdict: None, ended })
 }
 
