@@ -29,11 +29,15 @@ pub fn source(peer: &Peer) -> Result<Source, Refused> {
     Ok(key(ip))
 }
 
-/// The last entry of an `X-Forwarded-For` list: an address, or an
-/// address with a port (`192.0.2.1:443`, `[2001:db8::1]:443`).
+/// The last entry of an `X-Forwarded-For` list: an address, a bracketed
+/// IPv6 address, or either with a port (`192.0.2.1:443`, `[2001:db8::1]`,
+/// `[2001:db8::1]:443`).
 fn forwarded(list: &str) -> Option<IpAddr> {
     let last = list.rsplit(',').next()?.trim();
-    last.parse::<IpAddr>().ok().or_else(|| last.parse::<SocketAddr>().ok().map(|a| a.ip()))
+    last.parse::<IpAddr>()
+        .ok()
+        .or_else(|| last.strip_prefix('[')?.strip_suffix(']')?.parse::<Ipv6Addr>().ok().map(IpAddr::V6))
+        .or_else(|| last.parse::<SocketAddr>().ok().map(|a| a.ip()))
 }
 
 /// What one source may take: the constants above, larger for a load
