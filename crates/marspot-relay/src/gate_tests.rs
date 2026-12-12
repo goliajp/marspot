@@ -66,12 +66,14 @@ fn a_front_end_on_a_v6_listener_is_still_local() {
 }
 
 #[test]
-fn a_forwarded_entry_with_a_port_is_read_and_junk_is_refused() {
+fn a_forwarded_entry_with_a_port_or_in_brackets_is_read_and_junk_is_refused() {
     let src = |f: &str| source(&peer("127.0.0.1:9", Some(f), None));
     assert_eq!(src("198.51.100.7:443"), Ok(ip("198.51.100.7")));
     assert_eq!(src("[2001:db8:1:2::5]:443"), Ok(ip("2001:db8:1:2::")));
+    assert_eq!(src("[2001:db8:1:2::5]"), Ok(ip("2001:db8:1:2::")));
+    assert_eq!(src("198.51.100.7, [2001:db8:1:3::5]"), Ok(ip("2001:db8:1:3::")));
     assert_eq!(src("::ffff:192.0.2.9"), Ok(ip("192.0.2.9")));
-    for junk in ["junk", "198.51.100.7, unknown", "", "1.2.3.4, "] {
+    for junk in ["junk", "198.51.100.7, unknown", "", "1.2.3.4, ", "[198.51.100.7]", "[2001:db8::1", "2001:db8::1]"] {
         assert_eq!(src(junk), Err(Refused::Forwarded), "{junk:?}");
     }
 }
