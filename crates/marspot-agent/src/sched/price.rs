@@ -91,7 +91,7 @@ mod tests {
     use super::*;
 
     fn q(r: f64, t: f64) -> Quant {
-        Quant { id: 1, r, f: 0.0, t, tf: t, open: true, stale: false, five: None }
+        Quant { id: 1, r, f: 0.0, t, tf: t, open: true, stale: false, window_unread: false, five: None }
     }
 
     #[test]

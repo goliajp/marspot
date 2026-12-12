@@ -64,7 +64,7 @@ impl AccountIn {
         let f = if self.fable_known { KAPPA_FABLE * (1.0 - self.fable_used.unwrap_or(0.0)).max(0.0) } else { 0.0 };
         let r = (1.0 - w).max(0.0);
         let hours = |at: i64| (at - now) as f64 / 3600.0;
-        Quant { id: self.profile, r, f, t: hours(self.week_renews), tf: hours(self.fable_renews), open: self.open, stale, five: self.five_hour(now) }
+        Quant { id: self.profile, r, f, t: hours(self.week_renews), tf: hours(self.fable_renews), open: self.open, stale, window_unread: !self.fable_known, five: self.five_hour(now) }
     }
 
     /// Its five-hour window as of `now`: what is left of the running one

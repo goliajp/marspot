@@ -71,7 +71,7 @@ pub(super) struct Acc {
 
 impl Acc {
     fn new(id: u8, r: f64, f: f64, renew: i64, renew_f: i64) -> Acc {
-        Acc { q: Quant { id, r, f, t: 0.0, tf: 0.0, open: true, stale: false, five: None }, renew, renew_f, taken: 0.0, taken_reserve: 0.0, unmet_f: 0.0, spare: 0.0 }
+        Acc { q: Quant { id, r, f, t: 0.0, tf: 0.0, open: true, stale: false, window_unread: false, five: None }, renew, renew_f, taken: 0.0, taken_reserve: 0.0, unmet_f: 0.0, spare: 0.0 }
     }
 }
 

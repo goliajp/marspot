@@ -16,7 +16,7 @@ pub(super) fn w(points: f64) -> f64 {
 
 pub(super) fn account(id: u8, used: f64, fable_used: f64, t: f64, spare: f64) -> Account {
     let open = used < 1.0;
-    let q = Quant { id, r: 1.0 - used, f: KAPPA * (1.0 - fable_used), t, tf: t, open, stale: false, five: None };
+    let q = Quant { id, r: 1.0 - used, f: KAPPA * (1.0 - fable_used), t, tf: t, open, stale: false, window_unread: false, five: None };
     Account { q, spare, price: if open { [1.0, 1.0] } else { [0.0, 0.0] }, renewed: false }
 }
 

@@ -22,7 +22,7 @@ const RESTING: f64 = 0.011;
 /// panes use up before then), in either order.
 #[test]
 fn alloc_waste_a_surplus_on_a_full_p11_goes_to_the_stock_that_lapses() {
-    let lapsing = Quant { id: 3, r: 0.3, f: KAPPA_FABLE * 0.3, t: 10.0, tf: 10.0, open: true, stale: false, five: None };
+    let lapsing = Quant { id: 3, r: 0.3, f: KAPPA_FABLE * 0.3, t: 10.0, tf: 10.0, open: true, stale: false, window_unread: false, five: None };
     let keeps = Quant { id: 4, t: 150.0, tf: 150.0, ..lapsing.clone() };
     let full = p11(Some(P11_FIVE));
     let m = plain(RESTING);

@@ -38,7 +38,7 @@ fn rooms() -> Vec<(u8, Room)> {
 }
 
 fn q(id: u8, r: f64, fable_used: f64, t: f64, open: bool, five: Option<FiveHour>) -> Quant {
-    Quant { id, r, f: KAPPA_FABLE * (1.0 - fable_used), t, tf: t, open, stale: false, five }
+    Quant { id, r, f: KAPPA_FABLE * (1.0 - fable_used), t, tf: t, open, stale: false, window_unread: false, five }
 }
 
 /// The accounts as the view read them at 11:25:09 (`alloc.plan`, the
@@ -182,22 +182,19 @@ fn allocation_view_a_pane_shut_for_days_is_not_sent_to_an_account_at_its_last_pe
     }
 }
 
-/// The accounts the spread values and the pane plan read come from the
-/// feed rows through the account model: P6's row at 11:25 (`rejected`,
-/// its week at 99%, Fable at 80%) reads closed, and shut past
-/// `MUST_LAST_H` for both classes, so leaving it is valued as leaving an
-/// account shut for days.
-#[test]
-fn allocation_view_a_refusing_feed_row_reads_closed_and_shut_for_days() {
-    let row = CcAccount {
+/// P6's feed row at 11:25: `rejected`, its week at `week`, its Fable
+/// cap at `fable` (`None`: listed with no reading), its five-hour window
+/// at `five` (use and renewal) where read.
+fn row6(week: f64, fable: Option<f64>, five: Option<(f64, i64)>) -> CcAccount {
+    CcAccount {
         name: "Claude 6".into(),
         email: "p6".into(),
         status: "rejected".into(),
-        util_5h: None,
-        util_7d: Some(0.99),
-        reset_5h: None,
+        util_5h: five.map(|f| f.0),
+        util_7d: Some(week),
+        reset_5h: five.map(|f| f.1),
         reset_7d: Some(NOW + 138 * 3600),
-        model_limits: vec![CcModelLimit { label: "Fable".into(), util: Some(0.8), reset: Some(NOW + 138 * 3600), span_secs: Some(604_800) }],
+        model_limits: vec![CcModelLimit { label: "Fable".into(), util: fable, reset: Some(NOW + 138 * 3600), span_secs: Some(604_800) }],
         collected_at: NOW - 5,
         limits_as_of: None,
         as_of_5h: None,
@@ -206,11 +203,123 @@ fn allocation_view_a_refusing_feed_row_reads_closed_and_shut_for_days() {
         login: Default::default(),
         read_at_profile: None,
         account_id: None,
-    };
-    let a = crate::plugins::claudecode::account::account(6, &row, None, None, KAPPA_FABLE, NOW);
-    let q6 = crate::plugins::claudecode::allocation_inputs::account_in(&a, NOW).unwrap().quant(NOW, 0.0);
+    }
+}
+
+/// The view's account for `row` through the account model, as the
+/// spread and the pane plan read it.
+fn read6(row: &CcAccount) -> Quant {
+    let a = crate::plugins::claudecode::account::account(6, row, None, None, KAPPA_FABLE, NOW);
+    crate::plugins::claudecode::allocation_inputs::account_in(&a, NOW).unwrap().quant(NOW, 0.0)
+}
+
+/// The accounts the spread values and the pane plan read come from the
+/// feed rows through the account model: P6's row at 11:25 (`rejected`,
+/// its week at 99%, Fable at 80%) reads closed, and shut past
+/// `MUST_LAST_H` for both classes, so leaving it is valued as leaving an
+/// account shut for days.
+#[test]
+fn allocation_view_a_refusing_feed_row_reads_closed_and_shut_for_days() {
+    let q6 = read6(&row6(0.99, Some(0.8), None));
     assert!(!q6.open, "{q6:?}");
     for c in [Class::Plain, Class::Restricted] {
         assert!(!q6.accepts(c) && q6.back_in_h(c) > MUST_LAST_H, "{c:?}: {q6:?}");
     }
+}
+
+/// P6 refused at half its week with its Fable cap listed and unread:
+/// the account model reads no Fable for it (`f` 0), but nothing shows
+/// the cap spent, so the refusal may be a five-hour one.  It is not shut
+/// for days for either class, and Fable pane 479 waits for it as a pane
+/// refused for a short while does; with its five-hour window read, it
+/// is back when that renews.
+#[test]
+fn allocation_view_an_unread_fable_cap_is_not_read_as_spent() {
+    let rooms = rooms();
+    let q6 = read6(&row6(0.5, None, None));
+    assert!(q6.window_unread && q6.f == 0.0 && !q6.open, "{q6:?}");
+    for c in [Class::Plain, Class::Restricted] {
+        assert_eq!(q6.back_in_h(c), 0.0, "{c:?}: {q6:?}");
+        assert!(!q6.spent_for(c), "{c:?}");
+    }
+    let v = view(q6);
+    let inputs = v.inputs(&rooms, 479, 6, Class::Restricted, MUST_LAST_H);
+    assert_eq!(v.outlasting(&inputs, 6), None, "P6 may be back within the horizon");
+    let five = read6(&row6(0.5, None, Some((0.4, NOW + 2 * 3600))));
+    assert!((five.back_in_h(Class::Restricted) - 2.0).abs() < 1e-9, "{five:?}");
+    // read at zero the same cap is spent: shut until the cap renews
+    assert!(read6(&row6(0.5, Some(1.0), None)).back_in_h(Class::Restricted) > MUST_LAST_H);
+}
+
+/// The restricted target check in `outlasting`: P4's Fable cap listed
+/// and unread is not read as spent, but it has no Fable the core can
+/// weigh, so a Fable pane off P6, shut for days, is not sent there by
+/// `outlasting` (P11 and P12 out; the account the feed gives no reading
+/// of is `unread_last`'s, after every account the core can weigh).  A
+/// plain pane, which no Fable cap bounds, still goes to P4.
+#[test]
+fn allocation_view_a_fable_pane_is_not_sent_by_outlasting_where_its_cap_is_unread() {
+    let rooms = rooms();
+    let mut v = view(q(6, 0.01, 0.80, 138.0, true, None));
+    for a in v.accounts.iter_mut().filter(|a| matches!(a.id, 11 | 12)) {
+        *a = q(a.id, 0.0, 1.0, a.t, false, None);
+    }
+    let k = v.accounts.iter().position(|a| a.id == 4).unwrap();
+    v.accounts[k] = Quant { f: 0.0, window_unread: true, ..q(4, 0.5, 0.0, 148.0, true, None) };
+    assert!(!v.accounts[k].spent_for(Class::Restricted) && !v.accounts[k].accepts(Class::Restricted));
+    let inputs = v.inputs(&rooms, 479, 6, Class::Restricted, MUST_LAST_H);
+    assert_eq!(v.outlasting(&inputs, 6), None);
+    let inputs = v.inputs(&rooms, 429, 6, Class::Plain, MUST_LAST_H);
+    assert_eq!(v.outlasting(&inputs, 6), Some(4));
+}
+
+/// Two scans on 11:25:11Z.  The first moves every pane off P6.  The
+/// second, a minute and an hour on, finds them on accounts the feed
+/// allows, so the sweep has none to move; the spread values each pane
+/// by the plan's objective, and any move of a pane the first scan moved
+/// that it finds worth making waits for the dwell the move began: the
+/// view records the account each pane left when the scan finds it bound
+/// elsewhere.  The dwell ends after `DWELL_H`.
+#[test]
+fn allocation_view_a_pane_moved_off_an_account_shut_for_days_dwells_and_the_next_scan_moves_nothing() {
+    use marspot_agent::sched::level2::value::{self, DWELL_H};
+    use marspot_agent::sched::level2::{self as l2, Account, Input, Limits, Pane};
+    let rooms = rooms();
+    let mut v = view(q(6, 0.01, 0.80, 138.0, true, None));
+    let first = pass(&mut v, &rooms);
+    let moved: Vec<(u64, u8)> = first.iter().filter_map(|(sid, m)| if let Move::To(to) = m { Some((*sid, *to)) } else { None }).collect();
+    assert_eq!(moved.len(), 6, "{first:?}");
+    let bound = NOW + 30;
+    for (sid, _) in &moved {
+        v.left.insert(*sid, (6, bound));
+    }
+    for (sid, to) in &moved {
+        let fable = PANES.iter().any(|p| p.0 == *sid && p.2);
+        let model = fable.then_some(FABLE);
+        let room = &rooms.iter().find(|(p, _)| p == to).unwrap().1;
+        assert!(!room.refused_for(model), "sid={sid}: P{to} allows it, the sweep leaves it");
+    }
+    let accounts: Vec<Account> = v.accounts.iter().map(|q| Account { q: q.clone(), spare: q.n(), price: [1.0, 1.0], renewed: false }).collect();
+    let panes: Vec<Pane> = PANES
+        .iter()
+        .map(|(sid, _, fable, rate, a)| {
+            let on = v.panes.iter().find(|p| p.0 == *sid).unwrap().1;
+            let left = moved.iter().any(|m| m.0 == *sid).then_some((6, DWELL_H));
+            let speed = [*a, rate - a];
+            let earliest_h = if left.is_some() { DWELL_H } else { 0.0 };
+            Pane { sid: *sid, on, restricted: *fable, speed, high: speed, low: speed, mean: speed, rewrite: 0.001, lost_work: 0.0, clean_per_h: 4.0, long_background: false, earliest_h, left, barred: Default::default(), switches_left: 6, disturb_left: 4, attended: false }
+        })
+        .collect();
+    let input = Input { accounts: &accounts, panes: &panes, young: [0.0; 2], window_full: KAPPA_FABLE, pi: 0.5, fleet_left: l2::FLEET_PER_DAY, notices_left: l2::NOTICES_PER_HOUR, stale_feed: false, limits: Limits::STEADY };
+    let spread = value::best(&input, &value::flagged(&input));
+    assert!(spread.iter().all(|s| !moved.iter().any(|m| m.0 == s.sid) || s.value <= 0.0), "a moved pane would move again");
+    for now in [NOW + 90, NOW + 3600] {
+        for (sid, _) in &moved {
+            assert!(v.dwelling(*sid, None, now), "sid={sid}");
+        }
+    }
+    let after = bound + (DWELL_H * 3600.0) as i64;
+    assert!(moved.iter().all(|(sid, _)| !v.dwelling(*sid, None, after)));
+    // a move this run made counts from when it was made
+    assert!(v.dwelling(437, Some(after - 60), after) && !v.dwelling(437, None, after));
 }

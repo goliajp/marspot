@@ -10,6 +10,7 @@ use crate::plugins::allocation::choose::MUST_LAST_H;
 use crate::plugins::allocation::replay::Inputs;
 use crate::plugins::allocation::waste;
 use crate::plugins::allocation::{Class, EPS, Quant};
+use marspot_agent::sched::level2::value::DWELL_H;
 
 impl View {
     /// Where a pane goes that no account carries for `MUST_LAST_H` while
@@ -37,6 +38,14 @@ impl View {
             .filter(|(_, h)| *h > EPS)
             .min_by(|(a, ha), (b, hb)| a.stale.cmp(&b.stale).then(hb.total_cmp(ha)).then(room(b).total_cmp(&room(a))).then(a.id.cmp(&b.id)))
             .map(|(q, _)| q.id)
+    }
+
+    /// Pane `sid` changed account less than `DWELL_H` before `now`: by
+    /// the view's record of its last change (read back from the events,
+    /// written when a scan finds it bound elsewhere), or at `moved_at`, a
+    /// move this run made.  The spread does not move it again meanwhile.
+    pub(in crate::plugins::claudecode) fn dwelling(&self, sid: u64, moved_at: Option<i64>, now: i64) -> bool {
+        self.left.get(&sid).map(|l| l.1).into_iter().chain(moved_at).max().is_some_and(|at| ((now - at) as f64) < DWELL_H * 3600.0)
     }
 }
 

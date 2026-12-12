@@ -2,7 +2,7 @@ use super::super::choose::MUST_LAST_H;
 use super::super::{Class, FIVE_FULL, FiveHour, KAPPA_FABLE, Quant};
 
 fn q(r: f64, f: f64, five: Option<FiveHour>) -> Quant {
-    Quant { id: 6, r, f, t: 138.0, tf: 120.0, open: false, stale: false, five }
+    Quant { id: 6, r, f, t: 138.0, tf: 120.0, open: false, stale: false, window_unread: false, five }
 }
 
 /// P6 on 2026-12-12 11:25, its week at its last feed percent renewing
@@ -40,4 +40,23 @@ fn quota_back_in_h_an_unexplained_refusal_is_not_shut_for_days() {
     for x in [unread, five, passed] {
         assert!(x.back_in_h(Class::Restricted) <= MUST_LAST_H);
     }
+}
+
+/// A restricted window listed with no reading reads `f` 0, which is no
+/// sign it is spent: a refusal at half the week is the unexplained one,
+/// back when a read five-hour window renews, else at once, for either
+/// class, and the account is not spent for a restricted pane.
+#[test]
+fn quota_back_in_h_an_unread_window_is_not_spent() {
+    let unread = Quant { window_unread: true, ..q(0.5, 0.0, None) };
+    for class in [Class::Plain, Class::Restricted] {
+        assert_eq!(unread.back_in_h(class), 0.0);
+        assert!(!unread.spent_for(class));
+    }
+    let five = Quant { window_unread: true, ..q(0.5, 0.0, Some(FiveHour { left: 0.0, renews_h: 2.5, full: FIVE_FULL })) };
+    assert_eq!(five.back_in_h(Class::Restricted), 2.5);
+    // read, the same zero is a spent window
+    assert_eq!(q(0.5, 0.0, None).back_in_h(Class::Restricted), 120.0);
+    // a spent week still shuts it for days
+    assert_eq!(Quant { window_unread: true, ..q(0.01, 0.0, None) }.back_in_h(Class::Restricted), 138.0);
 }

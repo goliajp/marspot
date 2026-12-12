@@ -27,7 +27,7 @@ fn fleet() -> (Vec<Quant>, Vec<Pane>) {
             "account" => {
                 let (used, t) = (n(2), n(4));
                 let five = (f[6] != "-").then(|| FiveHour { left: (1.0 - n(6)) * FIVE_FULL, renews_h: n(7), full: FIVE_FULL });
-                accounts.push(Quant { id: f[1].parse().expect("an id"), r: 1.0 - used, f: KAPPA_FABLE * (1.0 - n(3)), t, tf: t, open: used < 1.0, stale: false, five });
+                accounts.push(Quant { id: f[1].parse().expect("an id"), r: 1.0 - used, f: KAPPA_FABLE * (1.0 - n(3)), t, tf: t, open: used < 1.0, stale: false, window_unread: false, five });
             }
             "pane" => {
                 let (a, b) = (n(3) / 100.0, n(4) / 100.0);

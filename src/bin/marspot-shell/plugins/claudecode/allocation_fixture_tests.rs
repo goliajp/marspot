@@ -35,8 +35,8 @@ const OUTAGE: (i64, i64) = (10 * 3600, 10 * 3600 + 40 * 60);
 /// The digest and line count of each mode's output, with no other
 /// agent signed in: the run says so, so the machine's own codex or kimi
 /// accounts do not reach the route lines.
-const SHADOW: (u64, usize) = (0xc0a1_9d9d_6980_c47b, 8596);
-const LIVE: (u64, usize) = (0x35c7_21e9_b6d8_1be3, 8697);
+const SHADOW: (u64, usize) = (0x306b_141e_6182_316b, 8600);
+const LIVE: (u64, usize) = (0x7297_dd03_f5bb_40f7, 8701);
 
 struct Pane {
     profile: u8,

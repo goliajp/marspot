@@ -14,14 +14,14 @@ const P11_T: f64 = 13.593;
 pub(super) const P11_FIVE: FiveHour = FiveHour { left: FIVE_FULL, renews_h: 4.926, full: FIVE_FULL };
 
 pub(super) fn p11(five: Option<FiveHour>) -> Quant {
-    Quant { id: 11, r: 1.0, f: KAPPA_FABLE, t: P11_T, tf: P11_T, open: true, stale: false, five }
+    Quant { id: 11, r: 1.0, f: KAPPA_FABLE, t: P11_T, tf: P11_T, open: true, stale: false, window_unread: false, five }
 }
 
 /// An account the panes start on: a week that lasts them, days from its
 /// renewal.  Read stale, so it is no resting move's target and P11 is
 /// the only place the panes may go: what is tested is how many go.
 pub(super) fn home(id: u8) -> Quant {
-    Quant { id, r: 1.0, f: KAPPA_FABLE, t: 150.0, tf: 150.0, open: true, stale: true, five: None }
+    Quant { id, r: 1.0, f: KAPPA_FABLE, t: 150.0, tf: 150.0, open: true, stale: true, window_unread: false, five: None }
 }
 
 pub(super) fn plain(rate: f64) -> Mover {
@@ -233,7 +233,7 @@ fn alloc_waste_rate_limited_stock_ranks_ahead_of_an_unlimited_one_lapsing_with_i
 fn alloc_waste_a_full_p11_keeps_its_panes_while_its_window_has_room() {
     let fill = FIVE_FULL / 5.0;
     // P10 at 23:11Z: 0.12 of its week left, 131.8 h from its renewal, empty
-    let p10 = Quant { id: 10, r: 0.12, f: KAPPA_FABLE * 0.78, t: 131.8, tf: 131.8, open: true, stale: false, five: None };
+    let p10 = Quant { id: 10, r: 0.12, f: KAPPA_FABLE * 0.78, t: 131.8, tf: 131.8, open: true, stale: false, window_unread: false, five: None };
     let m = plain(0.0087);
     // P11 with its panes using just under a window an hour, one of them `m`
     let accounts = vec![p10, p11(Some(P11_FIVE))];

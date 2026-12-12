@@ -119,12 +119,12 @@ pub struct Quant {
     pub t: f64,
     /// Hours until the restricted window renews.
     pub tf: f64,
-    /// The account takes new work right now (no five-hour window or
-    /// login problem in the way).
+    /// The account takes new work now (no five-hour or login block).
     pub open: bool,
-    /// The reading is old (over 30 minutes): a must-move target only
-    /// after every fresh one, never a resting move's target.
+    /// Over 30 minutes old: a must-move target after every fresh one, never a resting move's.
     pub stale: bool,
+    /// The restricted window is listed unread: `f` is 0 but not spent.
+    pub window_unread: bool,
     /// Its five-hour window, where the feed reads one: a cap on how fast
     /// the week can be used, not a stock of its own.
     pub five: Option<FiveHour>,

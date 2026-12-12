@@ -370,7 +370,7 @@ fn quant(f: &[&str]) -> Option<Quant> {
         7 => None,
         _ => Some(FiveHour { left: n(7)?, renews_h: n(8)?, full: n(9)? }),
     };
-    Some(Quant { id: f.first()?.parse().ok()?, r: n(1)?, f: n(2)?, t: n(3)?, tf: n(4)?, open: b(5)?, stale: b(6)?, five })
+    Some(Quant { id: f.first()?.parse().ok()?, r: n(1)?, f: n(2)?, t: n(3)?, tf: n(4)?, open: b(5)?, stale: b(6)?, window_unread: false, five })
 }
 
 /// What a logged line's inputs decide, read back and run again.
