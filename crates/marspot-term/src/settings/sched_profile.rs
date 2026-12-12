@@ -205,7 +205,7 @@ fn bounded(v: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::super::*;
-    use super::{SchedCredits, SchedProfile};
+    use super::{SchedCredits, SchedProfile, SchedSettings};
 
     #[test]
     fn sched_profile_reads_and_writes_back_and_an_unknown_word_is_steady() {
@@ -246,7 +246,10 @@ mod tests {
             assert_eq!(parse(&render(&s, &body)).sched.credits, want, "{word:?} after a rewrite");
         }
         assert_eq!(value_of(&parse("sched.credits = hold\n"), "sched.credits"), "hold");
-        assert!(render(&Settings::default(), "").contains("sched.credits = undecided\n"));
+        assert!(!render(&Settings::default(), "").contains("sched.credits"), "a write adds no credits line until one is chosen");
+        assert!(!render(&Settings::default(), "reclaim.enabled = true\n").contains("sched.credits"));
+        let chosen = Settings { sched: SchedSettings { credits: SchedCredits::Hold, ..SchedSettings::default() }, ..Settings::default() };
+        assert!(render(&chosen, "").contains("sched.credits = hold\n"), "a choice is written");
         let places: Vec<bool> = [SchedCredits::Undecided, SchedCredits::Hold, SchedCredits::Last, SchedCredits::Free].map(SchedCredits::places_on_credits).into();
         assert_eq!(places, [false, false, true, true], "only last and free place work on credits");
         let moves: Vec<bool> = [SchedCredits::Undecided, SchedCredits::Hold, SchedCredits::Last, SchedCredits::Free].map(SchedCredits::moves_off_paying).into();

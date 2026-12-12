@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1620"  # an undecided sched.credits places no helper on Codex credits; running panes move as under last
-core    = "0.12.992"  # settings read an undecided sched.credits; the credits row lights nothing until a choice
-session = "0.11.568"  # marspot-term: settings read an undecided sched.credits (not used by session)
+shell   = "0.7.1621"  # a settings write adds no sched.credits line until one is chosen
+core    = "0.12.993"  # a settings write adds no sched.credits line until one is chosen
+session = "0.11.569"  # marspot-term: a settings write adds no sched.credits line until chosen (not used by session)
