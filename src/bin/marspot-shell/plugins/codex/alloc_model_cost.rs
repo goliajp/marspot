@@ -114,6 +114,7 @@ impl ModelCost {
         t.dollars() * self.points_per_dollar(model) / 100.0
     }
 
+    #[cfg(test)]
     pub(super) fn fits(&self) -> &[Fit] {
         &self.fits
     }
