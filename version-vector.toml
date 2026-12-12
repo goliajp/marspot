@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1634"  # the plan, the replay and the simulator follow accounts added and removed at runtime
+shell   = "0.7.1635"  # a codex link to a path relative to the conversation's cwd opens from its label
 core    = "0.12.997"  # a press on an agent's styled label logs whether it asked for a target and why not
 session = "0.11.570"  # marspot-term: an unset sched.credits acts as last (not used by session)
