@@ -55,10 +55,9 @@ pub(super) fn keep(conn: &mut Conn, ctx: &Ctx, a: &KeepArgs) -> Result<Value, Re
     let old = kept_panes::read().into_iter().find(|r| r.sid == Some(sid));
     let agent = a.agent.map(|k| k.as_str().to_string()).or_else(|| agent_in(sid)).or_else(|| old.as_ref().map(|k| k.agent.clone()));
     let agent = agent.ok_or_else(|| Reject::new(ErrorCode::BadRequest, "no agent runs in that pane: say which with `agent`"))?;
-    if let Some(Some(n)) = a.profile
-        && !agent_kind(&agent).is_some_and(|k| crate::plugins::handoff::profiles(k).iter().any(|(p, _)| *p == n))
-    {
-        return Err(Reject::new(ErrorCode::NoAccount, format!("{agent} has no account P{n} on this machine")));
+    if let Some(Some(n)) = a.profile {
+        let named = agent_kind(&agent).map_or_else(|| Err(format!("{agent} has no account P{n} on this machine")), |k| crate::plugins::handoff::named(k, n));
+        named.map_err(|why| Reject::new(ErrorCode::NoAccount, why))?;
     }
     let cwd = names::cwd_of(sid, &ctx.obs).or_else(|| names::cwd_of_entry(sid)).ok_or_else(|| Reject::new(ErrorCode::NoSuchPane, "the pane's directory is not known"))?;
     let parent = ctx.obs.session(sid).map(|s| s.entry.shadow_of).or_else(|| marspot_term::session_registry::read_session_entry(sid).ok().map(|e| e.shadow_of));

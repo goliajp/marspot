@@ -21,7 +21,7 @@ use std::time::{Duration, Instant, SystemTime};
 use marspot::settings::AgentAllocation;
 
 use super::alloc::{GeminiAlloc, Move, PaneIn, Snapshot, events_dir};
-use super::pane::{config_dir, handoff_homes, profile_switch_op};
+use super::pane::{config_dir, profile_switch_op};
 use super::dialog_clock::{DialogClock, On};
 use super::quota::{How, Refusal, from_screen};
 use super::screen::{asks_approval, has_typed, is_busy};
@@ -225,7 +225,8 @@ impl GeminiPlugin {
         if mode == AgentAllocation::Off {
             return;
         }
-        let homes = handoff_homes();
+        // a home nobody is logged in to would stop the pane at gemini's login screen
+        let homes = crate::plugins::handoff::signed_in(crate::plugins::handoff::Agent::Gemini);
         let snap = Snapshot { now, homes: homes.iter().map(|(n, _)| *n).collect(), panes };
         let dir = self.alloc.dir.clone().unwrap_or_else(|| events_dir(&marspot::paths::state_root()));
         let core = self.alloc.core.get_or_insert_with(|| GeminiAlloc::new(dir));

@@ -7,7 +7,7 @@ use marspot_term::kept_panes::Kept;
 
 use super::super::cold_restore::{self as cold, Held};
 use super::super::{LogLevel, PluginHost};
-use super::KeptPlugin;
+use super::{KeptPlugin, Unusable, ACCOUNT_AGAIN, ACCOUNT_AGAIN_MAX};
 use super::decide::Seen;
 use crate::observe::Observation;
 
@@ -18,6 +18,10 @@ impl KeptPlugin {
         // one start at a time: the next waits for this one's knock
         if self.started.contains(&sid) || self.building.is_some() {
             return None;
+        }
+        // its account could not be used: asked again when its wait ends
+        if let Some(w) = self.unusable.get(&sid).filter(|w| Instant::now() < w.next) {
+            return Some(w.next);
         }
         match self.pace.may_start() {
             Ok(()) => {}
@@ -30,7 +34,8 @@ impl KeptPlugin {
             }
         }
         let shell = obs.session(sid).and_then(|s| s.shell)?;
-        if !self.pace.claim(sid) {
+        // a pane waiting for its account was claimed by the keeper itself
+        if !self.pace.claim(sid) && !self.unusable.contains_key(&sid) {
             // a cold restore took this pane; past its window the pane is
             // the keeper's again
             if seen.shell_age < cold::WINDOW {
@@ -42,5 +47,21 @@ impl KeptPlugin {
         self.io.as_ref()?.build(sid, k, shell);
         self.building = Some(sid);
         None
+    }
+
+    /// Pane `sid`'s own account could not be used (`why`): the pane may
+    /// be started again, once its wait ends.  The first wait is
+    /// `ACCOUNT_AGAIN`, each after it twice as long up to
+    /// `ACCOUNT_AGAIN_MAX`; said once per pane while it waits.
+    pub(super) fn wait_for_account(&mut self, host: &dyn PluginHost, k: &Kept, sid: u64, why: &str, now: Instant) {
+        self.started.remove(&sid);
+        let gap = match self.unusable.get(&sid) {
+            Some(w) => (w.gap * 2).min(ACCOUNT_AGAIN_MAX),
+            None => {
+                host.log(LogLevel::Warn, "account_not_usable", &format!("pane {sid}: {} is not started: {why}; asked again from time to time", k.agent));
+                ACCOUNT_AGAIN
+            }
+        };
+        self.unusable.insert(sid, Unusable { gap, next: now + gap });
     }
 }

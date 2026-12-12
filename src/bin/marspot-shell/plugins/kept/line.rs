@@ -2,7 +2,7 @@
 //! agent is told from other programs.
 
 use std::path::Path;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use marspot_proc::ProcRow;
 use marspot_term::kept_panes::Kept;
@@ -31,11 +31,16 @@ pub(super) fn looks_like(a: Agent) -> fn(&ProcRow) -> bool {
 impl super::KeptPlugin {
     /// Hand the start of `k`'s agent in pane `sid`, as the keeper's
     /// thread made it, to the pane's ops.
-    pub(super) fn submit(&mut self, host: &dyn PluginHost, k: &Kept, sid: u64, op: Option<pty_op::PtyOp>) {
-        let Some(op) = op else {
-            host.log(LogLevel::Warn, "no_line", &format!("pane {sid}: {} cannot be started (no account, or a line that cannot be quoted)", k.agent));
-            return;
+    pub(super) fn submit(&mut self, host: &dyn PluginHost, k: &Kept, sid: u64, op: Result<pty_op::PtyOp, NoStart>, now: Instant) {
+        let op = match op {
+            Ok(op) => op,
+            Err(NoStart::Account(why)) => return self.wait_for_account(host, k, sid, &why, now),
+            Err(NoStart::Line) => {
+                host.log(LogLevel::Warn, "no_line", &format!("pane {sid}: {} cannot be started: no account to pick, or a line that cannot be quoted", k.agent));
+                return;
+            }
         };
+        self.unusable.remove(&sid);
         match host.submit_pty_op(sid, op) {
             Ok(()) => {
                 self.pace.note_start();
@@ -50,15 +55,27 @@ impl super::KeptPlugin {
     }
 }
 
+/// Why the keeper's thread made no start line.
+#[derive(Debug)]
+pub(crate) enum NoStart {
+    /// The pane's own account cannot be used now: there is no such
+    /// account, or nobody is logged in to it.  Asked again later.
+    Account(String),
+    /// No account to pick, or a line that cannot be quoted.
+    Line,
+}
+
 /// Type `k`'s agent at the pane's idle shell, on its account and model.
 /// On the keeper's thread: choosing the account may wait on a lock.
-pub(super) fn start_op(k: &Kept, sid: u64, shell: marspot_proc::ProcId) -> Option<pty_op::PtyOp> {
-    let agent = agent_of(&k.agent)?;
+pub(super) fn start_op(k: &Kept, sid: u64, shell: marspot_proc::ProcId) -> Result<pty_op::PtyOp, NoStart> {
+    let agent = agent_of(&k.agent).ok_or(NoStart::Line)?;
     let home = match k.profile {
-        Some(n) => handoff::profiles(agent).into_iter().find(|(p, _)| *p == n)?.1,
+        // an account nobody is logged in to is refused here; the keeper
+        // asks again with a growing wait (`KeptPlugin::wait_for_account`)
+        Some(n) => handoff::named(agent, n).map_err(NoStart::Account)?,
         None => match for_helpers::pick_account(agent, k.model.as_deref(), Want::new(HELPER_HOURS, k.model.is_some())) {
             Pick::Account(a) => a.dir,
-            Pick::NoAccount(_) => return None,
+            Pick::NoAccount(_) => return Err(NoStart::Line),
         },
     };
     let model = k.model.clone().or_else(|| launch_line::model_for(agent, &home, Resume::New, None));
@@ -73,12 +90,12 @@ pub(super) fn start_op(k: &Kept, sid: u64, shell: marspot_proc::ProcId) -> Optio
             Ok(c) => c,
             Err(why) => {
                 let card = pty_op::card::Card::new(marspot::shell_proto::BusyVerb::ReopeningKept).why(marspot::shell_proto::BusyWhy::KeptGone, "", "").of(&k.agent, model.as_deref(), Some(&k.cwd));
-                return Some(crate::plugins::kimi::refused_op("kept.keep_open", card, &k.agent, why));
+                return Ok(crate::plugins::kimi::refused_op("kept.keep_open", card, &k.agent, why));
             }
         },
-        _ => command()?,
+        _ => command().ok_or(NoStart::Line)?,
     };
-    let line = command.in_dir(Some(k.cwd.clone())).to_bytes()?;
+    let line = command.in_dir(Some(k.cwd.clone())).to_bytes().ok_or(NoStart::Line)?;
     let (pid, from, looks) = (shell.pid, cold::started(shell), looks_like(agent));
     flags.op(
         pty_op::PtyOp::new("kept.keep_open")
@@ -90,6 +107,7 @@ pub(super) fn start_op(k: &Kept, sid: u64, shell: marspot_proc::ProcId) -> Optio
             .step(pty_op::Step::send(line).named("start").at_shell(pid))
             .step(pty_op::Step::await_process(pid, looks).timeout(Duration::from_secs(30))),
     )
+    .ok_or(NoStart::Line)
 }
 
 /// The card over a kept pane its agent is started in again.

@@ -12,7 +12,9 @@ use marspot_term::test_env::{EnvGuard, TempDir};
 
 use super::*;
 use crate::observe::Session;
+use crate::plugins::handoff::Agent;
 use crate::plugins::l3_support_tests::{NoPane, OpsHost, until};
+use crate::plugins::usage::login_read::signed_in::fixture::{log_in, log_out};
 
 /// One shell for the whole test process, started 5 s before it was first asked for.
 pub(super) fn young_shell() -> ProcId {
@@ -45,7 +47,7 @@ pub(super) fn world(tag: &str) -> World {
     let dir = TempDir::new(tag);
     let mut env = EnvGuard::new();
     env.set("MARSPOT_STATE_DIR", dir.join("state")).set("HOME", dir.join("home"));
-    std::fs::create_dir_all(dir.join("home/.kimi-code-profile-3")).unwrap();
+    log_in(Agent::Kimi, &dir.join("home/.kimi-code-profile-3"), "three");
     let host = OpsHost::new(dir.join("state/plugins/kept"), Arc::new(NoPane));
     World { _env: env, dir, host }
 }
@@ -274,7 +276,7 @@ fn a_kept_pane_typed_into_is_left_and_marked_also_by_the_next_shell_process() {
 #[test]
 fn a_kept_pane_s_agent_starts_with_the_pane_s_flags() {
     let w = world("kept-flags");
-    std::fs::create_dir_all(w.dir.join("home/.codex-profile-2")).unwrap();
+    log_in(Agent::Codex, &w.dir.join("home/.codex-profile-2"), "two");
     session_dir(78);
     let row = Kept { name: Some("cfo".into()), cwd: "/w/roles/cfo".into(), agent: "codex".into(), profile: Some(2), model: Some("gpt-5.5".into()), sid: Some(78), extra: Default::default() };
     kept_panes::keep(row).unwrap();
@@ -284,6 +286,50 @@ fn a_kept_pane_s_agent_starts_with_the_pane_s_flags() {
     settled(&mut p, &w.host, &obs(&[78]));
     let line = w.host.sent.lock().unwrap()[0].1.clone();
     assert!(line.contains("codex -m gpt-5.5 --add-dir /w/shared"), "{line}");
+}
+
+/// A kept pane whose account nobody is logged in to is not started
+/// there, where its agent would stop at the login screen; the same
+/// keeper asks again on a growing wait, says so once, and starts it once
+/// the login is written.
+#[test]
+fn a_kept_pane_on_an_account_without_a_login_waits_for_one() {
+    let w = world("kept-no-login");
+    let three = w.dir.join("home/.kimi-code-profile-3");
+    log_out(Agent::Kimi, &three);
+    session_dir(79);
+    kept_panes::keep(kimi_row(Some(79))).unwrap();
+    let mut p = plugin(&w.host);
+    p.opened_here.insert(79);
+    settled(&mut p, &w.host, &obs(&[79]));
+    assert!(w.host.sent.lock().unwrap().is_empty(), "nothing typed for an account nobody is logged in to");
+    let first = p.unusable[&79];
+    assert_eq!(first.gap, ACCOUNT_AGAIN);
+    assert_eq!(p.next, Some(first.next), "a tick when the wait ends, not on every walk");
+    // passes before the wait ends ask nothing of the keeper's thread
+    for _ in 0..3 {
+        settled(&mut p, &w.host, &obs(&[79]));
+    }
+    assert!(p.building.is_none() && p.unusable[&79].next == first.next);
+    // past each wait it asks again and waits twice as long, up to the cap
+    let mut gaps = Vec::new();
+    for _ in 0..6 {
+        p.unusable.get_mut(&79).unwrap().next = Instant::now();
+        settled(&mut p, &w.host, &obs(&[79]));
+        gaps.push(p.unusable[&79].gap.as_secs());
+    }
+    assert_eq!(gaps, [120, 240, 480, 900, 900, 900]);
+    assert!(w.host.sent.lock().unwrap().is_empty());
+    assert_eq!(logged(&w.host, "account_not_usable"), 1, "said once while it waits");
+    assert_eq!(logged(&w.host, "no_line"), 0);
+    log_in(Agent::Kimi, &three, "three");
+    p.unusable.get_mut(&79).unwrap().next = Instant::now();
+    settled(&mut p, &w.host, &obs(&[79]));
+    assert_eq!(w.host.sent.lock().unwrap().len(), 1, "started once the login is there, by the same keeper");
+    assert!(p.unusable.is_empty());
+    settled(&mut p, &w.host, &obs(&[79]));
+    assert_eq!(w.host.sent.lock().unwrap().len(), 1, "once");
+    assert_eq!(logged(&w.host, "account_not_usable"), 1);
 }
 
 /// A kept pane with no account of its own gets one picked under the

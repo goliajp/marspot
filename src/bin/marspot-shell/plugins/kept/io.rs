@@ -19,6 +19,7 @@ use marspot_term::kept_panes::{self, Kept};
 use marspot_term::lx_warn;
 
 use super::bind::Binds;
+use super::line::NoStart;
 use super::state::Touched;
 use super::Ident;
 use crate::plugins::cold_restore as cold;
@@ -40,9 +41,8 @@ struct Build {
     shell: ProcId,
 }
 
-/// A start's line as made: pane, row, the op (None: no account, or a
-/// line that cannot be quoted).
-pub(crate) type Built = (u64, Kept, Option<PtyOp>);
+/// A start's line as made: pane, row, the op or why there is none.
+pub(crate) type Built = (u64, Kept, Result<PtyOp, NoStart>);
 
 /// An open the main thread asked for.
 struct Open {

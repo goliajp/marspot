@@ -40,6 +40,33 @@ pub fn signed_in(a: Agent) -> Vec<(u8, PathBuf)> {
     profiles(a).into_iter().filter(|(_, home)| who(a, home).is_some()).collect()
 }
 
+/// `a`'s profile `n`, asked for by its number, and its home; else why
+/// it cannot be used: there is no such profile, or nobody is logged in
+/// to it, and an agent started there would stop at its login screen.
+/// Read again at every call, like [`signed_in`].
+pub fn named(a: Agent, n: u8) -> Result<PathBuf, String> {
+    let key = a.key();
+    let Some((_, home)) = profiles(a).into_iter().find(|(p, _)| *p == n) else {
+        return Err(format!("{key} has no account P{n} on this machine"));
+    };
+    if crate::plugins::usage::login_read::signed_in::who(a, &home).is_some() {
+        return Ok(home);
+    }
+    let label = if n == 0 { "default".to_string() } else { format!("P{n}") };
+    Err(format!("{key} {label} is not logged in: log in first with `{}`, then ask again", login_command(a, &home)))
+}
+
+/// The command that starts `a` on the account at `home`, where its login is made.
+fn login_command(a: Agent, home: &Path) -> String {
+    let (var, cmd) = match a {
+        Agent::Claude => ("CLAUDE_CONFIG_DIR", "claude"),
+        Agent::Codex => ("CODEX_HOME", "codex login"),
+        Agent::Gemini => ("GEMINI_CLI_HOME", "gemini"),
+        Agent::Kimi => ("KIMI_CODE_HOME", "kimi"),
+    };
+    format!("{var}={} {cmd}", home.display())
+}
+
 /// The numbers of [`signed_in`] with `own`, the one a pane is on, in order.
 pub fn signed_in_with(a: Agent, own: Option<u8>) -> Vec<u8> {
     let mut n: Vec<u8> = signed_in(a).into_iter().map(|(n, _)| n).chain(own).collect();

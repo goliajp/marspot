@@ -219,3 +219,34 @@ fn pane_control_a_kept_pane_opened_again_takes_back_its_code_and_name() {
     open(1111, 78);
     assert_eq!(marspot_term::pane_code::code_for(78).unwrap(), 1111);
 }
+
+/// A keep that names an account nobody is logged in to is refused with
+/// what to do, the pane is not kept; once the login is written the same
+/// keep is taken, without a restart.
+#[test]
+fn pane_control_a_keep_on_an_account_without_a_login_says_to_log_in_first() {
+    let home = marspot_term::test_env::TempDir::new("keep-login");
+    let mut sandbox = marspot_term::test_env::sandbox_state_dir();
+    sandbox.env.set("HOME", home.path());
+    let ten = home.join(".codex-profile-10");
+    std::fs::create_dir_all(&ten).unwrap();
+    let (hub, _rx) = hub_at(&temp("keep-login"));
+    let e = SessionEntry { pid: std::process::id() as i32, ..entry(5501, "/w/roles/coo") };
+    write_session_entry(&e).unwrap();
+    let c = ctx(CallerKey::Pane(5501), vec![e], Config::default());
+    let mut conn = Conn::new(&hub, Peer::default(), None);
+    let on = |n: u8| KeepArgs { profile: Some(Some(n)), ..args("self", false, Some(AgentKind::Codex)) };
+
+    let no = ops_keep::keep(&mut conn, &c, &on(10)).unwrap_err();
+    assert_eq!(no.code, ErrorCode::NoAccount);
+    assert!(no.message.contains("P10 is not logged in") && no.message.contains("log in first"), "{}", no.message);
+    assert!(no.message.contains(&format!("CODEX_HOME={} codex login", ten.display())), "{}", no.message);
+    assert!(marspot_term::kept_panes::read().is_empty(), "refused before it is kept");
+    let none = ops_keep::keep(&mut conn, &c, &on(11)).unwrap_err();
+    assert!(none.message.contains("no account P11"), "{}", none.message);
+
+    // a codex login as codex writes it
+    std::fs::write(ten.join("auth.json"), r#"{"tokens":{"refresh_token":"none","account_id":"ten"}}"#).unwrap();
+    let v = ops_keep::keep(&mut conn, &c, &on(10)).unwrap();
+    assert_eq!(v.get("profile").and_then(Value::i64), Some(10));
+}

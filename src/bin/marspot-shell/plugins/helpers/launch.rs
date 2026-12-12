@@ -65,26 +65,7 @@ pub(super) fn pick_account(agent: AgentKind, asked: Option<u8>, model: Option<&s
 /// `agent`'s account `n`, asked for by its number: one nobody is logged
 /// in to would stop at its login screen with the task unread.
 fn named_account(agent: AgentKind, n: u8) -> Result<Account, Reject> {
-    let (name, kind) = (agent.as_str(), agent_of(agent));
-    let no = |why: String| Reject::new(ErrorCode::NoAccount, why);
-    let found = handoff::profiles(kind).into_iter().find(|(p, _)| *p == n);
-    let (n, home) = found.ok_or_else(|| no(format!("{name} has no account P{n} on this machine")))?;
-    let a = Account { n, home };
-    match crate::plugins::usage::login_read::signed_in::who(kind, &a.home) {
-        Some(_) => Ok(a),
-        None => Err(no(format!("{name} {} is not logged in: log in first with `{}`, then ask again", a.label(), login_command(agent, &a.home)))),
-    }
-}
-
-/// The command that starts `agent` on the account at `home`, where its login is made.
-fn login_command(agent: AgentKind, home: &std::path::Path) -> String {
-    let (var, cmd) = match agent {
-        AgentKind::Claude => ("CLAUDE_CONFIG_DIR", "claude"),
-        AgentKind::Codex => ("CODEX_HOME", "codex login"),
-        AgentKind::Gemini => ("GEMINI_CLI_HOME", "gemini"),
-        AgentKind::Kimi => ("KIMI_CODE_HOME", "kimi"),
-    };
-    format!("{var}={} {cmd}", home.display())
+    handoff::named(agent_of(agent), n).map(|home| Account { n, home }).map_err(|why| Reject::new(ErrorCode::NoAccount, why))
 }
 
 /// What helper `a` asks of its account besides its model: its budget,

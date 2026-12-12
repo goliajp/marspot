@@ -28,6 +28,7 @@ fn a_kept_pane_whose_session_is_gone_comes_back_running_its_agent() {
     for d in [&bin, &account, &state, &work] {
         fs::create_dir_all(d).unwrap();
     }
+    crate::plugins::usage::login_read::signed_in::fixture::log_in(crate::plugins::handoff::Agent::Codex, &account, "two");
     let _daemon = Daemon::of(&account, &root.0);
     let mut env = EnvGuard::new();
     env.set("MARSPOT_STATE_DIR", &state).set("HOME", &home);
