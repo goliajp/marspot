@@ -195,6 +195,16 @@ pub struct Switch {
     pub carried: bool,
     /// A first switch the search placed on its target's renewal.
     pub on_renewal: bool,
+    /// A keeper's switch: placed at the latest moment a switch off its
+    /// source averts the refusal, its window opening a lead before it.  A
+    /// late switch placed earlier, from the pane's own earliest moment, is
+    /// not one, nor a return placed on its target's renewal, which waits
+    /// for the renewal when the target stops taking the pane; a keeper's
+    /// switch holds the window that stood under its key whichever placement
+    /// made that window (`Standing::retime`).  Never under
+    /// full: a pane there stays an hour after a switch and the plan moves
+    /// it again within the hour, and holding its windows refused more.
+    pub late: bool,
 }
 
 /// The plan of one pass.

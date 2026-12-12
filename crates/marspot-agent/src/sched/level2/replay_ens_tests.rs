@@ -106,8 +106,9 @@ fn sched_replay_full_holds_its_bars_over_the_window_delays() {
     assert!(f.is_empty(), "full: {f:?}");
 }
 
+/// Steady over the window delays: no more Fable certainly lost than
+/// today's rule at every cut.
 #[test]
-#[ignore = "CC-sched-replay-steady-certain-lost: steady certainly loses Fable over 16 window delays, min/median/max/mean/se 73.0/77.0/77.0/76.1/0.41, 77.4/85.1/85.1/83.5/0.77, 77.4/86.6/88.7/85.1/0.93, 77.4/88.2/92.3/86.5/1.12 at cuts -12/-6/-3/0 h against today's 74.8"]
 fn sched_replay_steady_loses_no_more_fable_than_today_at_every_cut_over_the_window_delays() {
     let f = failures("steady", Limits::STEADY, false, &["steady-certain"]);
     assert!(f.is_empty(), "steady: {f:?}");
@@ -116,7 +117,6 @@ fn sched_replay_steady_loses_no_more_fable_than_today_at_every_cut_over_the_wind
 /// Steady's switch of 488 onto P1 averts a refusal, so the fleet's day
 /// neither counts nor holds it: 0 when it is exempt and before +63 h.
 #[test]
-#[ignore = "CC-sched-ens-steady-488: steady's first switch of 488 onto P1 is not exempt before +63 h on 13 of 16 window delays, min/median/max/mean/se 0/1/1/0.81/0.10 at cut 0 h against 0"]
 fn sched_replay_steady_holds_no_exempt_switch_by_the_fleet_day_over_the_window_delays() {
     let f = failures("steady", Limits::STEADY, false, &["steady-488"]);
     assert!(f.is_empty(), "steady: {f:?}");
