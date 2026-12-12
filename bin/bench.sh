@@ -178,6 +178,13 @@ bench_run_begin
 echo "==> run dir $MARSPOT_BENCH_RUN_DIR"
 CUR_DIR="$MARSPOT_BENCH_RUN_DIR/cur"
 mkdir -p "$CUR_DIR"
+# A binary that no target builds any more stays in target/ and would be
+# measured as if it were this tree's.
+( cd "$ROOT" && cargo metadata --no-deps --format-version 1 ) | python3 -c '
+import json, sys
+m = json.load(sys.stdin)
+sys.exit(not any(t["name"] == "marspot" and "bin" in t["kind"] for p in m["packages"] for t in p["targets"]))' \
+  || { echo "bin/bench.sh: no bin target named marspot, so target/ holds a stale one" >&2; exit 1; }
 MARSPOT="$(marspot_bin marspot)"
 load1() { sysctl -n vm.loadavg | awk '{print $2}'; }
 

@@ -14,6 +14,12 @@ autobins = false
 name = "marspot-core"
 path = "src/bin/marspot-core.rs"
 
+# the developer binary: `--bench parse|render|scroll` for bin/bench.sh,
+# never installed
+[[bin]]
+name = "marspot"
+path = "src/main.rs"
+
 [workspace]
 members = ["crates/marspot-shell", "crates/marspot-term", "crates/marspot-sys", "crates/marspot-accounts", "crates/marspot-usage-claude", "crates/marspot-embed", "crates/marspot-session", "crates/marspot-linkify", "crates/marspot-peer", "crates/marspot-json", "crates/marspot-sort", "crates/marspot-chan", "crates/marspot-proc", "crates/marspot-agent", "crates/marspot-adapters", "crates/marspot-remote-proto", "crates/marspot-remote", "crates/marspot-remote-client", "crates/marspot-relay", "crates/marspot-relay-tools", "crates/marspot-sched-sim", "crates/ui/core"]
 # Without this, a bare `cargo build` builds only the root `marspot`
