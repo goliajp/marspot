@@ -104,6 +104,11 @@ impl ModelCost {
         ModelCost { path, open: IdMap::default(), spans, fits }
     }
 
+    /// Account `profile`'s open span is dropped: its login changed.
+    pub(super) fn forget(&mut self, profile: u8) {
+        self.open.remove(&profile);
+    }
+
     /// Points of a week one reference dollar of `model` uses.
     pub(super) fn points_per_dollar(&self, model: Option<&str>) -> f64 {
         model.and_then(|m| self.fits.iter().find(|f| f.model == m)).and_then(Fit::measured).unwrap_or(DEFAULT_POINTS_PER_DOLLAR)

@@ -90,8 +90,8 @@ fn add(cost: &mut Vec<(String, f64)>, model: &str, dollars: f64) {
 
 pub(super) struct PeriodStore {
     dir: PathBuf,
-    open: IdMap<u8, Period>,
-    dirty: bool,
+    pub(super) open: IdMap<u8, Period>,
+    pub(super) dirty: bool,
     saved_at: i64,
 }
 

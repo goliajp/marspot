@@ -32,6 +32,30 @@ pub(in crate::plugins) fn who(agent: Agent, home: &Path) -> Option<String> {
     }
 }
 
+/// What codex's files at an account's directory say of its login, with
+/// not being able to tell kept apart from nobody being logged in.
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::plugins) enum CodexLogin {
+    /// Nobody: no login file, or one holding no login.
+    Out,
+    /// The account id the login names.
+    Id(String),
+    /// Logged in, but no account id can be read (a key, or a file
+    /// rewritten between the two reads).
+    NoId,
+    /// The login file is there but cannot be read, as while it is rewritten.
+    Unread,
+}
+
+/// Codex's login at `home`, as `CodexLogin` tells it.
+pub(in crate::plugins) fn codex_login(home: &Path) -> CodexLogin {
+    match super::codex(home, 0).logged_in {
+        Some(false) => CodexLogin::Out,
+        Some(true) => codex::account_id_of(home).map_or(CodexLogin::NoId, CodexLogin::Id),
+        None => CodexLogin::Unread,
+    }
+}
+
 /// Kimi's own login, else a key written in its config for a provider.
 fn kimi_login(home: &Path) -> Option<String> {
     let file = credentials(home, kimi::managed(home).oauth_key.as_deref());
@@ -120,3 +144,7 @@ pub(in crate::plugins) mod fixture {
 #[cfg(test)]
 #[path = "signed_in_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "codex_login_tests.rs"]
+mod codex_login_tests;
