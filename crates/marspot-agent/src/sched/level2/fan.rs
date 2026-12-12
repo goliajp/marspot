@@ -40,11 +40,11 @@ impl Drop for Slot {
     }
 }
 
-pub(in crate::sched::level2) type Job<'a, R> = Box<dyn FnOnce() -> R + Send + 'a>;
+pub(in crate::sched) type Job<'a, R> = Box<dyn FnOnce() -> R + Send + 'a>;
 
 /// Each job on its own thread, at most one per core running at a time;
 /// the results in the jobs' order.
-pub(in crate::sched::level2) fn jobs<'a, R: Send + 'a>(jobs: Vec<Job<'a, R>>) -> Vec<R> {
+pub(in crate::sched) fn jobs<'a, R: Send + 'a>(jobs: Vec<Job<'a, R>>) -> Vec<R> {
     let nested = IN_JOB.get();
     std::thread::scope(|s| {
         let start = |job: Job<'a, R>| {
@@ -65,7 +65,7 @@ pub(in crate::sched::level2) fn jobs<'a, R: Send + 'a>(jobs: Vec<Job<'a, R>>) ->
 }
 
 /// `f` of each item, as `jobs`.
-pub(in crate::sched::level2) fn map<T: Send, R: Send>(items: impl IntoIterator<Item = T>, f: impl Fn(T) -> R + Sync) -> Vec<R> {
+pub(in crate::sched) fn map<T: Send, R: Send>(items: impl IntoIterator<Item = T>, f: impl Fn(T) -> R + Sync) -> Vec<R> {
     let f = &f;
     jobs(items.into_iter().map(|x| Box::new(move || f(x)) as Job<'_, R>).collect())
 }

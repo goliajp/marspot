@@ -14,7 +14,7 @@ use super::loop_run::READ_SALT;
 use super::loop_world::{Policy, run_in};
 
 #[path = "fan.rs"]
-pub(super) mod fan;
+pub(in crate::sched) mod fan;
 
 /// Streams for a week whose verdict is close.
 pub(super) const STREAMS: u64 = 24;
