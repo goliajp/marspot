@@ -124,7 +124,7 @@ fn sched_replay_steady_holds_no_exempt_switch_by_the_fleet_day_over_the_window_d
 
 /// From the first recorded boundary on, every change of account a day.
 #[test]
-#[ignore = "CC-sched-faithful-balanced-switches: balanced changes accounts a day over 16 window delays, min/median/max/mean/se 19.2/22.8/24.2/22.0/0.34 at cut 0 h against 16"]
+#[ignore = "CC-sched-faithful-balanced-switches: balanced changes accounts a day over 16 window delays, min/median/max/mean/se 19.9/19.9/19.9/19.9/0.00 at cut 0 h against 16"]
 fn sched_replay_balanced_switches_at_most_sixteen_a_day_over_the_window_delays() {
     let f = failures("balanced", Limits::BALANCED, false, &["balanced-all-day"]);
     assert!(f.is_empty(), "balanced: {f:?}");
