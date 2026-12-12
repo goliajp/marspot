@@ -16,11 +16,33 @@ pub(crate) fn end_mark(status: &str) -> String {
     format!("printf '\\033]133;D;%s\\007' {status}\r")
 }
 
+/// Give the zsh a prompt that marks where input starts (OSC 133 B) and
+/// wait until zle reads keys at it.  The prompt it draws is not in the
+/// command's echo: the empty `%{%}` splits it there.
+fn marked_prompt(s: &crate::support::Session, l: &mut Link) {
+    l.inject("PS1=$'%{\\e]133;A\\a%}mark%{%}ed> %{\\e]133;B\\a%}'\r");
+    // the screen's rows end at their last character
+    crate::pane_link::screen_shows(s, "marked>");
+    crate::pane_link::wait_for_zle(s);
+}
+
 #[test]
 fn watch_kinds_fire_when_true_and_not_before() {
     let mut sandbox = sandbox_state_dir();
     let s = with_zsh(&mut sandbox);
     let mut l = Link::new(&s);
+    // a shell taken at its quiet alone shows its prompt to a watch
+    // whenever it is quiet in front, as it is between the echo of a
+    // command line and the command taking the terminal: only a marked
+    // prompt is a prompt not before the command ends
+    marked_prompt(&s, &mut l);
+
+    let p = l.pos();
+    l.armed(body(4, WatchKind::Prompt, p));
+    l.inject("sleep 1\r");
+    assert!(l.try_fired(4, 0.8).is_none(), "prompt: a command has the terminal");
+    let f = l.fired(4, 5.0);
+    assert!(f.pos > p);
 
     let p = l.pos();
     l.armed(body(1, WatchKind::Change, p));
@@ -44,13 +66,6 @@ fn watch_kinds_fire_when_true_and_not_before() {
     let started = Instant::now();
     l.fired(3, 5.0);
     assert!(started.elapsed() >= Duration::from_millis(280), "quiet fired {:?} after the output", started.elapsed());
-
-    let p = l.pos();
-    l.armed(body(4, WatchKind::Prompt, p));
-    l.inject("sleep 1\r");
-    assert!(l.try_fired(4, 0.8).is_none(), "prompt: a command has the terminal");
-    let f = l.fired(4, 5.0);
-    assert!(f.pos > p);
 
     let p = l.pos();
     l.armed(text(5, p, "fired-text"));
