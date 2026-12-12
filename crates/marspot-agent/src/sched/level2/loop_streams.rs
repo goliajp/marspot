@@ -12,7 +12,9 @@
 use super::loop_kinds::World;
 use super::loop_run::READ_SALT;
 use super::loop_world::{Policy, run_in};
-use std::sync::atomic::{AtomicUsize, Ordering};
+
+#[path = "fan.rs"]
+pub(super) mod fan;
 
 /// Streams for a week whose verdict is close.
 pub(super) const STREAMS: u64 = 24;
@@ -45,28 +47,10 @@ pub(super) fn refusals(seeds: std::ops::Range<u64>, today: Policy, planner: Poli
 /// machine's cores.
 fn run(cells: &[(u64, std::ops::Range<u64>)], today: Policy, planner: Policy) -> Vec<Vec<(usize, usize)>> {
     let jobs: Vec<(usize, u64, u64, bool)> = cells.iter().enumerate().flat_map(|(c, (k, s))| s.clone().flat_map(move |s| [(c, *k, s, false), (c, *k, s, true)])).collect();
-    let next = AtomicUsize::new(0);
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
-    let done: Vec<(usize, usize)> = std::thread::scope(|sc| {
-        let h: Vec<_> = (0..threads)
-            .map(|_| {
-                sc.spawn(|| {
-                    let mut out = Vec::new();
-                    loop {
-                        let i = next.fetch_add(1, Ordering::Relaxed);
-                        let Some(&(_, k, s, p)) = jobs.get(i) else { break out };
-                        READ_SALT.set(s);
-                        out.push((i, run_in(k, if p { planner } else { today }, World::BASE).refusals));
-                    }
-                })
-            })
-            .collect();
-        h.into_iter().flat_map(|h| h.join().expect("a week ran")).collect()
+    let by = fan::map(&jobs, |&(_, k, s, p)| {
+        READ_SALT.set(s);
+        run_in(k, if p { planner } else { today }, World::BASE).refusals
     });
-    let mut by = vec![0; jobs.len()];
-    for (i, r) in done {
-        by[i] = r;
-    }
     let mut out = vec![Vec::new(); cells.len()];
     for (j, pair) in jobs.chunks(2).zip(by.chunks(2)) {
         out[j[0].0].push((pair[0], pair[1]));

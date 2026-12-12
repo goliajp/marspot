@@ -46,6 +46,7 @@
 use super::Limits;
 use super::loop_fork::{self, Hold, renew_of};
 use super::loop_kinds::World;
+use super::loop_streams::fan;
 use super::loop_price::Pricing;
 use super::loop_run::{Loop, Moved};
 use super::loop_world::{Policy, STEP, WEEK, Week, Weeks, run_weeks};
@@ -244,10 +245,7 @@ fn seed_policy(k: u64, p: Policy, world: World) -> [[f64; N]; 3] {
 
 /// Per seed, `[week 1, week 2, both]` of today's rule and the planner.
 fn runs(world: World, seeds: &[u64]) -> Vec<[[[f64; N]; 3]; 2]> {
-    std::thread::scope(|s| {
-        let h: Vec<_> = seeds.iter().map(|&k| s.spawn(move || [TODAY, PLANNER].map(|p| seed_policy(k, p, world)))).collect();
-        h.into_iter().map(|h| h.join().expect("a run ran")).collect()
-    })
+    fan::map(seeds, |&k| [TODAY, PLANNER].map(|p| seed_policy(k, p, world)))
 }
 
 /// The world's table and whether it passes.

@@ -7,7 +7,7 @@
 //! the delay does not touch.
 
 use super::super::Limits;
-use super::super::loop_streams::mean_se;
+use super::super::loop_streams::{fan, mean_se};
 use super::super::standing_delay::Delay;
 use super::cut_tests::{CUTS, cut, reading};
 use super::fx::{Fx, fixture, refused_today};
@@ -81,14 +81,12 @@ pub(super) struct Ens {
 pub(super) fn ensemble(tier: &'static str, lim: Limits, hold: bool, seeds: u64, single: bool) -> Ens {
     let fx = fixture();
     let rows = |outs: Vec<Out>| -> Vec<Row> { CUTS.iter().zip(&outs).map(|(h, o)| Row::of(&cut(&fx, *h), o)).collect() };
-    let (today, single, seeds) = std::thread::scope(|s| {
-        let fx = &fx;
-        let planner = move |delay: Option<Delay>| move || run_cuts(fx, Mode::Planner(lim), hold, delay, &CUTS);
-        let today = s.spawn(move || run_cuts(fx, Mode::Actual, false, None, &CUTS));
-        let single = single.then(|| s.spawn(planner(None)));
-        let seeds: Vec<_> = (1..=seeds).map(|k| s.spawn(planner(Some(Delay { seed: k, span_s: SPAN_S })))).collect();
-        (today.join().expect("today's replay"), single.map(|t| t.join().expect("the undelayed replay")), seeds.into_iter().map(|t| t.join().expect("a seed's replay")).collect::<Vec<_>>())
-    });
+    let planner = |delay| (Mode::Planner(lim), hold, delay);
+    let runs = std::iter::once((Mode::Actual, false, None)).chain(single.then(|| planner(None))).chain((1..=seeds).map(|k| planner(Some(Delay { seed: k, span_s: SPAN_S }))));
+    let mut all = fan::map(runs, |(mode, hold, delay)| run_cuts(&fx, mode, hold, delay, &CUTS));
+    let today = all.remove(0);
+    let single = single.then(|| all.remove(0));
+    let seeds = all;
     Ens { tier, tag: "ENSBAR", refused_today: refused_today(&fx) as f64, today: rows(today), single: single.map(rows), seeds: seeds.into_iter().map(rows).collect() }
 }
 
