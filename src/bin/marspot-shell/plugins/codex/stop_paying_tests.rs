@@ -156,6 +156,23 @@ fn nothing_moves_that_is_not_paying_or_has_nowhere_to_go() {
     assert_eq!(log, [("quota.stop_paying.held", "sid=487 from=P2 why=no_target".to_string())]);
 }
 
+/// A file that has not decided on credits moves a running pane exactly
+/// as `last` does: onto plan allowance, else held where it is.
+#[test]
+fn undecided_moves_a_paying_pane_as_last_does() {
+    for mode in [LAST, SchedCredits::Undecided] {
+        let mut s = StopPaying::default();
+        let mut log = Log::new();
+        let o = s.decide(mode, &fleet(), NOW, mv(487, 2), ok, &mut log).expect("ordered");
+        assert_eq!((o.from, o.to), (2, 1), "{mode:?}");
+        let mut s = StopPaying::default();
+        log.clear();
+        let all_out = vec![acct(1, 1.0, false), acct(2, 1.0, true)];
+        assert_eq!(s.decide(mode, &all_out, NOW, mv(487, 2), || panic!("not asked"), &mut log), None, "{mode:?}");
+        assert_eq!(log, [("quota.stop_paying.held", "sid=487 from=P2 why=no_target".to_string())], "{mode:?}");
+    }
+}
+
 #[test]
 fn hold_and_free_move_nothing() {
     for mode in [SchedCredits::Hold, SchedCredits::Free] {

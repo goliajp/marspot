@@ -71,17 +71,19 @@ fn settings_sched_row_defaults_to_balanced_and_names_the_three_profiles() {
     }
 }
 
-/// The credits row lights `last` for a file without the line, and a click
-/// on its first segment writes `hold`.
+/// The credits row lights nothing for a file without the line, since
+/// nobody has decided, and a click on a segment writes that choice.
 #[test]
-fn settings_credits_row_defaults_to_last_and_a_click_changes_it() {
+fn settings_credits_row_lights_nothing_until_decided_and_a_click_changes_it() {
     let s = crate::settings::parse("");
     let Control::Segmented { options, chosen } = Row::SchedCredits.control(&s) else { panic!("the credits row is a segmented control") };
     let zh = table(marspot_term::language::LangId::ZhHans);
     let words: Vec<&str> = options.iter().map(|m| (zh.text)(*m)).collect();
     assert_eq!(words, ["保留", "最后再用", "不限"]);
-    assert_eq!(chosen, 1);
+    assert_eq!(chosen, usize::MAX, "undecided lights no segment");
     let next = Row::SchedCredits.apply(&s, 0).expect("a change");
     assert_eq!(next.sched.credits, crate::settings::SchedCredits::Hold);
-    assert!(Row::SchedCredits.apply(&s, 1).is_none(), "the chosen one changes nothing");
+    let last = Row::SchedCredits.apply(&s, 1).expect("a change");
+    assert_eq!(last.sched.credits, crate::settings::SchedCredits::Last);
+    assert!(Row::SchedCredits.apply(&last, 1).is_none(), "the chosen one changes nothing");
 }
