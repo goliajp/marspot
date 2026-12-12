@@ -53,6 +53,12 @@ const OPEN_GRACE: Duration = Duration::from_secs(3);
 /// session process to come back before it counts as gone.
 const LIVE_WAIT: Duration = Duration::from_secs(120);
 
+/// How long a kept pane whose own account cannot be used waits before
+/// the keeper asks again; each wait after that is twice as long, up to
+/// `ACCOUNT_AGAIN_MAX`.
+const ACCOUNT_AGAIN: Duration = Duration::from_secs(60);
+const ACCOUNT_AGAIN_MAX: Duration = Duration::from_secs(15 * 60);
+
 /// A row while its session id changes: the session it was kept as (the
 /// pane that is gone), or for a row written with none its fields.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -66,6 +72,13 @@ pub(crate) fn ident(k: &Kept) -> Ident {
         Some(s) => Ident::Sid(s),
         None => Ident::Bare(k.name.clone(), k.cwd.clone(), k.agent.clone()),
     }
+}
+
+/// A kept pane waiting for its own account to become usable.
+#[derive(Clone, Copy, Debug)]
+struct Unusable {
+    gap: Duration,
+    next: Instant,
 }
 
 /// The tries at opening one kept pane.
@@ -93,8 +106,11 @@ pub struct KeptPlugin {
     /// Panes the keeper opened in this process.
     opened_here: IdSet<u64>,
     /// Panes the keeper is done starting an agent in, in this process:
-    /// started, or found started by the cold restore.  Once each.
+    /// started, or found started by the cold restore.  Once each; a pane
+    /// whose own account could not be used leaves it to be asked again.
     started: IdSet<u64>,
+    /// Panes whose own account could not be used, and when to ask again.
+    unusable: IdMap<u64, Unusable>,
     /// Panes it said it leaves alone, so that is said once.
     left: IdSet<u64>,
     /// Shells typed into, kept across shell processes.
@@ -124,6 +140,7 @@ impl Default for KeptPlugin {
             walks: crate::observe::changes(),
             opened_here: IdSet::default(),
             started: IdSet::default(),
+            unusable: IdMap::default(),
             left: IdSet::default(),
             touched: Touched::default(),
             tries: HashMap::new(),
@@ -231,6 +248,7 @@ impl KeptPlugin {
         self.gone.retain(|id, _| rows.iter().any(|r| ident(r) == *id));
         self.tries.retain(|id, _| rows.iter().any(|r| ident(r) == *id));
         self.dead.retain(|sid, _| rows.iter().any(|r| r.sid == Some(*sid)));
+        self.unusable.retain(|sid, _| rows.iter().any(|r| r.sid == Some(*sid)));
         for k in &rows {
             let seen = self.seen(obs, k);
             if seen.open {

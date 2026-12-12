@@ -241,7 +241,7 @@ fn signed_in_accounts_added_and_removed_are_followed_without_a_restart() {
         for n in 1..=9 {
             log_in(a, &profile(&dir, a, n), &format!("a{n}"));
         }
-        check(a, &[1, 2, 3, 4, 5, 6, 7, 8, 9], "nine, P10 not logged in");
+        check(a, &[1, 2, 3, 4, 5, 6, 7, 8, 9], "nine");
         log_in(a, &profile(&dir, a, 10), "a10");
         check(a, &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10], "ten");
         std::fs::remove_dir_all(profile(&dir, a, 5)).unwrap();

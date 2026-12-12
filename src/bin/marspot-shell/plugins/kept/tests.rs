@@ -289,8 +289,9 @@ fn a_kept_pane_s_agent_starts_with_the_pane_s_flags() {
 }
 
 /// A kept pane whose account nobody is logged in to is not started
-/// there, where its agent would stop at the login screen; once the
-/// login is written it is, without a restart.
+/// there, where its agent would stop at the login screen; the same
+/// keeper asks again on a growing wait, says so once, and starts it once
+/// the login is written.
 #[test]
 fn a_kept_pane_on_an_account_without_a_login_waits_for_one() {
     let w = world("kept-no-login");
@@ -302,13 +303,33 @@ fn a_kept_pane_on_an_account_without_a_login_waits_for_one() {
     p.opened_here.insert(79);
     settled(&mut p, &w.host, &obs(&[79]));
     assert!(w.host.sent.lock().unwrap().is_empty(), "nothing typed for an account nobody is logged in to");
-    assert_eq!(logged(&w.host, "no_line"), 1);
+    let first = p.unusable[&79];
+    assert_eq!(first.gap, ACCOUNT_AGAIN);
+    assert_eq!(p.next, Some(first.next), "a tick when the wait ends, not on every walk");
+    // passes before the wait ends ask nothing of the keeper's thread
+    for _ in 0..3 {
+        settled(&mut p, &w.host, &obs(&[79]));
+    }
+    assert!(p.building.is_none() && p.unusable[&79].next == first.next);
+    // past each wait it asks again and waits twice as long, up to the cap
+    let mut gaps = Vec::new();
+    for _ in 0..6 {
+        p.unusable.get_mut(&79).unwrap().next = Instant::now();
+        settled(&mut p, &w.host, &obs(&[79]));
+        gaps.push(p.unusable[&79].gap.as_secs());
+    }
+    assert_eq!(gaps, [120, 240, 480, 900, 900, 900]);
+    assert!(w.host.sent.lock().unwrap().is_empty());
+    assert_eq!(logged(&w.host, "account_not_usable"), 1, "said once while it waits");
+    assert_eq!(logged(&w.host, "no_line"), 0);
     log_in(Agent::Kimi, &three, "three");
-    let mut p = plugin(&w.host);
-    p.opened_here.insert(79);
-    p.pace.set_last_start(None);
+    p.unusable.get_mut(&79).unwrap().next = Instant::now();
     settled(&mut p, &w.host, &obs(&[79]));
-    assert_eq!(w.host.sent.lock().unwrap().len(), 1, "started once the login is there");
+    assert_eq!(w.host.sent.lock().unwrap().len(), 1, "started once the login is there, by the same keeper");
+    assert!(p.unusable.is_empty());
+    settled(&mut p, &w.host, &obs(&[79]));
+    assert_eq!(w.host.sent.lock().unwrap().len(), 1, "once");
+    assert_eq!(logged(&w.host, "account_not_usable"), 1);
 }
 
 /// A kept pane with no account of its own gets one picked under the

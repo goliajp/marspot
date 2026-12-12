@@ -19,7 +19,7 @@ impl KeptPlugin {
         }
         if let Some((sid, k, op)) = f.built {
             self.building = None;
-            self.submit(host, &k, sid, op);
+            self.submit(host, &k, sid, op, now);
         }
         for (id, out) in f.opened {
             match out {
