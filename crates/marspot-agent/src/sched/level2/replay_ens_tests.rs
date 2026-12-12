@@ -60,11 +60,18 @@ fn sched_replay_the_seeds_read_as_min_median_max_mean_and_its_error() {
 }
 
 /// `tier`'s bars over the sixteen seeds, every one printed; the failures
-/// of those named in `gated`.
+/// of those named in `gated`, each of which must be a bar the tier reads.
 fn failures(tier: &'static str, lim: Limits, hold: bool, gated: &[&str]) -> Vec<String> {
     let e = ensemble(tier, lim, hold, SEEDS, false);
-    println!("ENSGATE {tier} {}", gated.join(" "));
-    bars(tier).iter().flat_map(|b| b(&e)).filter(|f| gated.iter().any(|id| f.starts_with(&format!("{id} at ")))).collect()
+    let reads: Vec<_> = bars(tier).iter().flat_map(|b| b(&e)).collect();
+    for id in gated {
+        assert!(reads.iter().any(|r| r.id == *id), "{tier} reads no bar {id}");
+    }
+    let (on, off): (Vec<_>, Vec<_>) = reads.into_iter().filter(|r| r.failed.is_some()).partition(|r| gated.contains(&r.id.as_str()));
+    let mut off: Vec<&str> = off.iter().map(|r| r.id.as_str()).collect();
+    off.dedup();
+    println!("ENSGATE {tier} gated: {}; failing gated: {}; failing, not gated by this test: {}", gated.join(" "), on.len(), off.join(" "));
+    on.into_iter().filter_map(|r| r.failed).collect()
 }
 
 /// Steady over the window delays: no more refusals than today's rule
