@@ -173,12 +173,12 @@ fn start(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use marspot_term::terminal::Terminal;
 
-    const LINK: &str = "\x1b[4m\x1b[38;2;137;180;250;49m";
-    const RESET: &str = "\x1b[24m\x1b[39;49m";
+    pub(in crate::document_click) const LINK: &str = "\x1b[4m\x1b[38;2;137;180;250;49m";
+    pub(in crate::document_click) const RESET: &str = "\x1b[24m\x1b[39;49m";
 
     #[test]
     fn every_cell_of_adjacent_cjk_links_including_positioned_wrap_is_hit() {

@@ -135,7 +135,7 @@ fn allocation_view_a_fable_pane_on_an_account_shut_for_days_is_moved_not_held() 
     let inputs = v.inputs(&rooms, 479, 6, Class::Restricted, MUST_LAST_H);
     let lasts = |id: u8| {
         let k = inputs.accounts.iter().position(|q| q.id == id).unwrap();
-        let shut = v.accounts.iter().find(|q| q.id == 6).unwrap().back_in_h(Class::Restricted);
+        let shut = v.accounts.iter().find(|q| q.id == 6).unwrap().back_in_h(Class::Restricted, Some(KAPPA_FABLE));
         waste::forecast(&inputs.accounts[k], &inputs.loads[k], Some((inputs.mover, shut)), inputs.kappa, shut).out(Class::Restricted).unwrap_or(shut)
     };
     for other in [4u8, 11, 12] {
@@ -223,7 +223,7 @@ fn allocation_view_a_refusing_feed_row_reads_closed_and_shut_for_days() {
     let q6 = read6(&row6(0.99, Some(0.8), None));
     assert!(!q6.open, "{q6:?}");
     for c in [Class::Plain, Class::Restricted] {
-        assert!(!q6.accepts(c) && q6.back_in_h(c) > MUST_LAST_H, "{c:?}: {q6:?}");
+        assert!(!q6.accepts(c) && q6.back_in_h(c, Some(KAPPA_FABLE)) > MUST_LAST_H, "{c:?}: {q6:?}");
     }
 }
 
@@ -239,16 +239,16 @@ fn allocation_view_an_unread_fable_cap_is_not_read_as_spent() {
     let q6 = read6(&row6(0.5, None, None));
     assert!(q6.window_unread && q6.f == 0.0 && !q6.open, "{q6:?}");
     for c in [Class::Plain, Class::Restricted] {
-        assert_eq!(q6.back_in_h(c), 0.0, "{c:?}: {q6:?}");
-        assert!(!q6.spent_for(c), "{c:?}");
+        assert_eq!(q6.back_in_h(c, Some(KAPPA_FABLE)), 0.0, "{c:?}: {q6:?}");
+        assert!(!q6.at_last(c, Some(KAPPA_FABLE)), "{c:?}");
     }
     let v = view(q6);
     let inputs = v.inputs(&rooms, 479, 6, Class::Restricted, MUST_LAST_H);
     assert_eq!(v.outlasting(&inputs, 6), None, "P6 may be back within the horizon");
     let five = read6(&row6(0.5, None, Some((0.4, NOW + 2 * 3600))));
-    assert!((five.back_in_h(Class::Restricted) - 2.0).abs() < 1e-9, "{five:?}");
+    assert!((five.back_in_h(Class::Restricted, Some(KAPPA_FABLE)) - 2.0).abs() < 1e-9, "{five:?}");
     // read at zero the same cap is spent: shut until the cap renews
-    assert!(read6(&row6(0.5, Some(1.0), None)).back_in_h(Class::Restricted) > MUST_LAST_H);
+    assert!(read6(&row6(0.5, Some(1.0), None)).back_in_h(Class::Restricted, Some(KAPPA_FABLE)) > MUST_LAST_H);
 }
 
 /// The restricted target check in `outlasting`: P4's Fable cap listed
@@ -266,7 +266,7 @@ fn allocation_view_a_fable_pane_is_not_sent_by_outlasting_where_its_cap_is_unrea
     }
     let k = v.accounts.iter().position(|a| a.id == 4).unwrap();
     v.accounts[k] = Quant { f: 0.0, window_unread: true, ..q(4, 0.5, 0.0, 148.0, true, None) };
-    assert!(!v.accounts[k].spent_for(Class::Restricted) && !v.accounts[k].accepts(Class::Restricted));
+    assert!(!v.accounts[k].at_last(Class::Restricted, Some(KAPPA_FABLE)) && !v.accounts[k].accepts(Class::Restricted));
     let inputs = v.inputs(&rooms, 479, 6, Class::Restricted, MUST_LAST_H);
     assert_eq!(v.outlasting(&inputs, 6), None);
     let inputs = v.inputs(&rooms, 429, 6, Class::Plain, MUST_LAST_H);

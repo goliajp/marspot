@@ -28,12 +28,12 @@ impl View {
     /// within `MUST_LAST_H`, or no account serves it at all.
     pub(super) fn outlasting(&self, i: &Inputs, from: u8) -> Option<u8> {
         let m = i.mover;
-        let shut = Some(self.accounts.iter().find(|q| q.id == from)?.back_in_h(m.class)).filter(|h| *h > MUST_LAST_H)?;
+        let shut = Some(self.accounts.iter().find(|q| q.id == from)?.back_in_h(m.class, i.kappa)).filter(|h| *h > MUST_LAST_H)?;
         let room = |q: &Quant| if m.class == Class::Restricted { q.phi() } else { q.r };
         i.accounts
             .iter()
             .zip(&i.loads)
-            .filter(|(q, _)| q.id != from && q.accepts(m.class) && !q.spent_for(m.class))
+            .filter(|(q, _)| q.id != from && q.accepts(m.class) && !q.at_last(m.class, i.kappa))
             .map(|(q, l)| (q, waste::forecast(q, l, Some((m, shut)), i.kappa, shut).out(m.class).map_or(shut, |h| h.min(shut))))
             .filter(|(_, h)| *h > EPS)
             .min_by(|(a, ha), (b, hb)| a.stale.cmp(&b.stale).then(hb.total_cmp(ha)).then(room(b).total_cmp(&room(a))).then(a.id.cmp(&b.id)))

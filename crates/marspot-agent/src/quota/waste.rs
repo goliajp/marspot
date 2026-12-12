@@ -50,7 +50,7 @@ use super::choose::{MUST_LAST_H, Mover};
 use super::replay::{Kind, Why};
 use super::rest::{BAND_COOLDOWN_H, BAND_PER_HOUR, MOVES_PER_WEEK, NO_RETURN_H};
 use super::room::FIVE_HOUR_SPENT;
-use super::{Class, EPS, FEED_STEP, FIVE_H, FiveHour, Load, Quant, fill};
+use super::{Class, EPS, FIVE_H, FiveHour, Load, Quant, fill};
 
 /// The prompt cache a restricted pane rewrites when it restarts on
 /// another account, in weeks: the 0.365 points a move cost on the
@@ -322,18 +322,11 @@ pub(super) fn best(accounts: &[Quant], loads: &[Load], m: Mover, costs: &[(usize
         .map(|(i, ..)| *i)
 }
 
-/// The latest reading of `q` leaves nothing at the bottom of the feed's
-/// step for `class`: its week, or for the restricted class its window
-/// (`kappa` full, the week where unknown), reads 99% or 100%.
-pub fn at_last(q: &Quant, class: Class, kappa: Option<f64>) -> bool {
-    q.r <= FEED_STEP + EPS || (class == Class::Restricted && q.f <= kappa.unwrap_or(1.0) * FEED_STEP + EPS)
-}
-
 /// `candidates` (indices into `accounts`) without those at their last
-/// percent for `class`, unless that leaves none.
+/// percent for `class` (`Quant::at_last`), unless that leaves none.
 pub(super) fn past_last(accounts: &[Quant], class: Class, kappa: Option<f64>, mut candidates: Vec<usize>) -> Vec<usize> {
-    if candidates.iter().any(|i| !at_last(&accounts[*i], class, kappa)) {
-        candidates.retain(|i| !at_last(&accounts[*i], class, kappa));
+    if candidates.iter().any(|i| !accounts[*i].at_last(class, kappa)) {
+        candidates.retain(|i| !accounts[*i].at_last(class, kappa));
     }
     candidates
 }

@@ -300,7 +300,7 @@ fn alloc_waste_the_last_percent_is_a_destination_only_when_nothing_else_is_left(
     assert_eq!(out(&[acct(8, 0.01, 0.0, 8.0), acct(4, 0.0, 0.0, 100.0)], &loads, PLAIN, 2), Some(8));
     // P8's week has room but its Fable window reads 99%
     let a = [acct(8, 0.5, 0.99, 8.0), acct(9, 0.5, 0.5, 100.0)];
-    assert!(waste::at_last(&a[0], Class::Restricted, Some(KAPPA_FABLE)) && !waste::at_last(&a[0], Class::Plain, Some(KAPPA_FABLE)));
+    assert!(a[0].at_last(Class::Restricted, Some(KAPPA_FABLE)) && !a[0].at_last(Class::Plain, Some(KAPPA_FABLE)));
     assert_eq!(out(&a, &loads, FABLE, 2), Some(9));
 }
 
@@ -313,7 +313,7 @@ fn alloc_waste_a_fable_pane_does_not_go_where_the_week_reads_its_last_percent() 
     // (id, week used, Fable used, hours to renewal)
     let read = [(2, 1.0, 0.64, 120.0), (7, 0.23, 0.14, 150.0), (8, 0.99, 0.12, 7.0), (9, 0.27, 0.13, 125.0), (10, 0.18, 0.04, 157.0)];
     let accounts: Vec<Quant> = read.iter().map(|&(id, w, f, t)| acct(id, 1.0 - w, f, t)).collect();
-    assert!(waste::at_last(&accounts[2], Class::Restricted, Some(KAPPA_FABLE)));
+    assert!(accounts[2].at_last(Class::Restricted, Some(KAPPA_FABLE)));
     let loads = vec![Load::default(); accounts.len()];
     for rate in [0.000_74, 0.006, 0.0165] {
         let m = Mover { rate, ..FABLE };

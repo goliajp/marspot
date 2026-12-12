@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1639"  # an unread Fable cap is not read as spent
-core    = "0.12.997"  # a press on an agent's styled label logs whether it asked for a target and why not
+shell   = "0.7.1641"  # one last-percent predicate for routing, planning and stranded panes
+core    = "0.12.998"  # a right click on an agent's styled label opens the menu its answer calls for, or the pane menu after 300 ms
 session = "0.11.570"  # marspot-term: an unset sched.credits acts as last (not used by session)

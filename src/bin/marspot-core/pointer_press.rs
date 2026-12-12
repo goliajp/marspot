@@ -100,7 +100,7 @@ impl CoreApp {
         // click doesn't simultaneously start a fresh selection
         // on the link cells.
         if let Some(link) = self.hit_test_link_at_xy(wi, x_phys, y_phys) {
-            let items = self.build_link_menu_items(&link);
+            let items = link_menu_items_for(&link);
             if !items.is_empty() {
                 let region = self.resolve_context_region(wi, x_phys, y_phys);
                 win!(self, wi).context_menu = Some(ContextMenuState {
