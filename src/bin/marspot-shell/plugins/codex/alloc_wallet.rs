@@ -47,7 +47,8 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
 use super::alloc::{CodexAlloc, Log, Snapshot};
-use super::alloc_per_point::{Period, PeriodStore};
+use super::alloc_model_cost::ModelCost;
+use super::alloc_per_point::PeriodStore;
 use super::alloc_rollout::CxTokens;
 use super::credit_lots::LotLog;
 use marspot_agent::types::wallet::{Cap, View};
@@ -113,6 +114,7 @@ pub(super) struct Wallets {
     models: IdMap<u64, String>,
     accounts: IdMap<u8, Acct>,
     pub(super) periods: PeriodStore,
+    pub(super) cost: ModelCost,
     pub(super) lots: LotLog,
 }
 
@@ -122,7 +124,7 @@ impl Wallets {
     pub(super) fn new(events: &Path) -> Wallets {
         let dir = events.parent().unwrap_or(events);
         let lots = LotLog::new(dir.join("credit_lots.tsv"), homes(dir));
-        Wallets { events: events.to_path_buf(), pending: Vec::new(), models: IdMap::default(), accounts: IdMap::default(), periods: PeriodStore::new(dir), lots }
+        Wallets { events: events.to_path_buf(), pending: Vec::new(), models: IdMap::default(), accounts: IdMap::default(), periods: PeriodStore::new(dir), cost: ModelCost::new(dir), lots }
     }
 
     pub(super) fn seen(&mut self, s: Seen) {
@@ -228,9 +230,7 @@ impl CodexAlloc {
             // a reading already decided from, read again, counts nowhere
             let Some(spent) = self.wallet_fact(&s, snap.now, log) else { continue };
             let model = self.wallets.models.get(&s.sid).cloned();
-            if let Some(done) = self.wallets.periods.take(&s, model.as_deref(), spent) {
-                self.period_done(s.profile, done, snap.now, log);
-            }
+            self.measure(&s, model.as_deref(), spent, snap.now, log);
         }
         let now = snap.now;
         let seen: Vec<u8> = self.wallets.accounts.iter().filter(|(_, a)| a.balance.is_some()).map(|(p, _)| *p).collect();
@@ -296,13 +296,5 @@ impl CodexAlloc {
             log.push(("codex.alloc.events_failed", format!("{e}")));
         }
         Some(if full { drop } else { 0.0 })
-    }
-
-    fn period_done(&mut self, profile: u8, done: Period, now: i64, log: &mut Log) {
-        match self.wallets.periods.record(profile, &done, now) {
-            Ok(Some(line)) => log.push(("codex.wallet.per_point", line)),
-            Ok(None) => {}
-            Err(e) => log.push(("codex.wallet.per_point_failed", e.to_string())),
-        }
     }
 }

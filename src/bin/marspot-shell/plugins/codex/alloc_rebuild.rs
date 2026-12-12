@@ -120,7 +120,8 @@ impl CodexAlloc {
                 }
                 "used" if e.at > now - WINDOW_S => {
                     if let Some(t) = CxTokens::parse(&e.detail) {
-                        self.used.entry(e.sid).or_default().add(e.at, class_of_word(&e.class), t.weeks());
+                        let weeks = self.wallets.cost.weeks(word("model"), &t);
+                        self.used.entry(e.sid).or_default().add(e.at, class_of_word(&e.class), weeks);
                     }
                 }
                 _ => {}

@@ -207,11 +207,18 @@ fn codex_helper_credit_fallback_requires_a_live_spendable_wallet() {
         let scene = rooms_scene(&a.rooms, &a.resets, Some("astra"), 3600);
         choose(Agent::Codex, &homes(2), &a, &scene, Some("astra"), want, &mut Placed::default(), 3600, None)
     };
-    let helper = Want { allow_credits: true, ..Want::new(0.5, true) };
+    use marspot::settings::SchedCredits;
+    let codex_helper = |mode: SchedCredits| Want { allow_credits: mode.places_on_credits(), ..Want::new(0.5, true) };
+    // explicit `last` keeps the credits placement
+    let helper = codex_helper(SchedCredits::Last);
     let Pick::Account(paid) = choose_for(&helper, body) else { panic!("the helper could not use its credits") };
     assert_eq!((paid.number, paid.stop_at), (1, None));
     assert!(paid.past_stop.unwrap().contains("credits"));
-    assert!(matches!(choose_for(&Want::new(0.5, true), body), Pick::NoAccount(_)));
+    // undecided, as a file without the line or with an unknown word reads, places nothing on credits
+    for mode in [SchedCredits::Undecided, SchedCredits::Hold] {
+        let Pick::NoAccount(r) = choose_for(&codex_helper(mode), body) else { panic!("{mode:?} placed a helper on credits") };
+        assert!(!r.is_empty(), "{mode:?}: the no-account answer names when the accounts recover");
+    }
     assert!(matches!(choose_for(&Want { stop_at: Some(0.8), ..helper.clone() }, body), Pick::NoAccount(_)));
     let plan = body.replace(r#""Codex 2","status":"rejected","utilization_7d":1"#, r#""Codex 2","status":"allowed","utilization_7d":0.1"#);
     assert_eq!(number(&choose_for(&helper, &plan)), 2);

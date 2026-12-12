@@ -91,7 +91,7 @@ fn login_command(agent: AgentKind, home: &std::path::Path) -> String {
 /// its stop where it names one (95% at most), and whether its caller
 /// named the model (`named`) or it was filled in for it.
 pub(super) fn want_of(a: &HelperStartArgs, named: bool) -> Want {
-    Want { allow_credits: a.agent == AgentKind::Codex && marspot::settings::get().sched.credits != marspot::settings::SchedCredits::Hold, stop_at: a.stop_at.map(|p| f64::from(p.min(95)) / 100.0), cwd: a.cwd.clone(), ..Want::new(f64::from(a.budget_minutes) / 60.0, named) }
+    Want { allow_credits: a.agent == AgentKind::Codex && marspot::settings::get().sched.credits.places_on_credits(), stop_at: a.stop_at.map(|p| f64::from(p.min(95)) / 100.0), cwd: a.cwd.clone(), ..Want::new(f64::from(a.budget_minutes) / 60.0, named) }
 }
 
 /// The call with a model filled in, when it asked for none and the
@@ -288,6 +288,19 @@ mod default_model_tests {
             log_in(agent_of(k), &ten, "ten");
             assert_eq!(pick_account(k, Some(10), None, want()).ok().map(|(a, ..)| a.n), Some(10), "{k:?}");
         }
+    }
+
+    /// A Codex helper may be placed on credits only where `sched.credits`
+    /// says `last` or `free`; a file without the line, or with a word
+    /// naming no choice, has not decided and places nothing on credits.
+    #[test]
+    fn helpers_codex_credits_only_where_the_setting_allows_them() {
+        for (body, want) in [("", false), ("sched.credits = maybe\n", false), ("sched.credits = hold\n", false), ("sched.credits = last\n", true), ("sched.credits = free\n", true)] {
+            marspot::settings::set_for_test(marspot::settings::parse(body));
+            assert_eq!(want_of(&args(AgentKind::Codex, None, None, Isolation::Host), true).allow_credits, want, "{body:?}");
+            assert!(!want_of(&args(AgentKind::Claude, None, None, Isolation::Host), true).allow_credits, "{body:?}");
+        }
+        marspot::settings::set_for_test(marspot::settings::Settings::default());
     }
 
     /// Only a Claude helper with no model, no account and no container

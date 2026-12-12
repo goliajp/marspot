@@ -478,7 +478,8 @@ pub fn render(s: &Settings, existing: &str) -> String {
         }
     }
     for k in KEYS {
-        if !written.contains(k) {
+        // an undecided credits line stays absent: only a choice is written
+        if !written.contains(k) && !(*k == "sched.credits" && s.sched.credits == SchedCredits::Undecided) {
             out.push_str(&format!("{k} = {}\n", value_of(s, k)));
         }
     }
@@ -681,7 +682,7 @@ reclaim.enabled = true
     fn a_fresh_file_explains_itself() {
         let out = render(&Settings::default(), "");
         assert!(out.starts_with("# marspot settings"), "{out}");
-        for k in KEYS {
+        for k in KEYS.iter().filter(|k| **k != "sched.credits") {
             assert!(out.contains(k), "missing {k}:\n{out}");
         }
         assert_eq!(parse(&out), Settings::default());

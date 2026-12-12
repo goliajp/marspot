@@ -1,4 +1,4 @@
-//! `sched.credits = last`: a codex pane on an account whose week is used
+//! `sched.credits = last` or undecided: a codex pane on an account whose week is used
 //! up moves to an account that still has plan allowance, told a minute
 //! ahead (`stop_paying_timed`).
 //!
@@ -141,7 +141,7 @@ impl StopPaying {
     ) -> Option<Order> {
         let Mover { sid, from, need } = m;
         self.last_now = now;
-        let on = accts.iter().find(|a| a.profile == from).filter(|_| mode == SchedCredits::Last);
+        let on = accts.iter().find(|a| a.profile == from).filter(|_| mode.moves_off_paying());
         let Some((a, reason)) = on.and_then(|a| Some((a, a.leave_reason(now)?))) else {
             self.held.remove(&sid);
             return None;

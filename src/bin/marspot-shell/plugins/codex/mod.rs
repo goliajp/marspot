@@ -17,6 +17,7 @@
 mod account;
 mod alloc;
 mod alloc_decide;
+mod alloc_model_cost;
 mod alloc_per_point;
 mod alloc_rebuild;
 mod alloc_rollout;

@@ -41,7 +41,7 @@ fn text(m: Msg) -> &'static str {
             "Claude Codeの設定にステータスラインを追加します。既存の設定は引き継がれ、オフにすると元に戻ります"
         }
         Msg::CostClaudeCodeGuardModel => "ペインで入力した/modelは送信前に確認し、プログラムが送る/modelは送信しません",
-        Msg::CostCodexSchedCredits => "「最後に使う」では週の枠を使い切ったアカウントのペインを、知らせてから1分後にプラン枠の残るアカウントへ移します。他の2つは今は移しません",
+        Msg::CostCodexSchedCredits => "未選択か「最後に使う」：週の枠を使い切ったペインを1分前に知らせてプラン枠の残る先へ移します。未選択ではcreditsにhelperを置きません",
         Msg::CostClaudeCodeSchedProfile => "確認しながら段階的に有効化。切り替えは1分前に知らせ、会話を読み直します。積極的なほど切り替えが増え、Fable枠の失効が減ります",
         Msg::CostWheelSpeed => "速いほど少ない操作で届きますが、行き過ぎやすくなります",
 

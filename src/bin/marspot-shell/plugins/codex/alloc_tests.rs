@@ -94,7 +94,7 @@ fn codex_rollout_rate_limits_reading_is_parsed() {
     assert_eq!(notes[0], Note::Limits { at: NOW, week: Some((0.37, NOW + 40 * H)), balance: Some(100.0), cap: None, tokens });
     let Note::Used { at, tokens } = notes[1] else { panic!("{notes:?}") };
     assert_eq!((at, tokens), (NOW, CxTokens { input: 23943, cached: 23808, output: 49 }));
-    assert!(tokens.weeks() > 0.0 && tokens.weeks() < 1e-4, "{}", tokens.weeks());
+    assert!(tokens.dollars() > 0.0 && tokens.dollars() < 0.1, "{}", tokens.dollars());
     assert_eq!(CxTokens::parse(&tokens.words()), Some(tokens));
     let no_limits = tokens_line(NOW, 1.0, NOW).replace(r#""rate_limits":{"limit_id""#, r#""rate_limits":null,"x":{"limit_id""#);
     assert!(matches!(notes_of(&no_limits)[..], [Note::Used { .. }]), "{:?}", notes_of(&no_limits));

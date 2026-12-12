@@ -48,7 +48,7 @@ fn text(m: Msg) -> &'static str {
         Msg::CostClaudeCodeSchedProfile => {
             "checked steps; a switch comes a minute after its notice; freer wastes less Fable"
         }
-        Msg::CostCodexSchedCredits => "last resort moves a pane off a used-up week to an account with plan left, a minute after telling it; the others move nothing yet",
+        Msg::CostCodexSchedCredits => "no choice or last resort: a pane leaves a used-up week for plan left, told a minute ahead; no choice puts no helper on credits",
         Msg::CostWheelSpeed => "faster gets there in fewer flicks and overshoots in one",
 
         Msg::MenuCopy => "Copy",
