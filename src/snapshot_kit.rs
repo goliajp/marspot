@@ -306,7 +306,7 @@ fn baseline_for(path: &std::path::Path) -> std::path::PathBuf {
     if v.is_file() { v } else { path.to_path_buf() }
 }
 
-fn encode_png(path: &std::path::Path, rgba: &[u8], w_px: u32, h_px: u32) {
+pub(crate) fn encode_png(path: &std::path::Path, rgba: &[u8], w_px: u32, h_px: u32) {
     let file = std::fs::File::create(path).expect("create png");
     let buf = std::io::BufWriter::new(file);
     let mut encoder = png::Encoder::new(buf, w_px, h_px);

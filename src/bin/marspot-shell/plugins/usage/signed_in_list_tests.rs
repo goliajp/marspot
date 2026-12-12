@@ -94,3 +94,19 @@ fn signed_in_flag_exits_without_side_effects() {
     assert!(!state.exists(), "the flag made the state directory");
     assert_eq!(tree(dir.path()), before);
 }
+
+/// `--signed-in` lists each agent's accounts 9 before 10.
+#[test]
+fn ten_after_nine_in_the_signed_in_list() {
+    let dir = TempDir::new("signed-in-twelve");
+    let home = dir.join("home");
+    for a in AGENTS {
+        for n in (1..=12).rev() {
+            let name = format!("{}-profile-{n}", crate::plugins::handoff::launch_flags::kind(a).home_name());
+            log_in(a, &home.join(name), &format!("a{n}"));
+        }
+    }
+    let listed: Vec<(String, u8)> = lines(&home).iter().map(|l| { let f: Vec<&str> = l.split('\t').collect(); (f[0].to_string(), f[1].parse().unwrap()) }).collect();
+    let want: Vec<(String, u8)> = AGENTS.iter().flat_map(|a| (1..=12).map(|n| (a.key().to_string(), n))).collect();
+    assert_eq!(listed, want);
+}
