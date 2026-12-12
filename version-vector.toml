@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1632"  # a codex number logged in to another account does not carry the last one's readings
+shell   = "0.7.1633"  # a new account's panes are priced at what a token costs on the measured accounts
 core    = "0.12.996"  # the credits row lights last resort while unset; an on-credits badge word
 session = "0.11.570"  # marspot-term: an unset sched.credits acts as last (not used by session)
