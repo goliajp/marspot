@@ -67,7 +67,9 @@ fn codex_resets(a: &CxAccount) -> Resets {
     Resets { five_hour: 0, week: reset("astra"), models }
 }
 
-/// Pick among the helper's candidate homes using the current provider wallet.
+/// Pick among the helper's candidate homes using the current provider
+/// wallet: the account whose credits run out first, where an end is
+/// known, then the one with the fewest helpers placed.
 pub(super) fn credit_profile(body: &str, homes: &[(u8, std::path::PathBuf)], model: Option<&str>, placed: &super::Placed, now: i64) -> Option<u8> {
     use marspot_agent::types::account::{Spend, Unit, Wallet};
     use crate::plugins::allocation::{allowance::STALE_S, room::same_model};
@@ -88,9 +90,22 @@ pub(super) fn credit_profile(body: &str, homes: &[(u8, std::path::PathBuf)], mod
         let wallet = Wallet::of_feed(raw.get("credits"), feed.generated_at, Unit::Credits, Spend::Auto)?;
         if wallet.enabled != Some(true) || wallet.spend != Spend::Auto || now.saturating_sub(wallet.observed_at) > STALE_S
             || !(wallet.unlimited == Some(true) || wallet.balance.is_some_and(|b| b > 0.0))
-            || wallet.cap.is_some_and(|c| c.reached == Some(true) || c.remaining_percent.is_some_and(|p| p <= 0.0) || c.reached_type.is_some()) {
+            || wallet.cap.as_ref().is_some_and(|c| c.reached == Some(true) || c.remaining_percent.is_some_and(|p| p <= 0.0) || c.reached_type.is_some()) {
             return None;
         }
-        Some((placed.count(*n), *n))
-    }).min().map(|(_, n)| n)
+        Some((known_end(&wallet).unwrap_or(i64::MAX), placed.count(*n), *n))
+    }).min().map(|(_, _, n)| n)
+}
+
+/// When the first of `w`'s lots with credits left ends, where the end
+/// was read from the provider or written by hand.  An end inferred from
+/// when the balance was first seen is only the latest it can be, and
+/// orders nothing.
+pub(super) fn known_end(w: &marspot_agent::types::account::Wallet) -> Option<i64> {
+    use marspot_agent::types::account::{Expiry, ExpirySource};
+    if !matches!(w.expiry_source, ExpirySource::Api | ExpirySource::Manual) {
+        return None;
+    }
+    let Expiry::Known(lots) = &w.lots else { return None };
+    lots.iter().filter(|l| l.bound != "latest" && l.amount > 0.0).map(|l| l.expires_at).min()
 }

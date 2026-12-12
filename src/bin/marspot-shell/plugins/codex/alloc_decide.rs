@@ -45,6 +45,9 @@ struct Pane<'a> {
     known: bool,
     /// Refused since its last good turn, after its codex started.
     refused: bool,
+    /// Its account's week is used up and its use is paid from credits;
+    /// read for the plan line and the notice only, its load still counts.
+    on_credits: bool,
 }
 
 impl Pane<'_> {
@@ -116,6 +119,9 @@ pub(super) fn decide(a: &mut CodexAlloc, snap: &Snapshot, log: &mut Log) -> Vec<
             wanting.push(Want { sid: s.panes[i].p.sid, from: s.panes[i].p.profile, to: t, why: why.word() });
         }
         moves.push(to.map(|(t, why)| format!("{}→P{t}({})", s.panes[i].p.sid, why.word())));
+        if s.panes[i].on_credits {
+            moves.push(Some(format!("{}@P{}:credits", s.panes[i].p.sid, s.panes[i].p.profile)));
+        }
         note_move(a, &s, i, to, inputs.as_ref(), log);
         tell.extend(heads_up(a, &s, i, log));
     }
@@ -131,6 +137,7 @@ pub(super) fn decide(a: &mut CodexAlloc, snap: &Snapshot, log: &mut Log) -> Vec<
 
 fn panes_of<'a>(a: &CodexAlloc, snap: &'a Snapshot) -> Vec<Pane<'a>> {
     let now = snap.now;
+    let accts = super::credits::accounts(snap, &a.limits, &a.credit_seen);
     snap.panes
         .iter()
         .map(|p| {
@@ -138,7 +145,8 @@ fn panes_of<'a>(a: &CodexAlloc, snap: &'a Snapshot) -> Vec<Pane<'a>> {
             let (f, n, known) = a.used.get(&p.sid).map_or(default_rate(class), |u| u.rate_or_default(now, class));
             let l = a.last.get(&p.sid);
             let refused = a.refusals.get(&p.sid).is_some_and(|r| r.at >= p.started_at && l.and_then(|l| l.done_at).is_none_or(|d| d < r.at));
-            Pane { p, f, n, known, refused }
+            let on_credits = accts.iter().any(|c| c.profile == p.profile && c.leave_reason(now).is_some());
+            Pane { p, f, n, known, refused, on_credits }
         })
         .collect()
 }
@@ -153,7 +161,7 @@ fn key_of(a: &CodexAlloc, snap: &Snapshot, panes: &[Pane]) -> u64 {
         a.limits.get(&ac.profile).map(|(at, used, renews)| (*at, used.to_bits(), *renews)).hash(&mut h);
     }
     for x in panes {
-        (x.p.sid, x.p.profile, x.p.idle, x.p.helper, x.p.restricted, x.refused, x.f.to_bits(), x.n.to_bits(), x.known).hash(&mut h);
+        (x.p.sid, x.p.profile, x.p.idle, x.p.helper, x.p.restricted, x.refused, x.f.to_bits(), x.n.to_bits(), x.known, x.on_credits).hash(&mut h);
     }
     h.finish()
 }
@@ -234,6 +242,9 @@ fn note_move(a: &mut CodexAlloc, s: &Scene, i: usize, to: Option<(u8, Why)>, inp
     let stuck = if out(s, x) && to.is_none() { stranded(&s.accounts, class_of(x.p)) } else { None };
     if let Some(st) = a.stranded.tell(sid, stuck) {
         let line = match st {
+            Stranded::AllOut { back_in_h } if x.on_credits => {
+                format!("sid={sid}: every codex account's week is out, the first back in {back_in_h:.1} h; it runs on P{}'s credits meanwhile", x.p.profile)
+            }
             Stranded::AllOut { back_in_h } => format!("sid={sid}: every codex account is out, the first back in {back_in_h:.1} h"),
             Stranded::RestrictedOut { back_in_h } => format!("sid={sid}: Spark is out on every codex account, back in {back_in_h:.1} h"),
         };

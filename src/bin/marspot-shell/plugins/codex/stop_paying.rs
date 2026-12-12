@@ -23,6 +23,7 @@ use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
 use marspot::settings::SchedCredits;
+use marspot::ui::strings::{t, Msg};
 
 use super::credits::{Acct, SPENT};
 use super::stop_paying_timed::Waiting;
@@ -93,6 +94,8 @@ pub(super) struct StopPaying {
     /// The time of the latest decision, which a refusal arriving between
     /// passes is dated by.
     last_now: i64,
+    /// Per pane running on paid credits, the account paying for it.
+    pub(super) on_credits: IdMap<u64, u8>,
 }
 
 pub(super) type Log = Vec<(&'static str, String)>;
@@ -233,6 +236,35 @@ impl StopPaying {
             ));
             false
         });
+    }
+
+    /// Note which of `panes` (session id, account) run on paid credits:
+    /// their account's week is used up and it still has credits, or is
+    /// seen spending them, whatever `sched.credits` says.  Each change is
+    /// a line of its own, apart from the week's readings.
+    pub(super) fn note_on_credits(&mut self, panes: &[(u64, u8)], accts: &[Acct], now: i64, log: &mut Log) {
+        self.on_credits.retain(|sid, _| panes.iter().any(|(s, _)| s == sid));
+        for &(sid, on) in panes {
+            let paid = accts.iter().find(|a| a.profile == on).and_then(|a| Some((a, a.leave_reason(now)?)));
+            match (paid, self.on_credits.get(&sid).copied()) {
+                (Some((a, why)), was) if was != Some(on) => {
+                    self.on_credits.insert(sid, on);
+                    let balance = money(a.balance.map(|(_, b)| b));
+                    log.push(("quota.on_credits", format!("sid={sid} P{on} week=used_up renews={} balance={balance} why={why}", a.renews)));
+                }
+                (None, Some(was)) => {
+                    self.on_credits.remove(&sid);
+                    log.push(("quota.on_credits.ended", format!("sid={sid} was=P{was} now=P{on}")));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// `badge`, with the on-credits word after it while the pane runs on
+    /// paid credits.
+    pub(super) fn credits_noted(&self, sid: u64, badge: String) -> String {
+        if self.on_credits.contains_key(&sid) { format!("{badge} {}", t(Msg::BadgeCodexOnCredits)) } else { badge }
     }
 
     /// Forget panes that are gone and weeks that have renewed.

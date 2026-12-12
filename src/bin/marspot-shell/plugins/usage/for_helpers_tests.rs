@@ -209,18 +209,69 @@ fn codex_helper_credit_fallback_requires_a_live_spendable_wallet() {
     };
     use marspot::settings::SchedCredits;
     let codex_helper = |mode: SchedCredits| Want { allow_credits: mode.places_on_credits(), ..Want::new(0.5, true) };
-    // explicit `last` keeps the credits placement
+    // `last`, and undecided as a file without the line or with an unknown word reads, use credits once every week is spent
     let helper = codex_helper(SchedCredits::Last);
-    let Pick::Account(paid) = choose_for(&helper, body) else { panic!("the helper could not use its credits") };
-    assert_eq!((paid.number, paid.stop_at), (1, None));
-    assert!(paid.past_stop.unwrap().contains("credits"));
-    // undecided, as a file without the line or with an unknown word reads, places nothing on credits
-    for mode in [SchedCredits::Undecided, SchedCredits::Hold] {
-        let Pick::NoAccount(r) = choose_for(&codex_helper(mode), body) else { panic!("{mode:?} placed a helper on credits") };
-        assert!(!r.is_empty(), "{mode:?}: the no-account answer names when the accounts recover");
+    for mode in [SchedCredits::Last, SchedCredits::Undecided] {
+        let Pick::Account(paid) = choose_for(&codex_helper(mode), body) else { panic!("{mode:?}: the helper could not use its credits") };
+        assert_eq!((paid.number, paid.stop_at), (1, None), "{mode:?}");
+        assert!(paid.past_stop.unwrap().contains("credits"), "{mode:?}");
     }
+    // an explicit `hold` still holds
+    let Pick::NoAccount(r) = choose_for(&codex_helper(SchedCredits::Hold), body) else { panic!("hold placed a helper on credits") };
+    assert!(!r.is_empty(), "hold: the no-account answer names when the accounts recover");
     assert!(matches!(choose_for(&Want { stop_at: Some(0.8), ..helper.clone() }, body), Pick::NoAccount(_)));
+    // an account with week left is preferred to credits, under either reading of the setting
     let plan = body.replace(r#""Codex 2","status":"rejected","utilization_7d":1"#, r#""Codex 2","status":"allowed","utilization_7d":0.1"#);
-    assert_eq!(number(&choose_for(&helper, &plan)), 2);
+    for mode in [SchedCredits::Last, SchedCredits::Undecided] {
+        let Pick::Account(week) = choose_for(&codex_helper(mode), &plan) else { panic!("{mode:?}: no account") };
+        assert_eq!(week.number, 2, "{mode:?}");
+        assert!(week.past_stop.as_ref().is_none_or(|t| !t.contains("credits")), "{mode:?}: placed on its week, not on credits");
+    }
+}
 
+/// A Codex helper goes on credits while every week is spent, and back to
+/// an account's week once that week renews.
+#[test]
+fn codex_helpers_go_back_to_the_week_once_it_renews() {
+    let body = |at: &str, one: &str| format!(r#"{{"generated_at":"1970-01-01T01:{at}Z","accounts":[
+        {{"name":"Codex 1",{one},"credits":{{"enabled":true,"balance":12,"spend":"auto"}}}},
+        {{"name":"Codex 2","status":"rejected","utilization_7d":1,"reset_7d":99999,"credits":{{"enabled":true,"balance":40,"spend":"auto"}}}}]}}"#);
+    let dir = marspot_term::test_env::TempDir::new("codex-helper-renewal");
+    let mut env = marspot_term::test_env::EnvGuard::new();
+    env.set("MARSPOT_STATE_DIR", dir.path());
+    let path = marspot::cc_usage::own_codex_feed_path();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let want = Want { allow_credits: marspot::settings::SchedCredits::Undecided.places_on_credits(), ..Want::new(0.5, true) };
+    let at = |text: &str, now: i64| {
+        std::fs::write(&path, text).unwrap();
+        let a = codex_accounts(&[1, 2], marspot::cc_usage::parse_codex(text), now);
+        let scene = rooms_scene(&a.rooms, &a.resets, Some("astra"), now);
+        choose(Agent::Codex, &homes(2), &a, &scene, Some("astra"), &want, &mut Placed::default(), now, None)
+    };
+    // both weeks spent, Codex 1's until 4000: on credits
+    let spent = body("00:00", r#""status":"rejected","utilization_7d":1,"reset_7d":4000"#);
+    let Pick::Account(paid) = at(&spent, 3600) else { panic!("no account while both are on credits") };
+    assert!(paid.past_stop.as_ref().is_some_and(|t| t.contains("credits")), "{paid:?}");
+    // the reading after Codex 1's renewal: the new helper goes on its week
+    let renewed = body("08:20", r#""status":"allowed","utilization_7d":0.01,"reset_7d":608800"#);
+    let Pick::Account(week) = at(&renewed, 4100) else { panic!("no account after the renewal") };
+    assert_eq!(week.number, 1);
+    assert!(week.past_stop.as_ref().is_none_or(|t| !t.contains("credits")), "{week:?}");
+}
+
+/// Between two accounts both on credits, the one whose credits end first
+/// takes the helper, where that end was read; an end inferred from the
+/// first sighting (`bound: latest`) orders nothing.
+#[test]
+fn codex_helpers_on_credits_take_the_known_end_first() {
+    let lots = |one: &str, two: &str, source: &str| format!(r#"{{"generated_at":"1970-01-01T01:00:00Z","accounts":[
+        {{"name":"Codex 1","status":"rejected","utilization_7d":1,"credits":{{"enabled":true,"balance":12,"spend":"auto","lots":[{one}],"expiry_source":"{source}"}}}},
+        {{"name":"Codex 2","status":"rejected","utilization_7d":1,"credits":{{"enabled":true,"balance":12,"spend":"auto","lots":[{two}],"expiry_source":"{source}"}}}}]}}"#);
+    let lot = |at: i64, bound: &str| format!(r#"{{"amount":12,"expires_at":{at},"bound":"{bound}"}}"#);
+    let pick = |text: &str| codex::credit_profile(text, &homes(2), Some("astra"), &Placed::default(), 3600);
+    assert_eq!(pick(&lots(&lot(9_000_000, "exact"), &lot(5_000_000, "exact"), "api")), Some(2), "Codex 2's credits end first");
+    assert_eq!(pick(&lots(&lot(5_000_000, "exact"), &lot(9_000_000, "exact"), "manual")), Some(1));
+    assert_eq!(pick(&lots(&lot(9_000_000, "latest"), &lot(5_000_000, "latest"), "inferred")), Some(1), "an inferred end orders nothing");
+    assert_eq!(pick(&lots(&lot(9_000_000, "exact"), &lot(5_000_000, "exact"), "inferred")), Some(1), "nor does an inferred source");
+    assert_eq!(pick(&lots(&lot(9_000_000, "exact"), &lot(5_000_000, "latest"), "api")), Some(1), "a known end goes before an unknown one");
 }

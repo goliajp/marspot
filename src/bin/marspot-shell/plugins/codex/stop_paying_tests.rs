@@ -227,3 +227,54 @@ fn the_old_accounts_next_balance_is_logged_once() {
     s.follow_afters(&later, NOW + 400, &mut log);
     assert!(log.is_empty(), "once");
 }
+
+/// With every week used up a paying pane stays on its credits; once
+/// another account's week renews, the pane goes back onto that week,
+/// with the setting unset as with `last`.
+#[test]
+fn a_pane_on_credits_goes_back_to_a_week_that_renews() {
+    for mode in [LAST, SchedCredits::Undecided] {
+        let mut s = StopPaying::default();
+        let mut log = Log::new();
+        let all_out = vec![acct(1, 1.0, false), acct(2, 1.0, true)];
+        assert_eq!(s.decide(mode, &all_out, NOW, mv(487, 2), || panic!("not asked"), &mut log), None, "{mode:?}");
+        let renewed = vec![Acct { week_used: 0.0, renews: NOW + 7 * 24 * H, at: NOW + 50, ..acct(1, 0.0, false) }, acct(2, 1.0, true)];
+        let o = s.decide(mode, &renewed, NOW + 60, mv(487, 2), ok, &mut log).expect("ordered once the week renewed");
+        assert_eq!((o.from, o.to), (2, 1), "{mode:?}");
+    }
+}
+
+/// A pane on an account whose week is used up and which has credits is
+/// said to run on credits, once, apart from the week; and said to end
+/// when it is on a week again.
+#[test]
+fn a_pane_on_credits_is_said_apart_from_the_week() {
+    let mut s = StopPaying::default();
+    let mut log = Log::new();
+    s.note_on_credits(&[(487, 2), (9, 1)], &fleet(), NOW, &mut log);
+    s.note_on_credits(&[(487, 2), (9, 1)], &fleet(), NOW + 60, &mut log);
+    assert_eq!(log, [("quota.on_credits", format!("sid=487 P2 week=used_up renews={} balance=46434.38 why=paying", NOW + 45 * H))]);
+    assert_eq!(s.on_credits.get(&487), Some(&2));
+    assert!(!s.on_credits.contains_key(&9), "a pane on a week left is on that week");
+    log.clear();
+    s.note_on_credits(&[(487, 1), (9, 1)], &fleet(), NOW + 120, &mut log);
+    assert_eq!(log, [("quota.on_credits.ended", "sid=487 was=P2 now=P1".to_string())]);
+    assert!(s.on_credits.is_empty());
+    // an account used up with nothing left to pay from runs nothing on credits
+    let broke = vec![Acct { balance: Some((NOW, 0.0)), ..acct(2, 1.0, false) }];
+    s.note_on_credits(&[(487, 2)], &broke, NOW + 180, &mut log);
+    assert!(s.on_credits.is_empty());
+}
+
+/// The badge of a pane running on credits says so after the profile and
+/// model; a pane on its week keeps its badge as it is.
+#[test]
+fn a_pane_on_credits_says_so_on_its_badge() {
+    use marspot::ui::strings::{t, Msg};
+    let mut p = super::CodexPlugin::new();
+    p.paying.note_on_credits(&[(487, 2), (9, 1)], &fleet(), NOW, &mut Log::new());
+    assert_eq!(p.hinted(487, "P2@codex".into()), format!("P2@codex {}", t(Msg::BadgeCodexOnCredits)));
+    assert_eq!(p.hinted(9, "P1@codex".into()), "P1@codex");
+    p.paying.note_on_credits(&[(487, 1), (9, 1)], &fleet(), NOW + 60, &mut Log::new());
+    assert_eq!(p.hinted(487, "P1@codex".into()), "P1@codex", "the word goes once the pane is back on a week");
+}
