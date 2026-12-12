@@ -192,3 +192,65 @@ fn signed_in_a_claude_address_without_a_stored_login_is_not_signed_in() {
     assert_eq!(who(Agent::Claude, &ten), Some("ten".into()));
     assert_eq!(numbers(handoff::signed_in(Agent::Claude)), [9, 10]);
 }
+
+/// A Claude profile whose `.claude.json` has no `oauthAccount` is not
+/// logged in, whatever else the file holds; the same file written again
+/// with one counts from the next question on.
+#[test]
+fn signed_in_a_claude_config_counts_only_with_its_oauth_account() {
+    let (dir, _env) = home("signed-in-claude-oauth");
+    let (nine, ten) = (profile(&dir, Agent::Claude, 9), profile(&dir, Agent::Claude, 10));
+    log_in(Agent::Claude, &nine, "nine");
+    log_in(Agent::Claude, &ten, "ten");
+    std::fs::write(ten.join(".claude.json"), "{\n  \"numStartups\": 3,\n  \"userID\": \"abc\"\n}\n").unwrap();
+    assert_eq!(who(Agent::Claude, &ten), None);
+    assert_eq!(numbers(handoff::signed_in(Agent::Claude)), [9]);
+    assert_eq!(own(Agent::Claude, Some(9)), [9]);
+    assert_eq!(offered(Agent::Codex, Agent::Claude), [9]);
+    for _ in 0..3 {
+        assert_eq!(number(&picked(Agent::Claude)), Some(9));
+    }
+    let named = handoff::named(Agent::Claude, 10).expect_err("P10 is not logged in");
+    assert!(named.contains("P10 is not logged in") && named.contains("log in first"), "{named}");
+    log_in(Agent::Claude, &ten, "ten");
+    assert_eq!(numbers(handoff::signed_in(Agent::Claude)), [9, 10]);
+    assert_eq!(own(Agent::Claude, None), [9, 10]);
+    assert_eq!(offered(Agent::Codex, Agent::Claude), [9, 10]);
+    assert_eq!(handoff::named(Agent::Claude, 10), Ok(ten));
+}
+
+/// Accounts come and go while marspot runs: nine logged in, a tenth
+/// whose login comes later, one from the middle removed, then twelve.
+/// Every list follows at the next question, 9 before 10 before 11, and
+/// a removed account is neither offered nor picked nor taken by number.
+#[test]
+fn signed_in_accounts_added_and_removed_are_followed_without_a_restart() {
+    let (dir, _env) = home("signed-in-grow");
+    let check = |a: Agent, want: &[u8], step: &str| {
+        assert_eq!(numbers(handoff::signed_in(a)), want, "{a:?} {step}");
+        assert_eq!(own(a, None), want, "{a:?} {step}: switch rows");
+        for from in a.others() {
+            assert_eq!(offered(from, a), want, "{from:?} hands off to {a:?} {step}");
+        }
+        for _ in 0..4 {
+            let n = number(&picked(a));
+            assert!(n.is_some_and(|n| want.contains(&n)), "{a:?} {step}: a helper went to {n:?}");
+        }
+    };
+    for a in ALL {
+        for n in 1..=9 {
+            log_in(a, &profile(&dir, a, n), &format!("a{n}"));
+        }
+        check(a, &[1, 2, 3, 4, 5, 6, 7, 8, 9], "nine, P10 not logged in");
+        log_in(a, &profile(&dir, a, 10), "a10");
+        check(a, &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10], "ten");
+        std::fs::remove_dir_all(profile(&dir, a, 5)).unwrap();
+        check(a, &[1, 2, 3, 4, 6, 7, 8, 9, 10], "P5 removed");
+        assert!(handoff::named(a, 5).expect_err("P5 is gone").contains("no account P5"), "{a:?}");
+        for n in [11, 12] {
+            log_in(a, &profile(&dir, a, n), &format!("a{n}"));
+        }
+        check(a, &[1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12], "twelve");
+        assert_eq!(handoff::named(a, 12), Ok(profile(&dir, a, 12)), "{a:?}");
+    }
+}
