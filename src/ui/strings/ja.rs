@@ -41,7 +41,7 @@ fn text(m: Msg) -> &'static str {
             "Claude Codeの設定にステータスラインを追加します。既存の設定は引き継がれ、オフにすると元に戻ります"
         }
         Msg::CostClaudeCodeGuardModel => "ペインで入力した/modelは送信前に確認し、プログラムが送る/modelは送信しません",
-        Msg::CostCodexSchedCredits => "未選択か「最後に使う」：週の枠を使い切ったペインを1分前に知らせてプラン枠の残る先へ移します。未選択ではcreditsにhelperを置きません",
+        Msg::CostCodexSchedCredits => "未選択も「最後に使う」：どのアカウントにも週の枠が無い時だけcreditsを使い、枠が戻れば1分前に知らせて移します",
         Msg::CostClaudeCodeSchedProfile => "確認しながら段階的に有効化。切り替えは1分前に知らせ、会話を読み直します。積極的なほど切り替えが増え、Fable枠の失効が減ります",
         Msg::CostWheelSpeed => "速いほど少ない操作で届きますが、行き過ぎやすくなります",
 
@@ -209,6 +209,7 @@ fn text(m: Msg) -> &'static str {
         Msg::BadgeCodexCustomCommand => "⚠ カスタム引数のため切り替えなし",
         Msg::BadgeCodexStateUnknown => "⚠ セッション状態不明のため切り替えなし",
         Msg::BadgeCodexSwitching => "⚠ 切り替え中",
+        Msg::BadgeCodexOnCredits => "credits使用中",
         Msg::BadgeCodexNotTracked => "⚠ セッション未追跡のため切り替えなし",
         Msg::BadgeCodexThreadUnknown => "⚠ 会話のIDが不明のため切り替えなし（新しい会話も始めません）",
         Msg::BadgeCodexWaitingRelease => "旧アカウントの解放待ち",

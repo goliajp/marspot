@@ -186,3 +186,23 @@ fn codex_alloc_refusal_older_than_the_last_is_not_new() {
     a.observe(&s);
     assert_eq!(rows(&w.dir, "refused").len(), 17, "turn 1 heard late from the peerbus");
 }
+
+/// A pane whose account's week is used up and has credits is shown in
+/// the plan as running on credits, apart from where it would move; with
+/// every week out its notice says it runs on credits meanwhile.
+#[test]
+fn codex_alloc_plan_says_a_pane_runs_on_credits() {
+    let w = world("codex-alloc-on-credits");
+    append(&w.rollout, &[tokens_line(NOW - 60, 100.0, NOW + 40 * H)]);
+    let mut a = CodexAlloc::new(w.dir.clone());
+    let (log, _) = a.observe(&snap(&w, NOW, false));
+    assert_eq!(plans(&log), ["7→P2(out) 7@P1:credits"]);
+    let mut all_out = snap(&w, NOW + 120, false);
+    all_out.accounts[1].week_used = 1.0;
+    all_out.accounts[1].measured_at = NOW + 60;
+    let (log, _) = a.observe(&all_out);
+    assert_eq!(plans(&log), ["7@P1:credits"]);
+    let notices: Vec<&str> = log.iter().filter(|(t, _)| *t == "codex.alloc.notice").map(|(_, l)| l.as_str()).collect();
+    assert_eq!(notices.len(), 1, "{log:?}");
+    assert!(notices[0].starts_with("sid=7: every codex account's week is out") && notices[0].ends_with("it runs on P1's credits meanwhile"), "{}", notices[0]);
+}

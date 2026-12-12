@@ -48,7 +48,7 @@ fn text(m: Msg) -> &'static str {
         Msg::CostClaudeCodeSchedProfile => {
             "checked steps; a switch comes a minute after its notice; freer wastes less Fable"
         }
-        Msg::CostCodexSchedCredits => "no choice or last resort: a pane leaves a used-up week for plan left, told a minute ahead; no choice puts no helper on credits",
+        Msg::CostCodexSchedCredits => "last resort, also unset: credits only once no account has week left; a pane on them leaves for plan left, told a minute ahead",
         Msg::CostWheelSpeed => "faster gets there in fewer flicks and overshoots in one",
 
         Msg::MenuCopy => "Copy",
@@ -217,6 +217,7 @@ fn text(m: Msg) -> &'static str {
         Msg::BadgeCodexCustomCommand => "⚠ custom command line, not switched",
         Msg::BadgeCodexStateUnknown => "⚠ session state unknown, not switched",
         Msg::BadgeCodexSwitching => "⚠ already switching",
+        Msg::BadgeCodexOnCredits => "on credits",
         Msg::BadgeCodexNotTracked => "⚠ session not tracked yet, not switched",
         Msg::BadgeCodexThreadUnknown => "⚠ conversation id not known, not switched (no new conversation started)",
         Msg::BadgeCodexWaitingRelease => "waiting for the old account to let go",

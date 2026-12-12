@@ -178,6 +178,7 @@ pub const ALL: &[Msg] = &[
     Msg::BadgeCodexCustomCommand,
     Msg::BadgeCodexStateUnknown,
     Msg::BadgeCodexSwitching,
+    Msg::BadgeCodexOnCredits,
     Msg::BadgeCodexNotTracked,
     Msg::BadgeCodexThreadUnknown,
     Msg::BadgeCodexWaitingRelease,

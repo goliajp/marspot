@@ -257,6 +257,7 @@ pub enum Msg {
     BadgeCodexCustomCommand,
     BadgeCodexStateUnknown,
     BadgeCodexSwitching,
+    BadgeCodexOnCredits,
     BadgeCodexNotTracked,
     BadgeCodexThreadUnknown,
     BadgeCodexWaitingRelease,

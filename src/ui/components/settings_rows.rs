@@ -207,7 +207,7 @@ impl Row {
             },
             Row::SchedCredits => Control::Segmented {
                 options: CREDITS_LABELS,
-                chosen: CREDITS_CHOICES.iter().position(|c| *c == s.sched.credits).unwrap_or(usize::MAX),
+                chosen: CREDITS_CHOICES.iter().position(|c| *c == s.sched.credits.in_force()).unwrap_or(usize::MAX),
             },
             Row::InstallCli(i) => Control::Segmented {
                 options: CONSENT_LABELS,
