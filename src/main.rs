@@ -870,7 +870,7 @@ fn bench_pty(spec: &str, feed: bool) {
 /// frame after a core boot costs.
 ///
 /// Every other render bench warms up first: `bench_metal_render`
-/// renders five throwaway frames precisely so the glyph atlas and the
+/// renders throwaway frames for at least 100 ms so the glyph atlas and the
 /// GPU caches are hot before the stopwatch starts.  That is the right
 /// call for a steady-state gate, and it is why no measurement in this
 /// repo has ever covered the frame that actually hurts — the one a
@@ -1092,9 +1092,17 @@ fn bench_metal_render(arg: &str) {
 
     // The bench harness is one window, so one of these.
     let mut wr = WindowRender::new();
-    // Warm-up: 5 iters fill char_cache + atlas + GPU caches.
-    for _ in 0..5 {
+    // Warm-up, by time rather than by count.  The first frames fill the
+    // glyph caches, and for some milliseconds after that a frame can
+    // still take twice its steady time waiting on the GPU (on the bench
+    // machine: up to 14 frames of ~440 µs against ~195 µs, all within
+    // the first 14 ms).  Timed, they decide whether the p99 of 1000
+    // lands on the steady tail or on them.
+    let warm = std::time::Instant::now();
+    let mut warm_iters = 0;
+    while warm_iters < 5 || warm.elapsed() < std::time::Duration::from_millis(100) {
         renderer.render_layout_to_texture(&mut wr, &target, &layout, views, &[], 0);
+        warm_iters += 1;
     }
 
     let mut samples: Vec<u64> = Vec::with_capacity(n as usize);
