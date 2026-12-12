@@ -181,12 +181,15 @@ pub fn kill9(pid: i32) {
 /// [`kill9`], then wait until the process is gone.  A SIGKILL only
 /// marks the process: one with a thread inside an uninterruptible wait
 /// exits when that wait ends, and until then its pid answers and its
-/// listening socket still takes connections.
+/// listening socket still takes connections.  While it exits,
+/// `proc_pidinfo` already answers nothing for it, yet its descriptors
+/// are still open (a session process still holds its directory's lock);
+/// only a zombie has closed them all.
 pub fn kill9_gone(pid: i32) {
     kill9(pid);
     let deadline = Instant::now() + Duration::from_secs(10);
     // gone, or a zombie its new parent has not reaped yet
-    while alive(pid) && marspot_term::platform::pid_start_us(pid).is_some() {
+    while alive(pid) && !marspot_proc::zombies().iter().any(|z| z.pid == pid) {
         assert!(Instant::now() < deadline, "pid {pid} still runs 10 s after its SIGKILL");
         std::thread::sleep(Duration::from_millis(5));
     }
