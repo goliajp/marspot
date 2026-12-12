@@ -15,6 +15,9 @@ const H: i64 = 3_600;
 #[path = "limit_panel_turns.rs"]
 mod turns;
 
+#[path = "limit_panel_credits.rs"]
+mod credits;
+
 /// claude's input box, the panel closed.
 const COMPOSER: &str = "────────────\n❯ \n────────────\n  ? for shortcuts\n";
 

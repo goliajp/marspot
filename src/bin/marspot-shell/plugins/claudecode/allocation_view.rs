@@ -241,7 +241,12 @@ impl View {
     /// one that would not, but still names it when nothing else is open,
     /// and a pass of refused panes then all land on an account at its
     /// last percent that refuses them within a minute (2026-12-10: eleven
-    /// panes off P11, to P1, to P6, to P12 in three minutes).
+    /// panes off P11, to P1, to P6, to P12 in three minutes).  Holding
+    /// for that is waiting for the pane's own account, so it holds only
+    /// while that account takes the pane again within `MUST_LAST_H`;
+    /// shut for longer, the pane goes where it lasts longest
+    /// (`outlasting`) rather than stay where nothing answers it for days
+    /// (2026-12-12: pane 479 held on P6, shut for six days).
     pub(super) fn must_move(&self, rooms: &[(u8, Room)], sid: u64, from: u8, class: Class) -> (Move, Option<Inputs>) {
         let inputs = self.inputs(rooms, sid, from, class, MUST_LAST_H);
         let plan = inputs.plan();
@@ -256,7 +261,7 @@ impl View {
             }
         }
         let others: Vec<Quant> = inputs.accounts.iter().filter(|q| q.id != from).cloned().collect();
-        let why = if let Some(to) = unread_last(rooms, from, class) {
+        let why = if let Some(to) = strand::unread_last(rooms, from, class).or_else(|| self.outlasting(&inputs, from)) {
             return (Move::To(to), None);
         } else if others.is_empty() {
             NOWHERE
@@ -275,7 +280,7 @@ impl View {
         let inputs = self.inputs(rooms, sid, from, class, MUST_LAST_H);
         let picked = match waste::pick(&inputs.accounts, &inputs.loads, inputs.mover, Some(from), inputs.kappa, MUST_LAST_H, &self.rule.params(), |_| true) {
             Some(to) => Some((to, Some(inputs))),
-            None => unread_last(rooms, from, class).map(|to| (to, None)),
+            None => strand::unread_last(rooms, from, class).map(|to| (to, None)),
         };
         match self.routed(rooms, "badge", sid, from, class, model, picked.as_ref().map(|p| p.0)) {
             Some(Move::To(to)) => Some((to, None)),
@@ -324,16 +329,6 @@ fn carried_by(i: &Inputs, to: u8, horizon_h: f64) -> bool {
     !short(&with, m.class) && [Class::Plain, Class::Restricted].into_iter().all(|c| load.of(c) <= EPS || short(&without, c) || !short(&with, c))
 }
 
-/// An account the feed covers but gives no reading of what bounds a
-/// pane of `class` (its week, or for a Fable pane its Fable cap), and
-/// that has not refused it: the core cannot weigh it, so it ranks after
-/// every account it can, ahead of staying on one that is out.
-fn unread_last(rooms: &[(u8, Room)], from: u8, class: Class) -> Option<u8> {
-    let model = (class == Class::Restricted).then_some(FABLE);
-    let unread: Vec<(u8, Room)> = rooms.iter().filter(|(p, r)| *p != from && *r != Room::Unknown && !r.known_for(model) && !r.refused_for(model)).cloned().collect();
-    super::quota::best_profile(&unread, from, model)
-}
-
 /// The class a pane is judged as, from the model it is judged as.
 pub(super) fn class_of_judged(model: Option<&str>) -> Class {
     if super::quota::needs_fable(model) { Class::Restricted } else { Class::Plain }
@@ -342,3 +337,6 @@ pub(super) fn class_of_judged(model: Option<&str>) -> Class {
 #[cfg(test)]
 #[path = "allocation_view_tests.rs"]
 mod tests;
+
+#[path = "allocation_view_strand.rs"]
+mod strand;

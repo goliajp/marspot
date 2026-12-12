@@ -197,3 +197,47 @@ fn sched_level2_value_measured_switch_is_its_rewrite_and_the_notice() {
     let i = input(&a, &p);
     assert!((switch_measured(&i, 0) - (p[0].rewrite + 0.002)).abs() < 1e-15);
 }
+
+/// 2026-12-12 11:25: P6 turned every model away with its week renewing in
+/// 138 hours, and its Fable pane 479 was valued off it at 0.007-0.05,
+/// below the switch of 0.0168, so it stayed where nothing answers it.
+/// Staying gets nothing done until the renewal: leaving is worth at least
+/// what P4, P11 or P12 carry of the pane and never less than the switch,
+/// under every way of valuing it.  A five-hour window shutting the same
+/// account for under `MUST_LAST_H` is valued as before.
+#[test]
+fn sched_level2_value_leaving_an_account_shut_for_days_is_worth_the_switch() {
+    let shut = |five: Option<crate::quota::FiveHour>, r: f64| {
+        let mut a = acct(6, r, 0.1, 138.0);
+        a.q.open = false;
+        a.q.five = five;
+        a
+    };
+    let fleet = || {
+        let mut p = vec![pane(479, 6, true, 0.021_559, 0.005_731)];
+        p.extend([pane(611, 4, true, 0.004_451, 0.004_371), pane(437, 4, false, 0.0, 0.006_532), pane(488, 11, false, 0.0, 0.011_526), pane(614, 12, false, 0.0, 0.009_760)]);
+        p
+    };
+    let others = [acct(4, 0.16, 0.175, 148.0), acct(11, 0.07, 0.225, 121.0), acct(12, 0.22, 0.25, 111.0)];
+    let p = fleet();
+    let week: Vec<_> = std::iter::once(shut(None, 0.0)).chain(others.iter().cloned()).collect();
+    for costs in Costs::ALL {
+        let i = input(&week, &p);
+        let all = best_by(&i, &flagged_by(&i, costs), costs);
+        let v = all.iter().find(|v| v.sid == 479).unwrap_or_else(|| panic!("{} {all:?}", costs.word()));
+        assert!(matches!(v.to, 4 | 11 | 12) && v.value > 0.0, "{}: {}", costs.word(), v.line());
+    }
+    // a five-hour window renewing in two hours: the pane waits for it as before
+    let five = Some(crate::quota::FiveHour { left: 0.0, renews_h: 2.0, full: crate::quota::FIVE_FULL });
+    let soon: Vec<_> = std::iter::once(shut(five, 0.5)).chain(others.iter().cloned()).collect();
+    // closed with half its week left and no five-hour window read: nothing
+    // says for how long, so it is valued as before too
+    let unexplained: Vec<_> = std::iter::once(shut(None, 0.5)).chain(others.iter().cloned()).collect();
+    for (accounts, costs) in [&soon, &unexplained].into_iter().flat_map(|a| Costs::ALL.into_iter().map(move |c| (a, c))) {
+        let i = input(accounts, &p);
+        let all = best_by(&i, &flagged_by(&i, costs), costs);
+        // the ways of valuing every pane value it, and only by J
+        assert!(!costs.every_pane() || all.iter().any(|v| v.sid == 479), "{}: {all:?}", costs.word());
+        all.iter().for_each(check);
+    }
+}
