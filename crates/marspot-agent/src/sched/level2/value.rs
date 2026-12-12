@@ -188,7 +188,7 @@ fn stranded_gain(input: &Input, quants: &[Quant], loads: &[Load], i: usize, to: 
     let p = &input.panes[i];
     let class = if p.restricted { Class::Restricted } else { Class::Plain };
     let here = quants.iter().find(|q| q.id == p.on).filter(|q| !q.accepts(class))?;
-    let shut = Some(here.back_in_h(class)).filter(|h| *h > MUST_LAST_H)?;
+    let shut = Some(here.back_in_h(class, Some(input.window_full))).filter(|h| *h > MUST_LAST_H)?;
     let k = quants.iter().position(|q| q.id == to)?;
     let m = Mover { class, rate: p.speed[0] + p.speed[1], tokens: None, fable: Some(p.speed[0]) };
     Some(m.rate * lasts_of(&quants[k], &loads[k], m).min(shut).clamp(0.0, DWELL_H))
