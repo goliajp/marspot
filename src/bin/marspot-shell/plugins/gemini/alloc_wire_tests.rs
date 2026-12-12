@@ -14,6 +14,8 @@ use super::*;
 use crate::observe::Proc;
 use crate::plugins::allocation::replay::{Why, replay};
 use crate::plugins::claudecode::allocation_events::{DAY, EventLog};
+use crate::plugins::handoff::Agent;
+use crate::plugins::usage::login_read::signed_in::fixture::{log_in, log_out};
 use crate::plugins::{Plugin, PluginError, pidtree, pty_op};
 
 const NOW: i64 = 1_795_600_800;
@@ -71,6 +73,7 @@ impl World {
             if n == 1 || (n == 2 && p2_holds) {
                 std::fs::write(chats.join(file_name(ID)), head(ID)).unwrap();
             }
+            log_in(Agent::Gemini, &root, &format!("g{n}"));
         }
         let mut env = EnvGuard::new();
         env.set("HOME", home.path()).set("MARSPOT_STATE_DIR", home.join("state"));
@@ -150,6 +153,26 @@ fn gemini_allocation_live_hands_off_where_the_target_does_not_hold_it() {
     let mut w = World::new("gemini-wire-handoff", false);
     assert_eq!(w.pass(AgentAllocation::Live), [(SID, "handoff.switch")]);
     assert!(w.rows("moved")[0].starts_with("to=P2 why=out via=handoff "));
+}
+
+/// A home nobody is logged in to is no target: the pane goes past it,
+/// and once its login is written it is one again, without a restart.
+#[test]
+fn gemini_allocation_live_never_moves_to_a_home_without_a_login() {
+    let mut w = World::new("gemini-wire-login", true);
+    log_out(Agent::Gemini, &w.home.join(".gemini-profile-2"));
+    assert_eq!(w.pass(AgentAllocation::Live), [(SID, "handoff.switch")]);
+    assert!(w.rows("moved")[0].starts_with("to=P3 why=out via=handoff "), "{}", w.rows("moved")[0]);
+    drop(w);
+
+    let mut w = World::new("gemini-wire-login-back", true);
+    let two = w.home.join(".gemini-profile-2");
+    log_out(Agent::Gemini, &two);
+    assert!(w.pass(AgentAllocation::DryRun).is_empty());
+    assert!(w.rows("would_move")[0].starts_with("to=P3 "), "{}", w.rows("would_move")[0]);
+    log_in(Agent::Gemini, &two, "g2");
+    assert_eq!(w.pass(AgentAllocation::Live), [(SID, "gemini.profile_switch")]);
+    assert!(w.rows("moved")[0].starts_with("to=P2 why=out via=resume "), "{}", w.rows("moved")[0]);
 }
 
 #[test]

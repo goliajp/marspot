@@ -110,10 +110,6 @@ pub(crate) fn handoff_homes_in(user_home: &Path) -> Vec<(u8, PathBuf)> {
     dirs
 }
 
-pub(crate) fn handoff_homes() -> Vec<(u8, PathBuf)> {
-    std::env::var_os("HOME").map(|h| handoff_homes_in(Path::new(&h))).unwrap_or_default()
-}
-
 /// Which profile a home is: `None` for the default one.  Resolved
 /// through symlinks, so a home that links to `.gemini-profile-1` reads
 /// as profile 1.
