@@ -200,4 +200,21 @@ mod tests {
         assert_eq!(filled(&fresh, home.path(), false).as_deref(), Some("gpt-5.5"));
         assert_eq!(late(&args(AgentKind::Gemini, None, false), 1, home.path(), "/w", false, false), None, "gemini is left as it was");
     }
+
+    /// A codex model asked for by name runs as asked, an older one too,
+    /// whatever the account last ran.
+    #[test]
+    fn helpers_codex_helper_keeps_an_older_model_asked_for() {
+        let home = marspot_term::test_env::TempDir::new("helper-model-codex-old");
+        let day = home.path().join("sessions/2026/12/12");
+        std::fs::create_dir_all(&day).unwrap();
+        std::fs::write(day.join("rollout-1.jsonl"), "{\"type\":\"turn_context\",\"payload\":{\"cwd\":\"/w\",\"model\":\"gpt-6.3-astra\"}}\n").unwrap();
+        let old = args(AgentKind::Codex, Some("gpt-6.2-astra"), false);
+        assert_eq!(late(&old, 1, home.path(), "/w", false, false), None, "asked is kept");
+        assert_eq!(early(&old, 1, false), None);
+        let acct = super::super::launch::test_account(&home.path().to_string_lossy());
+        let task = home.path().join("task.md");
+        let line = super::super::launch::run_script(AgentKind::Codex, &acct, old.model.as_deref(), &[], crate::plugins::handoff::launch_line::Resume::New, Some(&task)).unwrap();
+        assert!(line.contains(" -m gpt-6.2-astra"), "{line}");
+    }
 }

@@ -28,6 +28,8 @@ fn every_model_has_one_short_label() {
         (Kimi, "default", "kimi"),
         // gpt: version, then the first letter of each variant word
         (Codex, "gpt-6-astra", "gpt6a"),
+        (Codex, "gpt-6.3-astra", "gpt6.3a"),
+        (Codex, "gpt-6.2-sol", "gpt6.2s"),
         (Codex, "gpt-5.5-codex", "gpt5.5c"),
         (Codex, "gpt-5-codex-mini", "gpt5cm"),
         (Codex, "gpt-5.1-codex-max", "gpt5.1cx"),
