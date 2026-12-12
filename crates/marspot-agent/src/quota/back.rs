@@ -16,7 +16,7 @@ impl Quant {
     }
 
     fn window_spent(&self) -> bool {
-        self.f <= KAPPA_FABLE * FEED_STEP + EPS
+        !self.window_unread && self.f <= KAPPA_FABLE * FEED_STEP + EPS
     }
 
     /// Hours until this account, turning a pane of `class` away, takes

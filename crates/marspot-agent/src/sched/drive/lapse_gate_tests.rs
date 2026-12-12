@@ -92,11 +92,11 @@ fn sched_lapse_gate_a_resting_pane_whose_screen_moves_is_never_cut_however_much_
 }
 
 fn home() -> Quant {
-    Quant { id: 5, r: 0.57, f: KAPPA_FABLE, t: 163.0, tf: 163.0, open: true, stale: false, five: None }
+    Quant { id: 5, r: 0.57, f: KAPPA_FABLE, t: 163.0, tf: 163.0, open: true, stale: false, window_unread: false, five: None }
 }
 
 fn p11() -> Quant {
-    Quant { id: 11, r: 0.7, f: KAPPA_FABLE, t: 5.0, tf: 5.0, open: true, stale: false, five: None }
+    Quant { id: 11, r: 0.7, f: KAPPA_FABLE, t: 5.0, tf: 5.0, open: true, stale: false, window_unread: false, five: None }
 }
 
 fn pane(sid: u64, resting: bool) -> Pane {

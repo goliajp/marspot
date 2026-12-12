@@ -14,7 +14,7 @@ fn root(name: &str) -> PathBuf {
 fn reading(k: i64) -> (i64, [Quant; 2]) {
     let lost = 0.01 * k as f64 / 12.0;
     let h = k as f64 / 12.0;
-    let q = |id: u8, r: f64, t: f64| Quant { id, r: r - lost, f: r - lost, t: t - h, tf: t - h, open: true, stale: false, five: None };
+    let q = |id: u8, r: f64, t: f64| Quant { id, r: r - lost, f: r - lost, t: t - h, tf: t - h, open: true, stale: false, window_unread: false, five: None };
     (T0 + k * 300, [q(1, 0.8, 100.0), q(2, 0.6, 50.0)])
 }
 

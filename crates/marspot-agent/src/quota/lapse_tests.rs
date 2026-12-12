@@ -9,12 +9,12 @@ use crate::quota::{FIVE_FULL, FiveHour, KAPPA_FABLE};
 
 /// The account the pane works on: its week lasts its panes for days.
 fn home() -> Quant {
-    Quant { id: 5, r: 0.57, f: KAPPA_FABLE, t: 163.0, tf: 163.0, open: true, stale: false, five: None }
+    Quant { id: 5, r: 0.57, f: KAPPA_FABLE, t: 163.0, tf: 163.0, open: true, stale: false, window_unread: false, five: None }
 }
 
 /// The account whose week renews in five hours with `r` of it left.
 fn lapsing(r: f64, five: Option<FiveHour>) -> Quant {
-    Quant { id: 11, r, f: KAPPA_FABLE, t: 5.0, tf: 5.0, open: true, stale: false, five }
+    Quant { id: 11, r, f: KAPPA_FABLE, t: 5.0, tf: 5.0, open: true, stale: false, window_unread: false, five }
 }
 
 fn plain(rate: f64, tokens: Option<u64>) -> Mover {

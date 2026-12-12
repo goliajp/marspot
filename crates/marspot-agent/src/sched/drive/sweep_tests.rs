@@ -9,7 +9,7 @@ const NOW: i64 = 1_795_530_644;
 const OPEN: DayLeft = DayLeft { fleet: 16, rest: 8 };
 
 fn quant(id: u8, r: f64) -> Quant {
-    Quant { id, r, f: 0.5 * r, t: 100.0, tf: 100.0, open: true, stale: false, five: None }
+    Quant { id, r, f: 0.5 * r, t: 100.0, tf: 100.0, open: true, stale: false, window_unread: false, five: None }
 }
 
 fn room(r: f64) -> Room {
@@ -70,7 +70,7 @@ fn sched_drive_sweep_a_resting_move_waits_once_the_day_s_cap_is_used_up() {
 /// rule sends the plain ones to an account with week left.
 fn leaving(at: i64) -> today::Scene {
     let k = crate::quota::KAPPA_FABLE;
-    let accounts = vec![Quant { id: 1, r: 0.9, f: 0.0, t: 50.0, tf: 50.0, open: true, stale: false, five: None }, Quant { id: 2, r: 0.2, f: k, t: 100.0, tf: 100.0, open: true, stale: false, five: None }];
+    let accounts = vec![Quant { id: 1, r: 0.9, f: 0.0, t: 50.0, tf: 50.0, open: true, stale: false, window_unread: false, five: None }, Quant { id: 2, r: 0.2, f: k, t: 100.0, tf: 100.0, open: true, stale: false, window_unread: false, five: None }];
     let plain = |sid| today::Pane { profile: 2, ..pane(sid) };
     let fable = |sid| today::Pane { profile: 2, class: Class::Restricted, f: 0.003, n: 0.0, resting: false, ..pane(sid) };
     let panes = vec![plain(1), plain(2), fable(90), fable(91)];
@@ -119,7 +119,7 @@ fn sched_drive_today_counts_a_move_carried_out_and_never_one_held_back() {
 fn sched_drive_sweep_a_move_that_fills_a_rationed_stock_passes_the_day_s_cap() {
     use crate::quota::{FIVE_FULL, FiveHour};
     let five = FiveHour { left: FIVE_FULL, renews_h: 4.9, full: FIVE_FULL };
-    let rationed = Quant { id: 2, r: 1.0, f: 0.5, t: 13.6, tf: 13.6, open: true, stale: false, five: Some(five) };
+    let rationed = Quant { id: 2, r: 1.0, f: 0.5, t: 13.6, tf: 13.6, open: true, stale: false, window_unread: false, five: Some(five) };
     let desk = Desk { panes: vec![facts(600)], feed: vec![usage("a", 0.5), usage("b", 0.9)], rooms: vec![(1, room(0.5)), (2, room(0.9))], profiles: vec![(1, Some("a".into())), (2, Some("b".into()))], now: NOW, busy: 20.0, waste: true, ..Desk::default() };
     let decided = vec![Some((2, Why::Waste))];
     let scene = |to: Quant| today::Scene::new(NOW, vec![quant(1, 0.5), to], (0.0, 0.001), vec![pane(1)], false, 0);

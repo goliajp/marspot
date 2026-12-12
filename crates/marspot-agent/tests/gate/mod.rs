@@ -4,7 +4,7 @@ use marspot_agent::quota::{FIVE_FULL, FiveHour, Load, Quant};
 use std::time::Duration;
 
 pub fn accounts(n: u8) -> Vec<Quant> {
-    (0..n).map(|i| Quant { id: i, r: 0.1 + 0.05 * f64::from(i), f: 0.3, t: 10.0 + 9.0 * f64::from(i), tf: 20.0 + 5.0 * f64::from(i), open: true, stale: false, five: None }).collect()
+    (0..n).map(|i| Quant { id: i, r: 0.1 + 0.05 * f64::from(i), f: 0.3, t: 10.0 + 9.0 * f64::from(i), tf: 20.0 + 5.0 * f64::from(i), open: true, stale: false, window_unread: false, five: None }).collect()
 }
 
 /// Every fourth account behind a five-hour window renewing within

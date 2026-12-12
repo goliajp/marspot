@@ -75,7 +75,7 @@ impl Feed {
         let h = (now - self.at) as f64 / 3600.0;
         let stale = self.accounts_stale(now);
         let five = |q: &Quant| q.five.map(|w| crate::quota::FiveHour { renews_h: w.renews_h - h, ..w });
-        self.quants.iter().map(|q| Quant { t: q.t - h, tf: q.tf - h, stale: q.stale || stale, five: five(q), ..q.clone() }).collect()
+        self.quants.iter().map(|q| Quant { t: q.t - h, tf: q.tf - h, stale: q.stale || stale, window_unread: false, five: five(q), ..q.clone() }).collect()
     }
 }
 

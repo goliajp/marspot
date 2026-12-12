@@ -140,7 +140,7 @@ fn allocation_view_for_click_keeps_the_last_scans_panes() {
 /// renewing in under three minutes; the rest spent.
 fn herd_accounts() -> Vec<Quant> {
     let five = |renews_h: f64| Some(FiveHour { left: 0.0, renews_h, full: 0.29 });
-    let q = |id: u8, r: f64, f: f64, t: f64, open: bool, five: Option<FiveHour>| Quant { id, r, f, t, tf: t, open, stale: false, five };
+    let q = |id: u8, r: f64, f: f64, t: f64, open: bool, five: Option<FiveHour>| Quant { id, r, f, t, tf: t, open, stale: false, window_unread: false, five };
     vec![
         q(1, 0.01, 0.345, 5.213, true, None),
         q(2, 0.0, 0.18, 71.2, false, None),
@@ -258,7 +258,7 @@ fn allocation_view_refused_panes_go_only_where_they_last_with_the_panes_sent_bef
 fn allocation_view_refused_helpers_are_not_sent_to_an_account_at_its_last_percent() {
     let feed: Vec<CcAccount> = [1u8, 11].into_iter().map(|n| row(n, if n == 1 { "allowed" } else { "rejected" }, 0.5, NOW + 50 * 3600, 0.5)).collect();
     let (_, rooms) = scene(feed, Vec::new());
-    let q = |id: u8, r: f64, t: f64, open: bool| Quant { id, r, f: r, t, tf: t, open, stale: false, five: None };
+    let q = |id: u8, r: f64, t: f64, open: bool| Quant { id, r, f: r, t, tf: t, open, stale: false, window_unread: false, five: None };
     let helpers = [701u64, 702, 703, 704, 705];
     let panes: Vec<PaneRow> = helpers.iter().map(|sid| (*sid, 11, Class::Plain, 0.006, true)).collect();
     let view = View { accounts: vec![q(1, 0.01, 5.2, true), q(11, 0.4, 150.0, false)], b_f: 0.0, b_n: 0.03, panes, rest: IdMap::default(), rule: Rule::waste(0), tokens: IdMap::default(), fable: IdMap::default(), fixed: Vec::new(), left: IdMap::default(), spread: Vec::new() };
@@ -287,7 +287,7 @@ fn allocation_view_a_live_route_to_an_account_that_cannot_carry_the_pane_is_drop
     use marspot_agent::sched::level2::{Account, FLEET_PER_DAY, Input, Limits, NOTICES_PER_HOUR, plan};
     let feed: Vec<CcAccount> = [1u8, 3, 12].into_iter().map(|n| row(n, "allowed", 0.5, NOW + 50 * 3600, 0.5)).collect();
     let (_, rooms) = scene(feed, Vec::new());
-    let q = |id: u8, r: f64, t: f64, five: Option<FiveHour>| Quant { id, r, f: 0.0, t, tf: t, open: true, stale: false, five };
+    let q = |id: u8, r: f64, t: f64, five: Option<FiveHour>| Quant { id, r, f: 0.0, t, tf: t, open: true, stale: false, window_unread: false, five };
     let five = Some(FiveHour { left: 0.001, renews_h: 4.0, full: 0.29 });
     let view = View {
         accounts: vec![q(1, 0.0, 50.0, None), q(3, 0.6, 120.0, None), q(12, 0.3, 10.0, five)],
@@ -328,7 +328,7 @@ fn allocation_view_a_refused_fable_helper_goes_where_its_cap_is_unread() {
     feed[1].model_limits[0].util = None;
     let (_, rooms) = scene(feed, Vec::new());
     assert!(!rooms[1].1.known_for(Some(FABLE)) && rooms[1].1.known_for(None), "{:?}", rooms[1].1);
-    let q = |id: u8, r: f64, f: f64, open: bool| Quant { id, r, f, t: 50.0, tf: 50.0, open, stale: false, five: None };
+    let q = |id: u8, r: f64, f: f64, open: bool| Quant { id, r, f, t: 50.0, tf: 50.0, open, stale: false, window_unread: false, five: None };
     let view = View {
         accounts: vec![q(1, 0.5, 0.0, false), q(2, 0.8, 0.0, true)],
         b_f: 0.006,

@@ -22,7 +22,7 @@ use super::super::*;
 use marspot::settings::{AgentAllocation, Rebalance};
 use marspot_agent::sched::drive::gate::order_veto;
 use marspot_agent::sched::level2::exec::NOTICE_S;
-use marspot_agent::sched::level2::value::{DWELL_H, Valued};
+use marspot_agent::sched::level2::value::Valued;
 
 use super::super::countdown_glue::Gate;
 
@@ -78,12 +78,10 @@ impl ClaudecodePlugin {
             let status = host.pane_status(c.sid).ok().flatten();
             let since = self.rebalanced.get(&c.sid).map(|(at, _)| at.elapsed());
             let pane = self.resting(status.as_ref(), c.sid, &c.meta, result, false, since);
-            // the view's change is read back from the events, this run's moves from memory
-            let changed_at = view.left.get(&c.sid).map(|l| l.1).into_iter().chain(since.map(|d| now - d.as_secs() as i64)).max();
             let refused = plan.rooms().iter().find(|(n, _)| *n == v.to).is_none_or(|(_, r)| r.refused_for(c.model.as_deref()));
             let held = [
                 (refused, rebalance::Veto::RefusedThere),
-                (changed_at.is_some_and(|at| ((now - at) as f64) < DWELL_H * 3600.0), rebalance::Veto::Dwell),
+                (view.dwelling(c.sid, since.map(|d| now - d.as_secs() as i64), now), rebalance::Veto::Dwell),
                 (self.day_left.fleet == 0, rebalance::Veto::DayFull),
             ]
             .into_iter()

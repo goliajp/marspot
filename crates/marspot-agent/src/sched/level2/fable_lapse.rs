@@ -21,7 +21,7 @@ mod tests {
     use crate::quota::{KAPPA_FABLE, Quant};
 
     fn acc(r: f64, f: f64) -> Quant {
-        Quant { id: 1, r, f, t: 10.0, tf: 10.0, open: true, stale: false, five: None }
+        Quant { id: 1, r, f, t: 10.0, tf: 10.0, open: true, stale: false, window_unread: false, five: None }
     }
 
     /// One account starts the cycle with a full week and window.  Plain
