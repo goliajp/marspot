@@ -33,6 +33,16 @@ const DISTURB_PER_DAY: u8 = 4;
 /// Panes planned at pane level at most.
 pub const PANES_CAP: usize = 64;
 
+#[cfg(test)]
+thread_local! {
+    /// Set: `build` prices a pane's lost work as the planner before
+    /// `in_flight` did, its background work's length at its plain
+    /// speed, which is nothing where a pane has no background work.  Per
+    /// thread, so a test comparing the two plans leaves the tests beside
+    /// it alone.
+    pub static UNPRICED_CUT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// One pane as the scan read it.
 pub struct Row {
     pub sid: u64,
@@ -138,6 +148,10 @@ pub fn build(s: &Scan, rows: &[Row]) -> Built {
             disturb_left: DISTURB_PER_DAY,
             attended: r.attended,
         });
+        #[cfg(test)]
+        if UNPRICED_CUT.get() {
+            panes.last_mut().expect("pushed above").lost_work = speed[1] * f64::from(fp.background_s.unwrap_or(0)) / 3600.0;
+        }
     }
     Built { accounts, panes, young, pi: lim.pi(l1.pi), fleet_left: lim.fleet_per_day.saturating_sub(s.moved_today), stale_feed: s.stale_feed, outside }
 }

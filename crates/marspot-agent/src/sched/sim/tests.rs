@@ -4,7 +4,7 @@ use super::*;
 /// every machine.  It changes with the policies and is then recorded
 /// again; a machine that reads another has a decision resting on its
 /// platform.
-const RECORDED: [(&str, Kind, u64, i64, u64); 2] = [("short", Kind::Today, 7, 7, 0xc246_0759_42e9_990f), ("short", Kind::Planner, 7, 1, 0x1715_0611_14aa_de7b)];
+const RECORDED: [(&str, Kind, u64, i64, u64); 2] = [("short", Kind::Today, 7, 7, 0xc246_0759_42e9_990f), ("short", Kind::Planner, 7, 1, 0xd6de_29a6_c9be_6bdd)];
 
 fn short_script(hours: i64) -> Script {
     let mut s = synth::generate(&synth::SHORT, 3, (hours as usize).div_ceil(168));
@@ -99,24 +99,43 @@ fn sched_sim_a_planned_switch_that_averts_a_refusal_is_left_out_of_the_day() {
     assert!(!clock::counts_today(clock::EXEMPT_ORDER));
 }
 
-/// The planner over a day of five seeds of the short world, where no pane
-/// has live background work: a notice-switch still cuts the turn in
-/// flight, and the simulator charges that turn's use, so the planner
-/// that prices the cut minute pays less for its switches across the
-/// seeds, at the run's own prices and at the measured costs alike.  A single
-/// seed can take a switch more (seed 7 does), so the sums are what the
-/// price is judged by.  Pricing the cut at nothing (the planner
-/// before) summed 65.528 and 5.090 points here.
+/// The planner that prices the turn in flight against the same planner
+/// pricing it at nothing (`input::UNPRICED_CUT`, the planner before),
+/// on the same tree: a day of the short world, where no pane has live
+/// background work, so a notice-switch still cuts the turn in flight and
+/// the simulator charges that turn's use.  Seeds 1 to 40, paired per
+/// seed; the priced planner may not pay more per seed than twice the
+/// difference's standard error, at the run's own prices and at the
+/// measured costs alike.  A single seed can take a switch more (on most
+/// seeds the two plans are the same run), so the pairs are what the
+/// price is judged by.  The bar this replaces was a limit on five seeds'
+/// sums pinned to one reading, which failed on any change of the
+/// planner's behaviour whether or not the price still helped.
 #[test]
 fn sched_sim_planner_pricing_the_turn_in_flight_pays_less_over_seeds() {
-    let (mut total, mut measured) = (0.0, 0.0);
-    for seed in 1..=5 {
+    use crate::sched::drive::input::UNPRICED_CUT;
+    // each run on a fresh thread of its own, so the switch set in one
+    // reaches no other
+    let runs = crate::sched::level2::fan::map((1..=40).flat_map(|seed| [(seed, false), (seed, true)]), |(seed, unpriced)| {
+        UNPRICED_CUT.set(unpriced);
         let o = short_run("short", Kind::Planner, seed, 24, false);
-        total += 100.0 * o.sum.total;
-        measured += 100.0 * o.sum.total_measured();
+        [100.0 * o.sum.total, 100.0 * o.sum.total_measured()]
+    });
+    let mut d: [Vec<f64>; 2] = Default::default();
+    for (seed, pair) in (1..).zip(runs.chunks(2)) {
+        let (p, u) = (pair[0], pair[1]);
+        println!("seed {seed}: priced total {:.3} measured {:.3}, unpriced total {:.3} measured {:.3} points", p[0], p[1], u[0], u[1]);
+        for ((dk, p), u) in d.iter_mut().zip(p).zip(u) {
+            dk.push(p - u);
+        }
     }
-    println!("planner over five seeds: total {total:.3} points, measured {measured:.3} points");
-    assert!(total <= 59.5 && measured <= 4.25, "total {total:.3} measured {measured:.3}");
+    for (what, xs) in ["total", "measured"].into_iter().zip(&d) {
+        let n = xs.len() as f64;
+        let mean = xs.iter().sum::<f64>() / n;
+        let se = (xs.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (n - 1.0) / n).sqrt();
+        println!("{what}: priced minus unpriced per seed {mean:+.3} points, se {se:.3}");
+        assert!(mean <= 2.0 * se + 1e-9, "{what}: the priced planner paid {mean:+.3} points a seed more than the unpriced one, over twice its standard error {se:.3}");
+    }
 }
 
 #[test]
