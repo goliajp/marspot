@@ -4,7 +4,11 @@
 //!
 //! where `before` runs every pane where it is over the pane horizon,
 //! `after` runs the same with `p` switched to `b` at once, both without
-//! the switch's own charge, and `switch(p)` is that charge.  Measured
+//! the switch's own charge, and `switch(p)` is that charge.  A pane
+//! whose account turns it away now and takes it again only after
+//! `MUST_LAST_H` gets nothing done staying: `J(before) − J(after)` is
+//! then counted as at least what it gets done on `b` and never less
+//! than the switch (`stranded_gain`).  Measured
 //! (`Costs::Measured`), the charge is only what a switch was seen to
 //! cost: the rewrite of the conversation into the new account's cache
 //! (`Pane::rewrite`, fitted from the replies around recorded switches),
@@ -27,8 +31,8 @@
 use super::objective::{self, J, Params};
 use super::shadow::{self, Prices};
 use super::{Input, Sched};
-use crate::quota::choose::Mover;
-use crate::quota::{Class, EPS, Load, Quant};
+use crate::quota::choose::{MUST_LAST_H, Mover};
+use crate::quota::{Class, EPS, Load, Quant, lasts_of};
 use crate::sched::drive::spread::{self, Need};
 
 /// A pane moved this way stays at least this long, hours.
@@ -145,13 +149,7 @@ pub fn flagged_by(input: &Input, costs: Costs) -> Vec<(usize, Need, Vec<u8>)> {
             })
             .collect();
     }
-    let mut loads = vec![Load::default(); quants.len()];
-    for p in input.panes {
-        if let Some(k) = quants.iter().position(|q| q.id == p.on) {
-            loads[k].restricted += p.speed[0];
-            loads[k].plain += p.speed[1];
-        }
-    }
+    let loads = loads_of(input, &quants);
     let wanted = spread::fable_wanted(&quants, &loads);
     let mut out = Vec::new();
     for (i, p) in input.panes.iter().enumerate() {
@@ -166,6 +164,34 @@ pub fn flagged_by(input: &Input, costs: Costs) -> Vec<(usize, Need, Vec<u8>)> {
         }
     }
     out
+}
+
+/// Each of `quants`' load from the panes on it.
+fn loads_of(input: &Input, quants: &[Quant]) -> Vec<Load> {
+    let mut loads = vec![Load::default(); quants.len()];
+    for p in input.panes {
+        if let Some(k) = quants.iter().position(|q| q.id == p.on) {
+            loads[k].restricted += p.speed[0];
+            loads[k].plain += p.speed[1];
+        }
+    }
+    loads
+}
+
+/// What pane `i` gets done on `to` while its own account turns it away
+/// and takes it again only after `MUST_LAST_H` or later: its speed for
+/// as long as `to` carries it with the panes there, up to that renewal
+/// and `DWELL_H`, weeks.  Staying gets nothing done, so moving is worth
+/// at least this and never less than the switch.  `None` while its
+/// account takes it, or takes it again within `MUST_LAST_H`.
+fn stranded_gain(input: &Input, quants: &[Quant], loads: &[Load], i: usize, to: u8) -> Option<f64> {
+    let p = &input.panes[i];
+    let class = if p.restricted { Class::Restricted } else { Class::Plain };
+    let here = quants.iter().find(|q| q.id == p.on).filter(|q| !q.accepts(class))?;
+    let shut = Some(here.back_in_h(class)).filter(|h| *h > MUST_LAST_H)?;
+    let k = quants.iter().position(|q| q.id == to)?;
+    let m = Mover { class, rate: p.speed[0] + p.speed[1], tokens: None, fable: Some(p.speed[0]) };
+    Some(m.rate * lasts_of(&quants[k], &loads[k], m).min(shut).min(DWELL_H).max(0.0))
 }
 
 /// What the valuation reads besides the input.
@@ -220,6 +246,8 @@ pub fn best_by(input: &Input, flagged: &[(usize, Need, Vec<u8>)], costs: Costs) 
     }
     let pr = Pricing::of(input, costs);
     let before = pr.j(input, &vec![Sched::STAY; input.panes.len()]);
+    let quants: Vec<Quant> = input.accounts.iter().map(|a| a.q.clone()).collect();
+    let loads = loads_of(input, &quants);
     let mut out: Vec<Valued> = flagged
         .iter()
         .filter_map(|(i, need, among)| {
@@ -229,7 +257,8 @@ pub fn best_by(input: &Input, flagged: &[(usize, Need, Vec<u8>)], costs: Costs) 
                 .filter_map(|to| {
                     let (after, charged) = after(input, &pr, *i, *to)?;
                     let switch = if costs == Costs::Charged { charged } else { switch_measured(input, *i) };
-                    let value = before.total - after.total - switch;
+                    let gain = stranded_gain(input, &quants, &loads, *i, *to).map_or(before.total - after.total, |g| (before.total - after.total).max(g).max(switch));
+                    let value = gain - switch;
                     Some(Valued { sid: p.sid, from: p.on, to: *to, need: *need, before, after, switch, value })
                 })
                 .max_by(|a, b| a.value.total_cmp(&b.value).then(b.to.cmp(&a.to)))
