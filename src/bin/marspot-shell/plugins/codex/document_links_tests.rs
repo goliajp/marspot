@@ -1,4 +1,5 @@
 use super::*;
+use marspot_json::obj;
 
 fn target(reader: impl BufRead, region: &Region) -> Option<String> {
     resolve(reader, region).path
@@ -211,4 +212,52 @@ fn only_a_destination_without_a_scheme_is_relative() {
     }
     assert_eq!(local_file("docs/a.md", None), None);
     assert_eq!(local_file("/abs/a.md", None).as_deref(), Some("/abs/a.md"));
+}
+
+/// A right click opens its menu only with the answer, so a request the
+/// shell cannot look up is still answered, with no target.
+#[test]
+fn document_link_a_request_for_a_pane_with_no_conversation_is_answered_with_no_target() {
+    let sid = 0xD0C_0000_0001_u64;
+    assert!(!peerbus::threads().contains_key(&sid));
+    let ask = |label: &str| {
+        obj([("id", Value::from(7_i64)), ("sid", Value::from(sid as i64)), ("label", Value::from(label))]).to_json()
+    };
+    for wire in [ask("实施方案"), ask("")] {
+        request(&wire);
+        let reply = marspot_json::parse(&take_reply().expect("an answer")).unwrap();
+        assert_eq!(reply.get("id").and_then(Value::i64), Some(7), "{wire}");
+        assert!(reply.str_at("path").is_none(), "{wire}");
+    }
+    request("not json");
+    assert!(take_reply().is_none(), "nothing names the request to answer");
+}
+
+/// An answer waits for the supervisor next to the others: a slower
+/// earlier lookup does not overwrite the answer to a later request.
+#[test]
+fn document_link_answers_to_different_requests_are_all_sent_and_held_within_a_bound() {
+    let ids = |replies: Vec<String>| -> Vec<i64> {
+        replies.iter().map(|r| marspot_json::parse(r).unwrap().get("id").and_then(Value::i64).unwrap()).collect()
+    };
+    let drain = || std::iter::from_fn(take_reply).collect::<Vec<_>>();
+    let found = |id: i64, path: &str| Reply { sid: 1, id, view: None, path: Some(path.into()) };
+    answer(found(2, "/later.md"));
+    answer(found(1, "/earlier.md"));
+    let replies = drain();
+    assert_eq!(ids(replies.clone()), [2, 1], "both, in the order answered");
+    assert!(replies[0].contains("/later.md") && replies[1].contains("/earlier.md"));
+
+    // a second answer to the same id replaces the first
+    no_target(3, 3);
+    answer(found(3, "/a.md"));
+    let replies = drain();
+    assert_eq!(ids(replies.clone()), [3]);
+    assert!(replies[0].contains("/a.md"));
+
+    // unsent answers are held up to a bound, the oldest dropped first
+    for id in 0..40 {
+        no_target(1, id);
+    }
+    assert_eq!(ids(drain()), (24..40).collect::<Vec<_>>());
 }

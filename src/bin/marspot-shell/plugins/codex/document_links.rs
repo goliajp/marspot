@@ -1,6 +1,6 @@
 //! Codex keeps local Markdown destinations inside its own reader. For a
 //! terminal click, resolve the label only in the thread bound to that pane.
-use marspot_json::{Value, obj};
+use marspot_json::Value;
 use marspot_term::lx_info;
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use std::io::{BufRead, BufReader};
@@ -8,6 +8,12 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use crate::plugins::{handoff::history::codex_rollout, peerbus};
+
+#[path = "document_links_reply.rs"]
+mod reply;
+pub(crate) use reply::take_reply;
+use reply::{Reply, answer, no_target};
+
 struct Query {
     sid: u64,
     id: i64,
@@ -25,23 +31,6 @@ static QUEUE: Mutex<Queue> = Mutex::new(Queue {
     running: false,
     next: None,
 });
-static REPLY: Mutex<Option<(u64, peerbus::ThreadView, String)>> = Mutex::new(None);
-
-pub(crate) fn take_reply() -> Option<String> {
-    let (sid, view, reply) = REPLY.lock().ok()?.take()?;
-    let same = peerbus::threads()
-        .get(&sid)
-        .is_some_and(|v| v.thread == view.thread && v.home == view.home && v.codex == view.codex);
-    if !same {
-        lx_info!(
-            "codex.document_link.dropped",
-            "the pane's conversation changed while its label was looked up",
-            sid = sid,
-            thread = view.thread
-        );
-    }
-    same.then_some(reply)
-}
 
 pub(crate) fn request(wire: &str) {
     let Ok(q) = marspot_json::parse(wire) else {
@@ -56,14 +45,17 @@ pub(crate) fn request(wire: &str) {
         lx_info!("codex.document_link.skipped", "the request lacks sid, id or label", reason = "fields");
         return;
     };
+    let sid = sid as u64;
     if label.is_empty() || label.len() > 2048 {
         lx_info!("codex.document_link.skipped", "the label is empty or too long", reason = "label", bytes = label.len());
+        no_target(sid, id);
         return;
     }
     let row_prefix = q.str_at("row_prefix").unwrap_or_default();
     let row_suffix = q.str_at("row_suffix").unwrap_or_default();
     if row_prefix.len() > 2048 || row_suffix.len() > 2048 {
         lx_info!("codex.document_link.skipped", "the row around the label is too long", reason = "row");
+        no_target(sid, id);
         return;
     }
     let wrapped = q.get("wrapped").map_or(&[][..], Value::arr);
@@ -75,9 +67,9 @@ pub(crate) fn request(wire: &str) {
     if wrapped.iter().any(String::is_empty) || wrapped.iter().map(String::len).sum::<usize>() > 2048
     {
         lx_info!("codex.document_link.skipped", "a wrapped part is empty or the parts are too long", reason = "wrapped");
+        no_target(sid, id);
         return;
     }
-    let sid = sid as u64;
     let Some(view) = peerbus::threads().get(&sid).cloned() else {
         lx_info!(
             "codex.document_link.skipped",
@@ -87,10 +79,12 @@ pub(crate) fn request(wire: &str) {
             label = label,
             bound = peerbus::threads().len()
         );
+        no_target(sid, id);
         return;
     };
     let mut queue = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
-    queue.next = Some(Query {
+    // a newer request takes the place of one not yet looked up
+    let replaced = queue.next.replace(Query {
         sid,
         id,
         view,
@@ -101,6 +95,9 @@ pub(crate) fn request(wire: &str) {
             row_suffix: row_suffix.to_owned(),
         },
     });
+    if let Some(old) = replaced {
+        no_target(old.sid, old.id);
+    }
     if !queue.running {
         queue.running = true;
         marspot_term::threads::spawn(work);
@@ -139,13 +136,7 @@ fn work() {
             candidates = resolved.candidates.join(" ; "),
             outcome = resolved.outcome(),
         );
-        let path = resolved.path;
-        let reply = obj([
-            ("id", Value::from(q.id)),
-            ("path", path.map_or(Value::Null, Value::Str)),
-        ]);
-        *REPLY.lock().unwrap_or_else(|e| e.into_inner()) = Some((q.sid, q.view, reply.to_json()));
-        crate::pump::knock();
+        answer(Reply { sid: q.sid, id: q.id, view: Some(q.view), path: resolved.path });
     }
 }
 
