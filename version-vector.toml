@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1624"  # full keeps re-timing a keeper's switch window on every pass
+shell   = "0.7.1625"  # a kept pane on an account nobody is logged in to is refused and not started
 core    = "0.12.994"  # the render bench warms up for 100 ms (developer binary, not shipped)
 session = "0.11.569"  # marspot-term: a settings write adds no sched.credits line until chosen (not used by session)

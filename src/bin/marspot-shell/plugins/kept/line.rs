@@ -55,7 +55,14 @@ impl super::KeptPlugin {
 pub(super) fn start_op(k: &Kept, sid: u64, shell: marspot_proc::ProcId) -> Option<pty_op::PtyOp> {
     let agent = agent_of(&k.agent)?;
     let home = match k.profile {
-        Some(n) => handoff::profiles(agent).into_iter().find(|(p, _)| *p == n)?.1,
+        // kept before its login was gone: started only once one is back
+        Some(n) => match handoff::named(agent, n) {
+            Ok(home) => home,
+            Err(why) => {
+                marspot::lx_warn!("kept.account_not_usable", &format!("pane {sid}: {why}"));
+                return None;
+            }
+        },
         None => match for_helpers::pick_account(agent, k.model.as_deref(), Want::new(HELPER_HOURS, k.model.is_some())) {
             Pick::Account(a) => a.dir,
             Pick::NoAccount(_) => return None,
