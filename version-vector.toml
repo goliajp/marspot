@@ -29,5 +29,5 @@
 # `git diff` readability.
 
 shell   = "0.7.1640"  # every codex document-link request with an id gets its own answer, no target included
-core    = "0.12.997"  # a press on an agent's styled label logs whether it asked for a target and why not
+core    = "0.12.998"  # a right click on an agent's styled label opens the menu its answer calls for, or the pane menu after 300 ms
 session = "0.11.570"  # marspot-term: an unset sched.credits acts as last (not used by session)

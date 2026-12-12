@@ -9,6 +9,10 @@ use super::*;
 impl CoreApp {
     /// A key L1 sent for window `win`, dropped when that window has gone.
     pub(super) fn key_from_shell(&mut self, win: u32, event: MarspotKeyEvent, modifiers: Modifiers) {
+        // a key typed meanwhile wins over a menu still waiting for its target
+        if event.state == KeyState::Pressed {
+            self.document_click = None;
+        }
         if let Some(wi) = self.window_index(win) {
             self.key(wi, event, modifiers)
         }

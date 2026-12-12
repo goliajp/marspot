@@ -2700,6 +2700,7 @@ fn main() {
         // closes the window / quits the app" is otherwise untestable.
         // Unset in the installed app.
         app.expire_stale_predictions();
+        app.expire_document_click();
         app.dev_drive_close_panes();
         // Dev seam (`MARSPOT_DEV_OPEN_SETTINGS=1`): open the settings
         // panel once, shortly after boot, so a sandbox run can be
@@ -2993,9 +2994,7 @@ fn main() {
                 }
                 CoreEvent::FrameShown(window, surface) => frames::shown(app, window, surface),
                 CoreEvent::IconMask(symbol, point_px, side, mask) => app.icon_mask(symbol, point_px, side, mask),
-                CoreEvent::PaneBadge(sid, text) => {
-                    app.set_pane_badge(sid, text);
-                }
+                CoreEvent::PaneBadge(sid, text) => app.set_pane_badge(sid, text),
                 CoreEvent::PaneWheelKeys(sid, enter, up, down, marker) => {
                     app.set_pane_wheel_keys(sid, enter, up, down, marker);
                 }

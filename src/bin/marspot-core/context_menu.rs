@@ -14,12 +14,9 @@ pub(crate) mod slot_replace;
 impl CoreApp {
     // ─── F3+9 — right-click context menu (split-arch L2 side) ────────
 
-    pub(super) fn mouse_right_down(
-        &mut self, wi: usize,
-        x_phys: f64,
-        y_phys: f64,
-        _modifiers: Modifiers,
-    ) {
+    pub(super) fn mouse_right_down(&mut self, wi: usize, x_phys: f64, y_phys: f64, _modifiers: Modifiers) {
+        // a click still waiting for its target is replaced, answered or not
+        self.document_click = None;
         // An open panel has the pointer; no menu opens under it.
         if win!(self, wi).panels.owns_pointer() {
             return;
@@ -75,6 +72,10 @@ impl CoreApp {
         // generic pane menu.  Email is recognised but inert.
         let link = self.hit_test_link_at_xy(wi, x_phys, y_phys);
         if link.is_none() {
+            // an agent's label whose target only the agent knows: the menu opens with the answer
+            if self.ask_document_menu(wi, x_phys, y_phys) {
+                return;
+            }
             // The same trap `core.badge_hit_miss` sets one screen up:
             // a link you can SEE and cannot click means the hit-test
             // and the render pass disagreed, and until now the only
@@ -86,9 +87,14 @@ impl CoreApp {
                 lx_info!("core.link_hit_miss", &r);
             }
         }
+        self.open_context_menu(wi, x_phys, y_phys, link);
+    }
+
+    /// The link menu for `link`, else the menu of what is under the point.
+    pub(super) fn open_context_menu(&mut self, wi: usize, x_phys: f64, y_phys: f64, link: Option<LinkContext>) {
         let region = self.resolve_context_region(wi, x_phys, y_phys);
         let items = match &link {
-            Some(l) => self.build_link_menu_items(l),
+            Some(l) => link_menu_items_for(l),
             None => self.build_menu_items(wi, region),
         };
         if items.is_empty() {
@@ -191,16 +197,6 @@ impl CoreApp {
             // `open_pane_badge_menu`.
             ContextRegion::PaneBadge(_) => Vec::new(),
         }
-    }
-
-    /// Two-entry menu shown when the user clicks (either button) on
-    /// a URL or file-path span.  Labels read per-kind so the user
-    /// can tell from the menu what they're acting on.
-    pub(super) fn build_link_menu_items(
-        &self,
-        link: &LinkContext,
-    ) -> Vec<marspot::ui::components::MenuItem> {
-        link_menu_items_for(link)
     }
 
     pub(super) fn dispatch_context_action(
