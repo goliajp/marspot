@@ -99,3 +99,7 @@ impl Allocation {
 #[cfg(test)]
 #[path = "allocation_logins_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "allocation_accounts_tests.rs"]
+mod accounts_tests;

@@ -195,3 +195,39 @@ fn sched_sim_accounts_come_and_go_during_the_run() {
         assert!(at(48 * H).iter().all(|p| p.1 != 1), "{policy:?}: no pane is left on P1: {moves:?}");
     }
 }
+
+/// The accounts change the way the owner's do: nine at the start, a
+/// tenth logged in at hour six, P5 from the middle removed at hour
+/// twelve, three more at hour eighteen for twelve.  Under every policy
+/// no pane goes to an account before it came or to P5 after it went,
+/// the panes on P5 leave it, and the new accounts take work.
+#[test]
+fn sched_sim_nine_accounts_grow_to_ten_lose_one_and_grow_to_twelve() {
+    let accts: Vec<A> = (1..=13u8).map(|id| (id, if id <= 9 { 0.5 } else { 1.0 }, KAPPA, 200)).collect();
+    let panes: Vec<P> = (1..=9u8).flat_map(|id| [(id, false, [0.0, 0.02], false), (id, false, [0.0, 0.02], false)]).collect();
+    let s = world(&accts, &panes, 36);
+    let roster = [(6 * H, 10, true), (12 * H, 5, false), (18 * H, 11, true), (18 * H, 12, true), (18 * H, 13, true)];
+    let came = |to: u8| match to {
+        10 => 6 * H,
+        11..=13 => 18 * H,
+        _ => 0,
+    };
+    for policy in [Kind::Today, Kind::Planner, Kind::V5] {
+        let mut c = Config::new(&s, policy, "small", 1);
+        (c.warmup, c.roster) = (0, &roster);
+        let o = run(&c);
+        let get = |l: &str, k: &str| l.split(' ').find_map(|w| w.strip_prefix(k)?.strip_prefix('='))?.parse::<u64>().ok();
+        let moves: Vec<(i64, u64, u8)> = o.log.iter().filter(|l| l.1 == "sim.switch").filter_map(|l| Some((l.0, get(&l.2, "sid")?, get(&l.2, "to")? as u8))).collect();
+        assert!(moves.iter().all(|&(t, _, to)| t >= came(to)), "{policy:?}: an account before it came: {moves:?}");
+        assert!(moves.iter().all(|&(t, _, to)| to != 5 || t < 12 * H), "{policy:?}: P5 after it went: {moves:?}");
+        let on = |until: i64| {
+            let mut on: Vec<(u64, u8)> = panes.iter().enumerate().map(|(k, p)| (k as u64 + 1, p.0)).collect();
+            for &(_, sid, to) in moves.iter().filter(|m| m.0 <= until) {
+                on.iter_mut().filter(|p| p.0 == sid).for_each(|p| p.1 = to);
+            }
+            on
+        };
+        assert!(on(36 * H).iter().all(|p| p.1 != 5), "{policy:?}: a pane is left on P5: {moves:?}");
+        assert!(moves.iter().any(|&(_, _, to)| to >= 10), "{policy:?}: no new account took work: {moves:?}");
+    }
+}

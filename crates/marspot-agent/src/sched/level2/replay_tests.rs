@@ -225,6 +225,63 @@ fn sched_replay_takes_an_account_that_comes_or_goes_in_the_day() {
     assert!(planned.planned.iter().all(|p| p.0 < 2 * H || p.3 != 9), "nothing planned onto P9 once it went");
 }
 
+/// Accounts change while the planner runs, as the shell sees them: nine,
+/// a tenth logged in, P5 from the middle removed, then three more for
+/// twelve.  Read at a cut after each change, the accounts the plan holds
+/// are exactly those and the quota it sees is theirs, P5's counting
+/// nowhere once it went; with use on every pane, nothing is planned onto
+/// P5 after it went or onto an account before it came, and the pane left
+/// on P5 moves to an account that is there.
+#[test]
+fn sched_replay_follows_nine_accounts_to_ten_one_fewer_and_twelve() {
+    use super::fx::Ev;
+    use crate::quota::Class;
+    const H: i64 = 3600;
+    let week = super::WEEK;
+    let left = |id: u8| 0.3 + f64::from(id) / 100.0;
+    let acc = |id: u8| (id, left(id), 0.25, week, week);
+    let mut fx = Fx { t0: 0, len: 5 * H, step: 300, start: (1..=9).map(acc).collect(), bounds_from: i64::MAX, ..Fx::default() };
+    fx.events = (1..=9u8).map(|id| (0, Ev::Bind(u64::from(id), id, Class::Plain))).collect();
+    let join = |at: i64, id: u8| (at, Ev::Join(id, left(id), 0.25, week, week));
+    fx.events.push(join(H + 60, 10));
+    fx.events.push((2 * H + 60, Ev::Leave(5)));
+    fx.events.extend([11, 12, 13].map(|id| join(3 * H + 60, id)));
+    let steps: Vec<(i64, &[u8])> = vec![
+        (4, &[1, 2, 3, 4, 5, 6, 7, 8, 9]),
+        (3, &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]),
+        (2, &[1, 2, 3, 4, 6, 7, 8, 9, 10]),
+        (1, &[1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13]),
+    ];
+    let backs: Vec<i64> = steps.iter().map(|s| s.0).collect();
+    let cuts = super::run_cuts(&fx, Mode::Planner(Limits::STEADY), false, None, &backs);
+    for ((back, want), o) in steps.iter().zip(&cuts) {
+        let ids: Vec<u8> = o.ends.iter().map(|e| e.id).collect();
+        let mut sorted = ids.clone();
+        sorted.sort_unstable();
+        assert_eq!(sorted, *want, "{back} h before the end");
+        let seen: f64 = o.ends.iter().map(|e| e.week).sum();
+        let theirs: f64 = want.iter().map(|id| left(*id)).sum();
+        assert!((seen - theirs).abs() < 1e-9, "{back} h before the end: the plan sees {seen}, the accounts hold {theirs}");
+    }
+    assert_eq!(cuts[3].ends.len(), 12);
+
+    for k in 0..fx.len / fx.step {
+        fx.usage.insert(k, (1..=9u64).map(|sid| (sid, Class::Plain, 0.0004, 0)).collect());
+    }
+    let o = run(&fx, Mode::Planner(Limits::STEADY));
+    let came = |to: u8| match to {
+        10 => H + 60,
+        11..=13 => 3 * H + 60,
+        _ => 0,
+    };
+    assert!(o.planned.iter().all(|p| p.0 < 2 * H + 60 || p.3 != 5), "planned onto P5 after it went: {:?}", o.planned);
+    assert!(o.planned.iter().all(|p| p.0 >= came(p.3)), "planned onto an account before it came: {:?}", o.planned);
+    // the step that reads P5's going is the one starting at two hours
+    assert!(o.refusals.iter().all(|r| r.1 != 5 || r.0 >= 2 * H), "P5 served while it was there: {:?}", o.refusals);
+    assert!(o.moves.iter().any(|m| m.1 == 5 && m.0 >= 2 * H), "the pane on P5 moved on: {:?}", o.moves);
+    assert!(o.ends.iter().all(|e| e.id != 5));
+}
+
 /// A pane opened while the replay's accounts differ from the recorded
 /// ones: the account the records opened it on has nothing left here, and
 /// more panes open than the table holds.  Each goes to an open account

@@ -18,12 +18,13 @@ use super::account;
 use super::alloc::{AccountIn, CodexAlloc, PaneIn, Snapshot, events_dir};
 use super::alloc_rollout::rollout_of_thread;
 use super::alloc_decide::pane_rate;
-use super::credits::{accounts as accounts_of, feed_balances, spent_week, Credit};
+use super::credits::{accounts as accounts_of, feed_balances, Credit};
 use super::rollout::RolloutIndex;
 use crate::plugins::claudecode::heads_up;
 use crate::plugins::claudecode::quota::Room;
 use crate::plugins::claudecode::with_helpers::HelperRoles;
 use crate::plugins::usage::for_helpers::codex_accounts;
+use crate::plugins::usage::login_read::signed_in::{CodexLogin, codex_login};
 use crate::plugins::{LogLevel, PluginHost};
 
 /// How often the codex feed is read again.
@@ -81,6 +82,8 @@ pub(super) struct AllocPass {
     feed: Option<(i64, Option<i64>, Vec<AccountIn>)>,
     /// The feed's credits balances, as `credits::feed_balances` reads them.
     balances: Option<(i64, Vec<(u8, f64)>)>,
+    /// Who is logged in at each number, read with the feed, and when.
+    logins: (i64, Vec<(u8, CodexLogin)>),
     threads: HashMap<(PathBuf, String), (i64, Option<PathBuf>)>,
 }
 
@@ -113,14 +116,14 @@ impl AllocPass {
         }
         let (feed_at, accounts) = self.feed(now);
         let balances = self.balances.clone();
+        let (logins_at, logins) = self.logins.clone();
         let alloc = self.core(now)?;
         let snap = Snapshot { now, feed_at, accounts, panes };
-        let (log, tell) = alloc.observe(&snap);
+        let mut log = alloc.logins(&logins, logins_at);
+        let (more, tell) = alloc.observe(&snap);
+        log.extend(more);
         if let Some((at, list)) = balances {
-            for (n, b) in list {
-                let spent = snap.accounts.iter().find(|a| a.profile == n).and_then(|a| spent_week(a, now));
-                alloc.credit_seen.saw(n, at, b, spent);
-            }
+            alloc.feed_balances(at, list, &snap.accounts, now);
         }
         let rates = snap.panes.iter().map(|p| (p.sid, pane_rate(alloc, p, now))).collect();
         let credit = Credit { now, accts: accounts_of(&snap, &alloc.limits, &alloc.credit_seen), rates };
@@ -213,7 +216,12 @@ impl AllocPass {
         {
             return (*feed_at, accounts.clone());
         }
-        let numbers: Vec<u8> = super::profile_dirs().into_iter().map(|(n, _)| n).collect();
+        // only accounts someone is logged in to: the feed keeps a row it
+        // read before a logout, and a pane moved there stops at the login
+        let codex = crate::plugins::handoff::Agent::Codex;
+        let logins: Vec<(u8, CodexLogin)> = crate::plugins::handoff::profiles(codex).into_iter().map(|(n, home)| (n, codex_login(&home))).collect();
+        let numbers: Vec<u8> = logins.iter().filter(|(_, l)| matches!(l, CodexLogin::Id(_) | CodexLogin::NoId)).map(|(n, _)| *n).collect();
+        self.logins = (now, logins);
         use marspot::cc_usage as usage;
         let body = std::fs::read_to_string(usage::own_codex_feed_path()).ok();
         self.balances = body.as_deref().and_then(feed_balances);

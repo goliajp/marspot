@@ -59,6 +59,11 @@ impl Wallets {
         w.last_spent = spent;
     }
 
+    /// Account `profile` is another account now, or gone.
+    pub(super) fn forget(&mut self, profile: u8) {
+        self.0.remove(&profile);
+    }
+
     pub(super) fn balance(&self, profile: u8) -> Option<(i64, f64)> {
         self.0.get(&profile)?.last
     }

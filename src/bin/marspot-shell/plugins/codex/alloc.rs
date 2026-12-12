@@ -24,6 +24,9 @@ use crate::plugins::allocation::speed::PaneUse;
 use crate::plugins::claudecode::allocation_events::{DAY, Event, EventLog, bind_words};
 use crate::plugins::peerbus::TurnEnds;
 
+#[path = "alloc_logins.rs"]
+mod logins;
+
 /// A pane's use is written at most this often.
 pub(super) const USED_EVERY_S: i64 = 300;
 
@@ -135,6 +138,8 @@ pub(super) struct CodexAlloc {
     pub(super) credit_seen: super::credits::Wallets,
     /// Every move the last decision would make, until taken.
     pub(super) wanting: Option<Vec<super::auto_switch::Want>>,
+    /// Who is logged in at each number.
+    pub(super) who: logins::Logins,
 }
 
 pub(super) type Log = Vec<(&'static str, String)>;
@@ -176,6 +181,7 @@ impl CodexAlloc {
             sched: Default::default(),
             credit_seen: Default::default(),
             wanting: None,
+            who: IdMap::default(),
         }
     }
 
@@ -289,13 +295,7 @@ impl CodexAlloc {
                 }
                 // an earlier codex's reading may be another account's
                 Note::Limits { at, week, balance, cap, tokens } if at >= p.started_at => {
-                    if let Some((used, renews)) = week
-                        && self.limits.get(&p.profile).is_none_or(|(was, _, _)| at > *was)
-                    {
-                        self.limits.insert(p.profile, (at, used, renews));
-                    }
-                    self.credit_reading(p.profile, at, balance);
-                    self.wallets.seen(super::alloc_wallet::Seen { at, sid: p.sid, profile: p.profile, class: class_word(class), week, balance, cap, tokens });
+                    self.limits_reading(p.started_at, super::alloc_wallet::Seen { at, sid: p.sid, profile: p.profile, class: class_word(class), week, balance, cap, tokens });
                 }
                 Note::Model { model } => {
                     self.last.entry(p.sid).or_default().model = Some(model.clone());

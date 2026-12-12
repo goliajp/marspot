@@ -93,7 +93,7 @@ pub(super) struct Seen {
 }
 
 #[derive(Debug, Default)]
-struct Acct {
+pub(super) struct Acct {
     /// The newest reading a fact was decided from.
     at: i64,
     balance: Option<f64>,
@@ -109,10 +109,10 @@ struct Acct {
 pub(super) struct Wallets {
     /// The codex events directory.
     events: PathBuf,
-    pending: Vec<Seen>,
+    pub(super) pending: Vec<Seen>,
     /// Per pane, the model its last turn started on.
     models: IdMap<u64, String>,
-    accounts: IdMap<u8, Acct>,
+    pub(super) accounts: IdMap<u8, Acct>,
     pub(super) periods: PeriodStore,
     pub(super) cost: ModelCost,
     pub(super) lots: LotLog,

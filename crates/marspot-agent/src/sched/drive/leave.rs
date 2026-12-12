@@ -54,6 +54,10 @@ pub struct Plan<'a> {
     on: IdMap<u8, (usize, usize)>,
     /// What the panes sent this pass add to each account.
     placed: IdMap<u8, Load>,
+    /// The week and Fable speeds of an account with none measured yet (a
+    /// new one): its panes' tokens at what a token costs on the accounts
+    /// measured, the Fable share from its Fable panes' tokens.
+    priced: IdMap<u8, Load>,
     rooms: Vec<(u8, Room)>,
     accounts: Vec<(u8, Usage)>,
     now: i64,
@@ -62,6 +66,31 @@ pub struct Plan<'a> {
 /// What a pane of `speed` on `model` adds to an account.
 fn load_of(model: Option<&str>, speed: f64) -> Load {
     Load { week: speed, fable: if needs_fable(model) { speed } else { 0.0 } }
+}
+
+/// For each account with no week speed measured whose panes used
+/// tokens: those tokens at the weeks a token costs summed over the
+/// accounts whose speed is measured and whose panes used any, so a new
+/// account's panes are priced as the others' are, not at `RHO0`; its
+/// Fable panes' tokens at the same price are its Fable speed, as a
+/// Fable pane's speed counts against both.  None while no account is
+/// measured.
+fn priced(plan: &Plan, used: &IdMap<u8, Load>) -> IdMap<u8, Load> {
+    let mut used: Vec<(u8, Load)> = used.iter().map(|(p, t)| (*p, *t)).filter(|(_, t)| t.week > 0.0).collect();
+    // summed in profile order: a hash order changes the last bits
+    used.sort_unstable_by_key(|x| x.0);
+    let (mut speed, mut tokens) = (0.0, 0.0);
+    for (p, t) in &used {
+        if let Some(s) = plan.measured(*p) {
+            speed += s;
+            tokens += t.week;
+        }
+    }
+    if tokens <= 0.0 {
+        return IdMap::default();
+    }
+    let price = speed / tokens;
+    used.iter().filter(|(p, _)| plan.measured(*p).is_none()).map(|(p, t)| (*p, Load { week: price * t.week, fable: price * t.fable })).collect()
 }
 
 /// Who leaves and who stays, for every pane taking part. A pane's speed
@@ -84,19 +113,23 @@ pub fn plan<'a>(
         .iter()
         .filter_map(|(p, mail)| Some((*p, feed.iter().find(|a| Some(&a.email) == mail.as_ref())?.clone())))
         .collect();
-    let mut plan = Plan { speeds, parts: IdMap::default(), on: IdMap::default(), placed: IdMap::default(), rooms: rooms.to_vec(), accounts, now };
-    let mut used: IdMap<u8, f64> = IdMap::default();
+    let mut plan = Plan { speeds, parts: IdMap::default(), on: IdMap::default(), placed: IdMap::default(), priced: IdMap::default(), rooms: rooms.to_vec(), accounts, now };
+    // each account's panes' tokens, all of them and the Fable panes'
+    let mut used: IdMap<u8, Load> = IdMap::default();
     for (sid, p, model) in panes {
         let on = plan.on.entry(*p).or_default();
         on.0 += 1;
         on.1 += usize::from(needs_fable(*model));
-        *used.entry(*p).or_default() += tokens.get(sid).copied().unwrap_or(0.0);
+        let mine = load_of(*model, tokens.get(sid).copied().unwrap_or(0.0));
+        let u = used.entry(*p).or_default();
+        *u = Load { week: u.week + mine.week, fable: u.fable + mine.fable };
     }
+    plan.priced = priced(&plan, &used);
     let mut slowest: IdMap<u8, (f64, u64)> = IdMap::default();
     for (sid, p, model) in panes {
         let n = plan.on[p].0 as f64;
         let mine = tokens.get(sid).copied().unwrap_or(0.0);
-        let share = if used[p] > 0.0 { mine / used[p] } else { 1.0 / n };
+        let share = if used[p].week > 0.0 { mine / used[p].week } else { 1.0 / n };
         let mut part = Part { profile: *p, speed: plan.week_speed(*p).unwrap_or(RHO0 * n) * share, ..Part::default() };
         if let Some(o) = plan.outlook(*p) {
             part.hours = o.hours_left(*model, Load::default(), None);
@@ -140,9 +173,16 @@ impl Plan<'_> {
         Some(Outlook { speeds: self.speeds, account, room, now: self.now })
     }
 
-    fn week_speed(&self, profile: u8) -> Option<f64> {
+    /// The week speed measured of `profile`'s account.
+    fn measured(&self, profile: u8) -> Option<f64> {
         let account = self.accounts.iter().find(|(p, _)| *p == profile).map(|(_, a)| a)?;
         self.speeds.per_hour(&account.email, "7d")
+    }
+
+    /// Its measured week speed, else what its panes' tokens cost on the
+    /// accounts measured.
+    fn week_speed(&self, profile: u8) -> Option<f64> {
+        self.measured(profile).or_else(|| self.priced.get(&profile).map(|l| l.week))
     }
 
     /// How long `profile` lasts for a pane on `model` using `speed` more.
@@ -152,7 +192,7 @@ impl Plan<'_> {
         let mine = load_of(model, speed);
         let added = Load { week: placed.week + mine.week, fable: placed.fable + mine.fable };
         let (n, fable) = self.on.get(&profile).copied().unwrap_or_default();
-        let unknown = Load { week: RHO0 * n as f64, fable: RHO0 * fable as f64 };
+        let unknown = self.priced.get(&profile).copied().unwrap_or(Load { week: RHO0 * n as f64, fable: RHO0 * fable as f64 });
         o.hours_left(model, added, Some(unknown)).unwrap_or(0.0)
     }
 
