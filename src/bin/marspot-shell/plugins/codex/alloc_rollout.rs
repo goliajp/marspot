@@ -34,13 +34,10 @@ const AGENT_REFUSED: &str = "Agent errored: You've hit your usage limit";
 
 const PAYLOAD: &str = "\nPayload:\n";
 
-/// List prices of the default model, dollars per million tokens: input,
-/// cached input, output.
+/// Token weights, in dollars per million tokens: input, cached input,
+/// output.  Every model's cost is measured against these weights
+/// (`alloc_model_cost`), so they need not be any model's own prices.
 const PRICE: (f64, f64, f64) = (10.0, 1.0, 50.0);
-
-/// Dollars of use in a week of an account: sixteen dollars a point, as
-/// one account's ledger and its rollouts both gave for a week.
-const DOLLARS_PER_WEEK: f64 = 1600.0;
 
 /// The tokens of one or more replies.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -63,12 +60,7 @@ impl CxTokens {
         self.output += o.output;
     }
 
-    /// What they cost in weeks of an account.
-    pub(super) fn weeks(&self) -> f64 {
-        self.dollars() / DOLLARS_PER_WEEK
-    }
-
-    /// What they cost at list price.
+    /// What they cost at the reference weights.
     pub(super) fn dollars(&self) -> f64 {
         let fresh = self.input.saturating_sub(self.cached) as f64;
         (fresh * PRICE.0 + self.cached as f64 * PRICE.1 + self.output as f64 * PRICE.2) / 1e6

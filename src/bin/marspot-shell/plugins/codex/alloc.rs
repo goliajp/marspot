@@ -316,7 +316,7 @@ impl CodexAlloc {
         if t != CxTokens::default() {
             let model = self.last.get(&p.sid).and_then(|l| l.model.as_deref()).map_or_else(String::new, |m| format!("model={} ", super::super::claudecode::allocation_events::word(m)));
             self.event(now, p.sid, "used", Some(p.profile), class, format!("{model}{}", t.words()), log);
-            self.used.entry(p.sid).or_default().add(now, class, t.weeks());
+            self.used.entry(p.sid).or_default().add(now, class, self.wallets.cost.weeks(self.last.get(&p.sid).and_then(|l| l.model.as_deref()), &t));
         }
         if let Some(u) = self.used.get_mut(&p.sid) {
             u.prune(now);
