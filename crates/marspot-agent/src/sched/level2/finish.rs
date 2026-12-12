@@ -7,7 +7,7 @@ use super::search::Eval;
 use super::tally::Stage;
 use super::window::{dead_by_gain, kind_of_window};
 use super::window::{CLEAN_CHANCE, NOTICE_LEAD_H};
-use super::{H2, Mode, Pane, Plan, Sched, Switch, Totals};
+use super::{H2, Mode, Pane, Plan, Profile, Sched, Switch, Totals};
 
 /// `kept`: switches of the standing plan whose window is not open yet,
 /// `(sid, order, gain, gain_eff)`; one that averts a refusal keeps that
@@ -87,7 +87,7 @@ pub(super) fn plan(e: &mut Eval, best: &[Sched], mode: Mode, active: usize, char
                 gain_eff,
                 carried: old.is_some(),
                 on_renewal,
-                late: averts && at_late && !on_renewal,
+                late: averts && at_late && !on_renewal && input.limits.profile != Profile::Full,
             });
             from = Some(hop.to as usize);
         }

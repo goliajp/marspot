@@ -199,7 +199,9 @@ pub struct Switch {
     /// source averts the refusal, its window opening a lead before it.  A
     /// late switch placed earlier, from the pane's own earliest moment, is
     /// not one, nor a return placed on its target's renewal, which waits
-    /// for the renewal when the target stops taking the pane.
+    /// for the renewal when the target stops taking the pane.  Never under
+    /// full: a pane there stays an hour after a switch and the plan moves
+    /// it again within the hour, and holding its windows refused more.
     pub late: bool,
 }
 

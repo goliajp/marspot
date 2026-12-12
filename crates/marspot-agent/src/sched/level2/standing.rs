@@ -342,7 +342,7 @@ impl Standing {
 #[cfg(test)]
 mod tests {
     use super::super::tests::{acct, input, pane};
-    use super::super::{exec, pass, plan};
+    use super::super::{Limits, exec, pass, plan};
     use super::*;
 
     #[test]
@@ -389,6 +389,32 @@ mod tests {
         let held = r.plan.switches.iter().find(|s| s.sid == 10).expect("the switch stands");
         assert!(now + (held.t_open * 3600.0).round() as i64 <= open_at, "{held:?} against {open_at}");
         assert!(st.switches.iter().any(|s| s.sid == 10 && s.open_at <= open_at));
+    }
+
+    /// Under full the same switch is no keeper's: its window is re-timed
+    /// from each pass, so it opens as a plan searched afresh opens it.
+    #[test]
+    fn sched_level2_full_does_not_hold_a_late_window() {
+        let mut a = [acct(1, 0.1, 0.0, 100.0), acct(2, 0.9, 0.0, 120.0)];
+        a[0].spare = 0.0;
+        let p = [pane(10, 1, false, 0.0, 0.01)];
+        let mut st = Standing::default();
+        let mut i = input(&a, &p);
+        i.limits = Limits::FULL;
+        i.pi = i.limits.pi(0.5);
+        let first = pass::full(&mut st, &i, 1, 0);
+        let sw = *first.plan.switches.iter().find(|s| s.sid == 10).expect("a switch off P1");
+        assert!(!sw.late, "{sw:?}");
+        let open_at = st.switches[0].open_at;
+        // an hour on, the pane used half its level
+        a[0].q.r -= 0.005;
+        let now = 3600;
+        let mut i = input(&a, &p);
+        i.limits = Limits::FULL;
+        i.pi = i.limits.pi(0.5);
+        let r = pass::full(&mut st, &i, 2, now);
+        let s = r.plan.switches.iter().find(|s| s.sid == 10).expect("the switch stands");
+        assert!(now + (s.t_open * 3600.0).round() as i64 > open_at, "{s:?} against {open_at}");
     }
 
     /// A search with no standing plan worked out, as after its windows
