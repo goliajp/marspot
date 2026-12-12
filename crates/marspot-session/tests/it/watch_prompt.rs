@@ -69,6 +69,34 @@ fn watch_prompt_after_a_silent_command_waits_for_a_slow_precmds_prompt() {
     }
 }
 
+/// A shell that marks where input starts, quiet in front between the
+/// echo of a command line and the command taking the terminal (a silent
+/// `preexec` here; a loaded machine slow to start the command shows the
+/// same): the prompt watch does not hold in that gap, it waits for the
+/// next prompt's mark.
+#[test]
+fn watch_prompt_in_a_marking_shell_waits_through_a_slow_start_of_the_command() {
+    let mut sandbox = sandbox_state_dir();
+    let s = with_zsh(&mut sandbox);
+    let mut l = Link::new(&s);
+    slow_precmd(&mut l, true, "true");
+    let p = l.pos();
+    l.armed(body(2, WatchKind::Prompt, p));
+    l.inject("preexec() { zmodload zsh/zselect; zselect -t 60 }\r");
+    l.fired(2, 5.0);
+    l.cancel(2);
+
+    let p = l.pos();
+    l.armed(body(1, WatchKind::Prompt, p));
+    let started = Instant::now();
+    l.inject("true\r");
+    assert!(l.try_fired(1, 0.5).is_none(), "held while the shell was still to start the command");
+    let f = l.fired(1, 5.0);
+    let held = started.elapsed();
+    assert!(held >= Duration::from_millis(600), "held {held:?} after the command line");
+    assert!(f.pos > p && f.reason == WatchReason::Met, "{f:?}");
+}
+
 /// The same shell without the marks: the watch is taken at its quiet,
 /// as before.
 #[test]
