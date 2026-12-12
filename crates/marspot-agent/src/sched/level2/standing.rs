@@ -294,10 +294,13 @@ impl Standing {
 
     /// The windows of `plan`, in absolute time.  A keeper's switch
     /// (`Switch::late`) that stood before opens no later than it stood: its
-    /// latest moment is
-    /// worked out at the high band, and while the panes run below it the
-    /// moment worked out again moves on with the clock, so a window re-timed
-    /// from each pass would never open.
+    /// latest moment is worked out at the high band, and while the panes run
+    /// below it the moment worked out again moves on with the clock, so a
+    /// window re-timed from each pass would never open.  The window it is
+    /// held to is whichever stood under the same pane, accounts and order,
+    /// however that one was placed: a switch first placed from the pane's
+    /// earliest moment and placed as a keeper's on a later pass keeps the
+    /// earlier window.
     pub fn retime(&mut self, plan: &Plan, now: i64) {
         let at = |h: f64| now + (h * 3600.0).round() as i64;
         #[cfg(test)]
