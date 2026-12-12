@@ -17,6 +17,7 @@
 //! may go there.
 
 pub mod allowance;
+mod back;
 mod clock;
 pub mod choose;
 pub mod fill;
@@ -33,7 +34,6 @@ pub mod room;
 pub mod seen;
 pub mod speed;
 pub mod waste;
-
 pub use clock::unix_now;
 
 #[cfg(test)]
