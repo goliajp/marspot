@@ -15,6 +15,7 @@ use super::Limits;
 use super::loop_diag::{self, REFUSED, SWITCHES};
 use super::loop_fork::{self, Hold, renew_of};
 use super::loop_kinds::World;
+use super::loop_streams::fan;
 use super::loop_price::Pricing;
 use super::loop_run::Loop;
 use super::loop_world::{Policy, WEEK, Weeks, speeds};
@@ -216,13 +217,9 @@ fn diag_check_b_lines() {
         _ => vec![World::BASE],
     };
     for world in worlds {
-        std::thread::scope(|sc| {
-            for &k in &seeds {
-                sc.spawn(move || {
-                    one(k, world, TODAY, "today");
-                    one(k, world, PLANNER, "planner");
-                });
-            }
+        fan::map(&seeds, |&k| {
+            one(k, world, TODAY, "today");
+            one(k, world, PLANNER, "planner");
         });
     }
 }

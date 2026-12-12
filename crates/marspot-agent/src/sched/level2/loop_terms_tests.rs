@@ -9,6 +9,7 @@
 //! lapsing.
 
 use super::loop_kinds::World;
+use super::loop_streams::fan;
 use super::objective::Params;
 use super::loop_world::{Policy, Week, run_in};
 
@@ -28,10 +29,7 @@ fn sched_level2_closed_loop_terms_report() {
     println!("TERMS,world,seed,policy,money_old,lapsed_old,fable_lapsed,lapse_w,lapse_w_charged,lapse_f_charged,unmet,unmet_att,refusal_rw,switch_rw,credits,credits_unmet,total_bare,total,refusals,refusals_r,switches,switches_r");
     let seeds: Vec<u64> = (1000..1020).chain(7000..7020).collect();
     for world in [World::OLD, World::BASE, World::PURE, World::SLACK] {
-        let rows: Vec<String> = std::thread::scope(|s| {
-            let h: Vec<_> = seeds.iter().flat_map(|&k| POLICIES.iter().map(move |&(n, p)| (k, n, p))).map(|(k, n, p)| s.spawn(move || row(world.name, k, n, &run_in(k, p, world)))).collect();
-            h.into_iter().map(|h| h.join().expect("a week ran")).collect()
-        });
+        let rows: Vec<String> = fan::map(seeds.iter().flat_map(|&k| POLICIES.iter().map(move |&(n, p)| (k, n, p))), |(k, n, p)| row(world.name, k, n, &run_in(k, p, world)));
         for r in rows {
             println!("{r}");
         }

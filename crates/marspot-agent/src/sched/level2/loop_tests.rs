@@ -39,7 +39,7 @@
 //! speed is true.  The weeks of a run go on threads of their own.
 
 use super::loop_kinds::World;
-use super::loop_streams::{self, mean_se};
+use super::loop_streams::{self, fan, mean_se};
 use super::loop_world::{Policy, Week, hours, run_in};
 
 fn sum(v: &[Week], f: impl Fn(&Week) -> f64) -> f64 {
@@ -59,12 +59,10 @@ fn paired(today: &[Week], planner: &[Week], f: impl Fn(&Week) -> f64) -> (f64, f
 
 /// Today's rule and the planner on each seed, one thread per week and policy.
 fn both(seeds: std::ops::Range<u64>, today: Policy, planner: Policy) -> (Vec<Week>, Vec<Week>) {
-    std::thread::scope(|s| {
-        let t: Vec<_> = seeds.clone().map(|k| s.spawn(move || run_in(k, today, World::BASE))).collect();
-        let p: Vec<_> = seeds.map(|k| s.spawn(move || run_in(k, planner, World::BASE))).collect();
-        let join = |v: Vec<std::thread::ScopedJoinHandle<'_, Week>>| v.into_iter().map(|h| h.join().expect("a week ran")).collect::<Vec<_>>();
-        (join(t), join(p))
-    })
+    let n = seeds.clone().count();
+    let mut all = fan::map(seeds.clone().map(|k| (k, today)).chain(seeds.map(|k| (k, planner))), |(k, p)| run_in(k, p, World::BASE));
+    let p = all.split_off(n);
+    (all, p)
 }
 
 /// The run's weeks, printed with their totals; asserts no double switch.

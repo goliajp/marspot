@@ -8,6 +8,7 @@
 //! an unordered sum, a hash map's order) and the acceptance numbers it
 //! gives are not the code's.
 
+use super::loop_streams::fan;
 use super::loop_world::{Policy, Week, run};
 
 /// The digest of `RUNS`, recorded.
@@ -46,10 +47,7 @@ impl Fnv {
 fn sched_level2_closed_loop_digest_is_the_same_on_every_machine() {
     let mut all = Fnv(0xcbf2_9ce4_8422_2325);
     for (from, to, policy) in RUNS {
-        let weeks: Vec<Week> = std::thread::scope(|s| {
-            let h: Vec<_> = (from..to).map(|k| s.spawn(move || run(k, policy))).collect();
-            h.into_iter().map(|h| h.join().expect("a week ran")).collect()
-        });
+        let weeks: Vec<Week> = fan::map(from..to, |k| run(k, policy));
         let mut one = Fnv(0xcbf2_9ce4_8422_2325);
         for w in &weeks {
             one.week(w);

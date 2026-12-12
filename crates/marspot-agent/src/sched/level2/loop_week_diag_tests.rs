@@ -8,6 +8,7 @@
 
 use super::loop_diag::{self, REFUSED, SWITCHES};
 use super::loop_kinds::World;
+use super::loop_streams::fan;
 use super::loop_world::{Policy, STEP, WEEK, run_in};
 use super::loop_wrong::{self, OUT, PLANS, USE};
 
@@ -82,12 +83,7 @@ fn diag_week_read_errors() {
         super::loop_run::READ_SALT.set(salt);
         run_in(seed, policy, World::BASE).refusals
     };
-    let rows: Vec<[usize; 3]> = std::thread::scope(|sc| {
-        let h: Vec<_> = (0..24u64)
-            .map(|salt| sc.spawn(move || [run(salt, Policy::Today { bias: 1.0 }), run(salt, Policy::Planner { bias: 1.0, short: 1.0, shell: false }), run(salt, Policy::Planner { bias: 1.0, short: 1.0, shell: true })]))
-            .collect();
-        h.into_iter().map(|h| h.join().expect("ran")).collect()
-    });
+    let rows: Vec<[usize; 3]> = fan::map(0..24u64, |salt| [run(salt, Policy::Today { bias: 1.0 }), run(salt, Policy::Planner { bias: 1.0, short: 1.0, shell: false }), run(salt, Policy::Planner { bias: 1.0, short: 1.0, shell: true })]);
     let over = |t: usize, p: usize| p as f64 > t as f64 + (2.0 * (t as f64).sqrt()).max(2.0);
     for (salt, r) in rows.iter().enumerate() {
         println!("READERR seed {seed} salt {salt}: today {} planner {} as the shell {}; over the week's bar: {} {}", r[0], r[1], r[2], over(r[0], r[1]), over(r[0], r[2]));

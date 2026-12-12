@@ -12,6 +12,7 @@
 
 use super::loop_diag::{self, REFUSED, SWITCHES};
 use super::loop_kinds::World;
+use super::loop_streams::fan;
 use super::loop_world::{Policy, STEP, WEEK, run_in};
 use super::loop_wrong::{self, CONTRAST, OUT, PLANS, PlanRec, USE, Use};
 use super::H2;
@@ -245,17 +246,11 @@ fn diag_wrong_target() {
         _ => vec![World::SLACK],
     };
     for world in worlds {
-        let today: Vec<T> = std::thread::scope(|sc| {
-            let h: Vec<_> = seeds.iter().map(|&k| sc.spawn(move || tally(&one(k, world, Policy::Today { bias: 1.0 })))).collect();
-            h.into_iter().map(|h| h.join().expect("ran")).collect()
-        });
+        let today: Vec<T> = fan::map(&seeds, |&k| tally(&one(k, world, Policy::Today { bias: 1.0 })));
         let n = seeds.len() as f64;
         let all: Vec<String> = (0..7).map(|i| format!("{:.2}", sum_i(&today, i) / n)).collect();
         println!("{w}: TODAY all refusals by cause (pending shut, pending open, target <24h, target later, elsewhere after a switch, after an earlier refusal, never moved) {}", all.join(" "), w = world.name);
-        let ts: Vec<T> = std::thread::scope(|sc| {
-            let h: Vec<_> = seeds.iter().map(|&k| sc.spawn(move || tally(&one(k, world, PLANNER)))).collect();
-            h.into_iter().map(|h| h.join().expect("ran")).collect()
-        });
+        let ts: Vec<T> = fan::map(&seeds, |&k| tally(&one(k, world, PLANNER)));
         for (k, (a, b)) in seeds.iter().zip(today.iter().zip(&ts)) {
             let f = |t: &T| t.all.iter().map(|v| format!("{v:.0}")).collect::<Vec<_>>().join(",");
             println!("DIAGSEED,{},{k},today,{}", world.name, f(a));

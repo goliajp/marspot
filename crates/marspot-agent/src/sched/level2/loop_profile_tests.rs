@@ -5,6 +5,7 @@
 use super::Limits;
 use super::loop_digest_tests::{Fnv, RUNS};
 use super::loop_price::{MEASURED, Pricing};
+use super::loop_streams::fan;
 use super::loop_world::{Policy, Week, run, run_priced, run_with};
 
 /// The digests of `RUNS` with the planner under balanced and full,
@@ -13,17 +14,11 @@ const BALANCED: u64 = 0x39f0_7b55_bcd7_d9a8;
 const FULL: u64 = 0xbc3c_2a77_d221_e306;
 
 fn weeks(from: u64, to: u64, policy: Policy, lim: Limits) -> Vec<Week> {
-    std::thread::scope(|s| {
-        let h: Vec<_> = (from..to).map(|k| s.spawn(move || run_with(k, policy, lim))).collect();
-        h.into_iter().map(|h| h.join().expect("a week ran")).collect()
-    })
+    fan::map(from..to, |k| run_with(k, policy, lim))
 }
 
 fn priced(from: u64, to: u64, policy: Policy, lim: Limits, pricing: Pricing) -> Vec<Week> {
-    std::thread::scope(|s| {
-        let h: Vec<_> = (from..to).map(|k| s.spawn(move || run_priced(k, policy, lim, pricing))).collect();
-        h.into_iter().map(|h| h.join().expect("a week ran")).collect()
-    })
+    fan::map(from..to, |k| run_priced(k, policy, lim, pricing))
 }
 
 fn digest(lim: Limits) -> u64 {
@@ -75,10 +70,7 @@ fn sum(ws: &[Week]) -> Sum {
 fn sched_level2_closed_loop_profiles() {
     const SEEDS: (u64, u64) = (1000, 1020);
     let n = (SEEDS.1 - SEEDS.0) as f64;
-    let today: Vec<Week> = std::thread::scope(|s| {
-        let h: Vec<_> = (SEEDS.0..SEEDS.1).map(|k| s.spawn(move || run(k, Policy::Today { bias: 1.0 }))).collect();
-        h.into_iter().map(|h| h.join().expect("a week ran")).collect()
-    });
+    let today: Vec<Week> = fan::map(SEEDS.0..SEEDS.1, |k| run(k, Policy::Today { bias: 1.0 }));
     let planner = Policy::Planner { bias: 1.0, short: 1.0, shell: true };
     let mut rows = vec![("today", sum(&today))];
     for lim in [Limits::STEADY, Limits::BALANCED, Limits::FULL] {

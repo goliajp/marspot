@@ -80,6 +80,7 @@ mod tests {
     use super::super::super::Limits;
     use super::super::cut_tests::{CUTS, cut};
     use super::super::fx::fixture;
+    use super::super::super::loop_streams::fan;
     use super::*;
 
     /// A run read at each record cut is the run of the records cut there,
@@ -88,13 +89,15 @@ mod tests {
     fn sched_replay_one_run_read_at_every_cut_is_a_run_of_each_cut() {
         let fx = fixture();
         let mode = Mode::Planner(Limits::STEADY);
-        let (whole, each, actual, late) = std::thread::scope(|s| {
-            let whole = s.spawn(|| run_cuts(&fx, mode, false, None, &CUTS));
-            let each: Vec<_> = CUTS.iter().map(|&h| s.spawn(move || run(&cut(&fixture(), h), mode))).collect();
-            let actual = s.spawn(|| run(&fx, Mode::Actual));
-            let late = s.spawn(|| run_cuts(&fx, Mode::Actual, false, Some(Delay { seed: 7, span_s: 10 }), &[0]));
-            (whole.join().expect("one run"), each.into_iter().map(|t| t.join().expect("a cut run")).collect::<Vec<_>>(), actual.join().expect("today"), late.join().expect("today, late"))
-        });
+        let fx = &fx;
+        let mut jobs: Vec<fan::Job<'_, Vec<Out>>> = vec![Box::new(move || run_cuts(fx, mode, false, None, &CUTS))];
+        jobs.extend(CUTS.iter().map(|&h| Box::new(move || vec![run(&cut(&fixture(), h), mode)]) as fan::Job<'_, Vec<Out>>));
+        jobs.push(Box::new(move || vec![run(fx, Mode::Actual)]));
+        jobs.push(Box::new(move || run_cuts(fx, Mode::Actual, false, Some(Delay { seed: 7, span_s: 10 }), &[0])));
+        let mut all = fan::jobs(jobs);
+        let (late, actual) = (all.pop().expect("today, late"), all.pop().expect("today").remove(0));
+        let whole = all.remove(0);
+        let each: Vec<Out> = all.into_iter().flatten().collect();
         for ((h, a), b) in CUTS.iter().zip(&whole).zip(&each) {
             assert_eq!(format!("{a:?}"), format!("{b:?}"), "cut -{h}h");
         }
