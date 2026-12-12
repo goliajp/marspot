@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1630"  # a kept pane with no account of its own asks again until one can be picked
+shell   = "0.7.1631"  # codex moves a pane only to an account someone is logged in to
 core    = "0.12.996"  # the credits row lights last resort while unset; an on-credits badge word
 session = "0.11.570"  # marspot-term: an unset sched.credits acts as last (not used by session)

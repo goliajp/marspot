@@ -213,7 +213,10 @@ impl AllocPass {
         {
             return (*feed_at, accounts.clone());
         }
-        let numbers: Vec<u8> = super::profile_dirs().into_iter().map(|(n, _)| n).collect();
+        // only accounts someone is logged in to: the feed keeps a row it
+        // read before a logout, and a pane moved there stops at the login
+        let codex = crate::plugins::handoff::Agent::Codex;
+        let numbers: Vec<u8> = crate::plugins::handoff::signed_in(codex).into_iter().map(|(n, _)| n).collect();
         use marspot::cc_usage as usage;
         let body = std::fs::read_to_string(usage::own_codex_feed_path()).ok();
         self.balances = body.as_deref().and_then(feed_balances);
