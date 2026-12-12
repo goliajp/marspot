@@ -191,7 +191,7 @@ fn stranded_gain(input: &Input, quants: &[Quant], loads: &[Load], i: usize, to: 
     let shut = Some(here.back_in_h(class)).filter(|h| *h > MUST_LAST_H)?;
     let k = quants.iter().position(|q| q.id == to)?;
     let m = Mover { class, rate: p.speed[0] + p.speed[1], tokens: None, fable: Some(p.speed[0]) };
-    Some(m.rate * lasts_of(&quants[k], &loads[k], m).min(shut).min(DWELL_H).max(0.0))
+    Some(m.rate * lasts_of(&quants[k], &loads[k], m).min(shut).clamp(0.0, DWELL_H))
 }
 
 /// What the valuation reads besides the input.
