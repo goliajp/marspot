@@ -144,11 +144,11 @@ fn menu_rows_fit() {
                 assert_eq!(rows.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>(), labels, "at {scale}x: every row is in the menu");
                 let pad = chrome::px(chrome::MENU_PAD_X);
                 for (label, r) in &rows {
-                    let room = r.w as f64 - 2.0 * pad;
+                    let room = r.w - 2.0 * pad;
                     let w = label_width(&mut font, label);
                     assert!(w > 0.0, "{label:?} measures nothing");
                     assert!(w <= room, "at {scale}x: {label:?} is {w:.1} wide in a row with room for {room:.1}");
-                    assert!(r.x >= 0.0 && (r.x + r.w) as f64 <= window.0, "at {scale}x: {label:?} leaves the window");
+                    assert!(r.x >= 0.0 && r.x + r.w <= window.0, "at {scale}x: {label:?} leaves the window");
                 }
             }
         });
