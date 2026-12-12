@@ -393,9 +393,17 @@ fn a_batch_is_every_switch_of_one_pass() {
     assert!(batches.iter().any(|b| b.members.iter().any(|&(i, _)| !l.moved[i].lapse)), "no batch holds an untagged switch in the run");
 }
 
+/// The test needs a planner run with a lapse-use group of more than one
+/// switch and a pass batch with two lapse-use switches.  1004 is the
+/// first seed from 1000 up whose run has both and whose debug run of the
+/// test costs no more than seed 1000's did: 1002 and 1003 have both but
+/// take longer, 1002 half again as long, which brings the test near the
+/// CI runner's limit.  It moves when the planner's path does.
+const GROUP_VERDICT_SEED: u64 = 1004;
+
 #[test]
 fn a_group_verdict_reaches_every_member() {
-    let r = grouped(1000, PLANNER, World::BASE);
+    let r = grouped(GROUP_VERDICT_SEED, PLANNER, World::BASE);
     let moved = verdicts(&r);
     let mut want = vec![[false; 3]; moved.len()];
     for g in &r.groups {
