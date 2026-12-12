@@ -62,7 +62,7 @@ fn set_fingerprint(bytes: &mut [u8], sha: &str) -> usize {
     n
 }
 
-fn copy_with_commit(name: &str, dir: &Path, sha: &str) -> PathBuf {
+pub(super) fn copy_with_commit(name: &str, dir: &Path, sha: &str) -> PathBuf {
     let mut bytes = std::fs::read(built(name)).unwrap();
     assert!(set_fingerprint(&mut bytes, sha) > 0, "{name} has no MARSPOT_FP marker");
     let to = dir.join(name);
@@ -79,7 +79,7 @@ fn resign(bin: &Path) {
     assert!(out.status.success(), "codesign: {}", String::from_utf8_lossy(&out.stderr));
 }
 
-fn git(repo: &Path, args: &[&str]) -> String {
+pub(super) fn git(repo: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .arg("-C")
         .arg(repo)
@@ -93,7 +93,7 @@ fn git(repo: &Path, args: &[&str]) -> String {
 
 /// Commit `src/lib.rs` with `text` in `repo`; returns the commit as a
 /// build names it.
-fn commit(repo: &Path, text: &str) -> String {
+pub(super) fn commit(repo: &Path, text: &str) -> String {
     std::fs::create_dir_all(repo.join("src")).unwrap();
     std::fs::write(repo.join("src/lib.rs"), text).unwrap();
     git(repo, &["add", "-A"]);

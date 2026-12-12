@@ -26,8 +26,10 @@ else
   echo "bin/bench.sh: $ROOT is not a repository and MARSPOT_GIT_SHA is unset, so no commit to check the binaries against" >&2
   exit 1
 fi
-# the marker holds `rev-parse --short=8`
-want=${head:0:8}
+# The marker holds `rev-parse --short=8`, which is longer than 8 when 8
+# characters are ambiguous: a marker names the tree's commit when it has
+# at least 8 characters and the commit starts with it.
+names_head() { (( ${#1} >= 8 )) && [[ $head == "$1"* ]]; }
 
 bad=0
 for bin in "$@"; do
@@ -41,10 +43,15 @@ for bin in "$@"; do
   if [[ -z $shas ]]; then
     echo "bin/bench.sh: $bin carries no MARSPOT_FP marker" >&2
     bad=1
-  elif [[ $shas != "$want" ]]; then
-    echo "bin/bench.sh: $bin was built from $(echo "$shas" | paste -sd, -), the tree is at $want ($from); rebuild before measuring" >&2
-    bad=1
+  else
+    for s in $shas; do
+      if ! names_head "$s"; then
+        echo "bin/bench.sh: $bin was built from $(echo "$shas" | paste -sd, -), the tree is at $head ($from); rebuild before measuring" >&2
+        bad=1
+        break
+      fi
+    done
   fi
 done
 (( ! bad )) || exit 1
-echo "==> $# binaries built from $want"
+echo "==> $# binaries built from $head"

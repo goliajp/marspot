@@ -1,6 +1,7 @@
 //! The integration tests, in one binary so a change relinks one test executable instead of ten.
 //! `frame_allocations` stays on its own: it installs a counting global allocator.
 
+mod bench_built;
 mod child_starts;
 mod chrome_geometry;
 mod display_scale_ratchet;
