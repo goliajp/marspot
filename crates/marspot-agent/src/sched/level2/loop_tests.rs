@@ -221,7 +221,7 @@ fn sched_level2_closed_loop_hold_out_twenty_weeks() {
 }
 
 #[test]
-#[ignore = "CC-sched-holdout-week17: week 17 refuses 1.62 panes over today's on 24 streams, se 0.43"]
+#[ignore = "CC-sched-holdout-week17: week 17 refuses 1.92 panes over today's on 24 streams, se 0.53"]
 fn sched_level2_closed_loop_hold_out_each_week_on_streams() {
     right_weeks("hold-out weeks 1-20", 7000..7020, 1, false);
 }
