@@ -62,7 +62,7 @@ fn set_fingerprint(bytes: &mut [u8], sha: &str) -> usize {
     n
 }
 
-fn copy_with_commit(name: &str, dir: &Path, sha: &str) -> PathBuf {
+pub(super) fn copy_with_commit(name: &str, dir: &Path, sha: &str) -> PathBuf {
     let mut bytes = std::fs::read(built(name)).unwrap();
     assert!(set_fingerprint(&mut bytes, sha) > 0, "{name} has no MARSPOT_FP marker");
     let to = dir.join(name);
@@ -79,7 +79,7 @@ fn resign(bin: &Path) {
     assert!(out.status.success(), "codesign: {}", String::from_utf8_lossy(&out.stderr));
 }
 
-fn git(repo: &Path, args: &[&str]) -> String {
+pub(super) fn git(repo: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .arg("-C")
         .arg(repo)
@@ -93,7 +93,7 @@ fn git(repo: &Path, args: &[&str]) -> String {
 
 /// Commit `src/lib.rs` with `text` in `repo`; returns the commit as a
 /// build names it.
-fn commit(repo: &Path, text: &str) -> String {
+pub(super) fn commit(repo: &Path, text: &str) -> String {
     std::fs::create_dir_all(repo.join("src")).unwrap();
     std::fs::write(repo.join("src/lib.rs"), text).unwrap();
     git(repo, &["add", "-A"]);
@@ -269,4 +269,34 @@ fn a_binary_in_current_is_replaced_for_another_build_not_another_signature() {
     sign_as(&other, "one");
     assert!(!same_build(&installed, &other));
     assert!(!same_build(&installed, &tmp.join("missing")));
+}
+
+/// The layers `layers_of_path` gives each of `paths`, one line each.
+fn layers_of(paths: &[&str]) -> Vec<String> {
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("bin/_install-layers.sh");
+    let body = r#"source "$1"; shift; for p in "$@"; do layers_of_path "$p"; echo "$LP"; done"#;
+    let out = Command::new("bash").arg("-c").arg(body).arg("bash").arg(script).args(paths).output().unwrap();
+    assert!(out.status.success(), "layers_of_path: {}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8_lossy(&out.stdout).lines().map(str::to_string).collect()
+}
+
+/// src/main.rs and the modules only it declares are the developer
+/// binary: a change to them swaps no layer.  The modules are read from
+/// main.rs itself, so a new one the script does not list fails here.
+#[test]
+fn the_developer_binary_is_built_into_no_layer() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let main = std::fs::read_to_string(root.join("src/main.rs")).unwrap();
+    let lib = std::fs::read_to_string(root.join("src/lib.rs")).unwrap();
+    let mut paths = vec!["src/main.rs".to_string()];
+    for name in main.lines().filter_map(|l| l.trim().strip_prefix("mod ")?.strip_suffix(';')) {
+        assert!(!lib.lines().any(|l| l.trim().ends_with(&format!("mod {name};"))), "src/lib.rs declares {name} too");
+        paths.push(format!("src/{name}.rs"));
+    }
+    assert!(paths.len() > 1, "no `mod` lines read from src/main.rs");
+    let refs: Vec<&str> = paths.iter().map(String::as_str).collect();
+    for (path, lp) in refs.iter().zip(layers_of(&refs)) {
+        assert_eq!(lp, "other", "{path}");
+    }
+    assert_eq!(layers_of(&["src/lib.rs", "src/render_metal.rs"]), ["shell core", "shell core"]);
 }

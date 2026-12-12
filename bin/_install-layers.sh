@@ -182,7 +182,16 @@ peer_needs_install() {
 
 # Which binaries a repository path is built into, in LP.  `other` = none
 # (scripts, tests, docs, bundle resources).
+#
+# src/main.rs and the modules it alone declares (its `mod …;` lines) are
+# the developer binary `marspot`, built into no layer.  This list must
+# follow src/main.rs; src/lib.rs declares none of them.
+DEV_BIN_PATHS="src/main.rs src/bench_chrome.rs src/bench_chrome_change.rs src/demo_cc_usage.rs"
 layers_of_path() {
+  if [[ " $DEV_BIN_PATHS " == *" $1 "* ]]; then
+    LP="other"
+    return
+  fi
   case "$1" in
     tests/*|benches/*|examples/*|crates/*/tests/*|crates/*/benches/*|crates/*/examples/*) LP="other" ;;
     *_tests.rs|*/tests.rs|*/tests/*|*/fixtures/*) LP="other" ;;

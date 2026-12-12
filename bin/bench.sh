@@ -186,6 +186,15 @@ m = json.load(sys.stdin)
 sys.exit(not any(t["name"] == "marspot" and "bin" in t["kind"] for p in m["packages"] for t in p["targets"]))' \
   || { echo "bin/bench.sh: no bin target named marspot, so target/ holds a stale one" >&2; exit 1; }
 MARSPOT="$(marspot_bin marspot)"
+# A binary the build did not replace still names the commit it was built
+# from: every binary this run launches or weighs must name this tree's.
+BUILT=("$MARSPOT")
+for _b in $(python3 "$ROOT/bin/_size_budget.py" binaries); do
+  [[ ! -x "$(marspot_bin "$_b")" ]] || BUILT+=("$(marspot_bin "$_b")")
+done
+! bench_lane bps || BUILT+=("$MARSPOT_BENCH_BIN_DIR/examples/l3_throughput")
+! bench_lane latency || BUILT+=("$LAT_TARGET/release/marspot-shell" "$LAT_TARGET/release/marspot-core")
+"$ROOT/bin/_bench-built.sh" "${BUILT[@]}" || exit 1
 load1() { sysctl -n vm.loadavg | awk '{print $2}'; }
 
 # The host's load through the whole run, one "<epoch> <load1>" line
