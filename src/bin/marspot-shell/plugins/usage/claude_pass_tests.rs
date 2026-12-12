@@ -69,3 +69,58 @@ fn a_claude_usage_pass_writes_the_same_feed_text() {
     assert_eq!(text, include_str!("fixtures/claude-pass-feed.json").trim_end());
     assert_eq!(std::fs::read_to_string(&waits).unwrap(), format!(r#"{{"two@x":{}}}"#, NOW + 120));
 }
+
+/// Accounts come and go while marspot runs.  Pass after pass, as the
+/// collector runs them, what the accounts panel lists (the feed as the
+/// core reads it, made into cards) and what the badge menu of a pane
+/// on P1 offers follow the profiles under `$HOME`: a new directory with
+/// nobody logged in to it shows nowhere, it shows once its login is
+/// written, a removed one is gone at the next pass, and 9 comes before
+/// 10, 11 and 12.
+#[test]
+fn the_accounts_panel_and_the_badge_menu_follow_profiles_added_and_removed() {
+    let tmp = marspot_term::test_env::TempDir::new("usage-claude-pass-grow");
+    let home = tmp.join("home");
+    let mut env = marspot_term::test_env::EnvGuard::new();
+    env.set("HOME", &home).set("MARSPOT_STATE_DIR", tmp.join("state"));
+    std::fs::write(tmp.join("body"), BODY).unwrap();
+    let curl = format!("#!/bin/sh\ncat >/dev/null\nprintf 'HTTP/2 200 \\r\\n\\r\\n'; cat '{}'; printf '\\n200'\n", tmp.join("body").display());
+    let curl = script(tmp.path(), "curl", &curl);
+    let security = script(tmp.path(), "security", "#!/bin/sh\nexit 44\n");
+    let waits = tmp.join("claude-waits.json");
+    let feed_path = tmp.join("claude-usage.json");
+    let log_in = |n: u8| account(&home, n, &format!("acct{n}@example.jp"), Some(NOW + 3_600));
+    let mut held = Vec::new();
+    let mut check = |want: &[u8], step: &str| {
+        let (_, accounts) = http::with_curl(curl.clone(), || with_keychain(security.clone(), || read_usage(&home, &waits, std::mem::take(&mut held), &Clock::new(NOW), None)));
+        // written as the collector writes it, read as the core reads it
+        super::super::write("claude", &feed_path, &accounts, NOW);
+        let usage = marspot::cc_usage::read_at(&feed_path).expect("a feed the panel reads");
+        let cards = marspot::ui::components::cc_usage_rows::account_cards(Some(&usage), None, NOW, |_, _, _| Vec::new());
+        let listed: Vec<String> = cards.iter().map(|c| c.name.clone()).collect();
+        assert_eq!(listed, want.iter().map(|n| format!("Claude {n}")).collect::<Vec<_>>(), "panel, {step}");
+        let emails: Vec<String> = cards.iter().map(|c| c.email.clone()).collect();
+        assert_eq!(emails, want.iter().map(|n| format!("acct{n}@example.jp")).collect::<Vec<_>>(), "panel, {step}");
+        let agent = crate::plugins::handoff::Agent::Claude;
+        let menu = crate::plugins::claudecode::badge_menu_for(1, &crate::plugins::handoff::signed_in_with(agent, Some(1)));
+        let offered: Vec<u8> = menu.iter().filter_map(|r| match crate::plugins::handoff::parse_tag(agent, r.tag)? {
+            crate::plugins::handoff::Pick::Profile(n) => Some(n),
+            crate::plugins::handoff::Pick::HandOff(..) => None,
+        }).collect();
+        assert_eq!(offered, want.iter().copied().filter(|n| *n != 1).collect::<Vec<_>>(), "badge menu, {step}");
+        held = accounts;
+    };
+    for n in 1..=9 {
+        log_in(n);
+    }
+    check(&[1, 2, 3, 4, 5, 6, 7, 8, 9], "nine");
+    std::fs::create_dir_all(home.join(".claude-profile-10")).unwrap();
+    check(&[1, 2, 3, 4, 5, 6, 7, 8, 9], "P10 made, nobody logged in");
+    log_in(10);
+    check(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 10], "P10 logged in");
+    std::fs::remove_dir_all(home.join(".claude-profile-5")).unwrap();
+    check(&[1, 2, 3, 4, 6, 7, 8, 9, 10], "P5 removed");
+    log_in(12);
+    log_in(11);
+    check(&[1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12], "twelve");
+}

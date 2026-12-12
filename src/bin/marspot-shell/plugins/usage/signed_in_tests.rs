@@ -254,3 +254,50 @@ fn signed_in_accounts_added_and_removed_are_followed_without_a_restart() {
         assert_eq!(handoff::named(a, 12), Ok(profile(&dir, a, 12)), "{a:?}");
     }
 }
+
+/// Twelve accounts of every agent, logged in from 12 down to 1 so no
+/// list comes out in order by accident.
+fn twelve(tag: &str) -> (TempDir, EnvGuard) {
+    let (dir, env) = home(tag);
+    for a in ALL {
+        for n in (1..=12).rev() {
+            log_in(a, &profile(&dir, a, n), &format!("a{n}"));
+        }
+    }
+    (dir, env)
+}
+
+const TWELVE: [u8; 12] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+
+/// The rows of claude's badge menu on a pane on P3: the other eleven
+/// accounts, 9 before 10.
+#[test]
+fn ten_after_nine_in_the_claude_badge_menu() {
+    let (_dir, _env) = twelve("order-claude-badge");
+    let menu = crate::plugins::claudecode::badge_menu_for(3, &handoff::signed_in_with(Agent::Claude, Some(3)));
+    let rows: Vec<u8> = menu.iter().filter_map(|r| match handoff::parse_tag(Agent::Claude, r.tag)? {
+        Row::Profile(n) => Some(n),
+        Row::HandOff(..) => None,
+    }).collect();
+    assert_eq!(rows, TWELVE.into_iter().filter(|n| *n != 3).collect::<Vec<_>>());
+}
+
+/// The switch rows of a codex, gemini or kimi pane's badge menu.
+#[test]
+fn ten_after_nine_in_the_switch_rows() {
+    let (_dir, _env) = twelve("order-switch-rows");
+    for a in [Agent::Codex, Agent::Gemini, Agent::Kimi] {
+        assert_eq!(own(a, Some(3)), TWELVE, "{a:?}");
+    }
+}
+
+/// The hand-off rows every agent's badge menu offers, per agent.
+#[test]
+fn ten_after_nine_in_the_hand_off_menu() {
+    let (_dir, _env) = twelve("order-hand-off");
+    for from in ALL {
+        for to in from.others() {
+            assert_eq!(offered(from, to), TWELVE, "{from:?} to {to:?}");
+        }
+    }
+}
