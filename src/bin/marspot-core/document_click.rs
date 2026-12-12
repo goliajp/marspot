@@ -24,32 +24,80 @@ impl Click {
     }
 }
 
-impl CoreApp {
-    fn document_region(&self, wi: usize, x: f64, y: f64) -> Option<(u64, DocumentRegion)> {
-        let (idx, col, row) = self.cell_pos_at(wi, x, y)?;
-        let pane = self.shown_pane(wi, idx)?;
-        let sid = pane.shelld_session_id()?;
-        if self.pane_agent_tui.get(&sid) != Some(&true) {
-            return None;
+/// Why a press did not become a document click.  Only the ones worth a
+/// log line carry the cell: a press in an agent pane, or on an underline.
+enum Skip {
+    NoCell,
+    NoSession,
+    NotAgent { at: (u16, u16), underlined: bool, declared: Option<bool> },
+    NoLabel { at: (u16, u16), underlined: bool },
+}
+
+impl Skip {
+    fn describe(&self) -> String {
+        match self {
+            Skip::NoCell => "no_cell".to_owned(),
+            Skip::NoSession => "no_session".to_owned(),
+            Skip::NotAgent { at, underlined, declared } => {
+                format!("not_agent_pane cell={at:?} underlined={underlined} declared={declared:?}")
+            }
+            Skip::NoLabel { at, underlined } => {
+                format!("no_styled_label cell={at:?} underlined={underlined}")
+            }
         }
+    }
+}
+
+impl CoreApp {
+    fn document_region(&self, wi: usize, x: f64, y: f64) -> Result<(u64, DocumentRegion), Skip> {
+        let (idx, col, row) = self.cell_pos_at(wi, x, y).ok_or(Skip::NoCell)?;
+        let pane = self.shown_pane(wi, idx).ok_or(Skip::NoCell)?;
+        let sid = pane.shelld_session_id().ok_or(Skip::NoSession)?;
         let grid = pane.session().grid();
         let offset = pane.render_view_offset(win!(self, wi).focused_idx == idx);
-        Some((sid, region::at(grid, offset, col, row)?))
+        let underlined = col < grid.cols()
+            && row < grid.rows()
+            && grid.cell_at_view(offset, col, row).attrs.underline;
+        let declared = self.pane_agent_tui.get(&sid).copied();
+        if declared != Some(true) {
+            return Err(Skip::NotAgent { at: (col, row), underlined, declared });
+        }
+        let region = region::at(grid, offset, col, row)
+            .ok_or(Skip::NoLabel { at: (col, row), underlined })?;
+        Ok((sid, region))
     }
 
     pub(super) fn arm_document_click(&mut self, wi: usize, x: f64, y: f64) {
         static NEXT: AtomicU64 = AtomicU64::new(1);
-        if let Some((sid, region)) = self.document_region(wi, x, y) {
-            self.document_click = Some(Click {
-                id: (u64::from(std::process::id()) << 24)
-                    | (NEXT.fetch_add(1, Ordering::Relaxed) & 0xff_ffff),
-                window: win!(self, wi).window_id,
-                sid,
-                region,
-                x,
-                y,
-            });
-        }
+        let (sid, region) = match self.document_region(wi, x, y) {
+            Ok(hit) => hit,
+            Err(Skip::NoCell | Skip::NoSession | Skip::NotAgent { underlined: false, .. }) => return,
+            Err(skip) => {
+                lx_info!(
+                    "core.document_click.skipped",
+                    "a press in an agent pane or on an underline asks the agent for no target",
+                    window = win!(self, wi).window_id,
+                    why = skip.describe()
+                );
+                return;
+            }
+        };
+        lx_info!(
+            "core.document_click.armed",
+            "a press on an agent's styled label; asking for its target on release",
+            sid = sid,
+            label = region.label,
+            wrapped = region.wrapped.join("|")
+        );
+        self.document_click = Some(Click {
+            id: (u64::from(std::process::id()) << 24)
+                | (NEXT.fetch_add(1, Ordering::Relaxed) & 0xff_ffff),
+            window: win!(self, wi).window_id,
+            sid,
+            region,
+            x,
+            y,
+        });
     }
 
     pub(super) fn release_document_click(&mut self, wi: usize, window: u32, x: f64, y: f64) {
@@ -60,11 +108,24 @@ impl CoreApp {
             || win!(self, wi).window_id != window
             || !self
                 .document_region(wi, x, y)
-                .is_some_and(|(sid, region)| sid == c.sid && region == c.region)
+                .is_ok_and(|(sid, region)| sid == c.sid && region == c.region)
         {
+            lx_info!(
+                "core.document_click.cancelled",
+                "the pointer moved or the label changed between press and release",
+                sid = c.sid,
+                label = c.region.label
+            );
             self.document_click = None;
             return;
         }
+        lx_info!(
+            "core.document_click.requested",
+            "asked the shell for the target of an agent's label",
+            id = c.id,
+            sid = c.sid,
+            label = c.region.label
+        );
         let query = obj([
             ("id", Value::from(c.id as i64)),
             ("sid", Value::from(c.sid as i64)),
@@ -100,12 +161,25 @@ impl CoreApp {
             return;
         };
         let Some(target) = v.str_at("path") else {
+            lx_info!(
+                "core.document_click.no_target",
+                "the shell found no single target for the label",
+                id = c.id,
+                sid = c.sid,
+                label = c.region.label
+            );
             return;
         };
         let Some(wi) = self.windows.iter().position(|w| w.window_id == c.window) else {
             return;
         };
-        if self.document_region(wi, c.x, c.y) != Some((c.sid, c.region)) {
+        if self.document_region(wi, c.x, c.y).ok() != Some((c.sid, c.region)) {
+            lx_info!(
+                "core.document_click.stale",
+                "the label moved before its target arrived",
+                id = c.id,
+                sid = c.sid
+            );
             return;
         }
         let link = LinkContext {

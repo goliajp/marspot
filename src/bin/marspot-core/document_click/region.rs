@@ -240,4 +240,25 @@ mod tests {
         assert_eq!(at(grid, 1, 7, 0).unwrap().wrapped, ["查", "看报告"]);
         assert_eq!(at(grid, 1, 3, 1).unwrap().wrapped, ["查", "看报告"]);
     }
+
+    #[test]
+    fn a_codex_label_mid_paragraph_is_one_region_with_its_row_around_it() {
+        // the bytes a 72-column codex pane received for the two rows
+        let mut terminal = Terminal::new(72, 20);
+        terminal.feed("\x1b[15;3H项\x1b[15;5H目\x1b[15;7H的\x1b[15;9H \x1b[38;2;166;227;161;49mrfc-workflow.md\x1b[39;49m 要\x1b[15;28H求\x1b[15;30H较\x1b[15;32H大\x1b[15;34H改\x1b[15;36H动\x1b[15;38H先\x1b[15;40H确\x1b[15;42H认\x1b[15;44H方\x1b[15;46H案\x1b[15;48H。\x1b[15;50H我\x1b[15;52H已\x1b[15;54H写\x1b[15;56H好\x1b[15;58H\x1b[4m\x1b[38;2;137;180;250;49m实\x1b[15;60H施\x1b[15;62H方\x1b[15;64H案\x1b[15;66H\x1b[24m\x1b[39;49m，\x1b[15;68H正\x1b[15;70H在\x1b[16;3H等\x1b[16;5H你\x1b[16;7H确\x1b[16;9H认\x1b[16;11H。\x1b[16;13H你\x1b[16;15H回\x1b[16;17H复\x1b[16;19H「\x1b[16;21H按\x1b[16;23H方\x1b[16;25H案\x1b[16;27H做\x1b[16;29H」".as_bytes());
+        let grid = terminal.grid();
+        for col in 57..65 {
+            let region = at(grid, 0, col, 14).unwrap();
+            assert_eq!(region.label, "实施方案", "col {col}");
+            assert!(region.wrapped.is_empty(), "col {col}");
+            assert_eq!(
+                region.row_prefix.trim(),
+                "项目的 rfc-workflow.md 要求较大改动先确认方案。我已写好"
+            );
+            assert_eq!(region.row_suffix.trim(), "，正在");
+        }
+        for col in [55, 56, 65, 66] {
+            assert!(at(grid, 0, col, 14).is_none(), "col {col}");
+        }
+    }
 }
