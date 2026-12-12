@@ -104,6 +104,19 @@ filter = 'package(marspot-agent) & test(=sched::level2::loop_terms_tests::sched_
 slow-timeout = { period = "60s", terminate-after = 15 }
 threads-required = "num-cpus"
 
+# The turn-in-flight price is judged on 80 one-day planner runs, forty
+# seeds priced and unpriced, a run to a core: 49 s in a debug build on
+# mini's 14 cores with the runner to itself, about 480 s run one after
+# another.  The test exists only with the sim feature, which in CI is
+# the macOS workspace job: three cores about 2.5 times slower than
+# mini2's, so roughly seven minutes there; fifteen still ends a hang.  It uses every core, so it holds the runner.  Nextest
+# takes the first override that matches, so this stands above the
+# simulator's general limit.
+[[profile.default.overrides]]
+filter = 'package(marspot-agent) & test(=sched::sim::tests::sched_sim_planner_pricing_the_turn_in_flight_pays_less_over_seeds)'
+slow-timeout = { period = "60s", terminate-after = 15 }
+threads-required = "num-cpus"
+
 # The simulator's runs compare a run passed every two seconds with the
 # same run passed at events, in a debug build: 40 to 55 s on mini2, past
 # two minutes on the GitHub macOS runner; five minutes still ends a hang.
