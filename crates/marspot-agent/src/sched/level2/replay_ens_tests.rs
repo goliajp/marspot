@@ -116,7 +116,6 @@ fn sched_replay_steady_loses_no_more_fable_than_today_at_every_cut_over_the_wind
 /// Steady's switch of 488 onto P1 averts a refusal, so the fleet's day
 /// neither counts nor holds it: 0 when it is exempt and before +63 h.
 #[test]
-#[ignore = "CC-sched-ens-steady-488: steady's first switch of 488 onto P1 is not exempt before +63 h on 13 of 16 window delays, min/median/max/mean/se 0/1/1/0.81/0.10 at cut 0 h against 0"]
 fn sched_replay_steady_holds_no_exempt_switch_by_the_fleet_day_over_the_window_delays() {
     let f = failures("steady", Limits::STEADY, false, &["steady-488"]);
     assert!(f.is_empty(), "steady: {f:?}");
