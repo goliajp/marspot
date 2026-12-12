@@ -150,7 +150,9 @@ fn the_keyboard_reaches_every_control_and_does_what_a_press_does() {
                 assert_eq!(chosen(want.arg), Some((spec.row, 0)));
             }
             Control::Segmented { options, chosen: current } => {
-                assert_eq!(at.item as usize, current, "{:?}: Tab lands on the segment in force", spec.row);
+                // with no choice made yet (credits undecided) Tab lands on the first
+                let first = if current < options.len() { current } else { 0 };
+                assert_eq!(at.item as usize, first, "{:?}: Tab lands on the segment in force", spec.row);
                 // to the first segment, then along all of them
                 for _ in 0..options.len() {
                     surface.key(Key::Left);
