@@ -288,6 +288,9 @@ mod bind_tests;
 mod l3_tests;
 
 #[cfg(test)]
+mod pick_tests;
+
+#[cfg(test)]
 mod stop_tests;
 
 #[cfg(test)]

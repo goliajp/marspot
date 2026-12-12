@@ -39,7 +39,7 @@ pub(super) fn kimi_row(sid: Option<u64>) -> Kept {
 
 pub(super) struct World {
     _env: EnvGuard,
-    dir: TempDir,
+    pub(super) dir: TempDir,
     pub(super) host: OpsHost,
 }
 

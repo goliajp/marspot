@@ -36,7 +36,7 @@ impl super::KeptPlugin {
             Ok(op) => op,
             Err(NoStart::Account(why)) => return self.wait_for_account(host, k, sid, &why, now),
             Err(NoStart::Line) => {
-                host.log(LogLevel::Warn, "no_line", &format!("pane {sid}: {} cannot be started: no account to pick, or a line that cannot be quoted", k.agent));
+                host.log(LogLevel::Warn, "no_line", &format!("pane {sid}: {} cannot be started: its line cannot be made or quoted", k.agent));
                 return;
             }
         };
@@ -58,10 +58,11 @@ impl super::KeptPlugin {
 /// Why the keeper's thread made no start line.
 #[derive(Debug)]
 pub(crate) enum NoStart {
-    /// The pane's own account cannot be used now: there is no such
-    /// account, or nobody is logged in to it.  Asked again later.
+    /// The pane's own account cannot be used now (there is no such
+    /// account, or nobody is logged in to it), or a pane with no account
+    /// of its own finds none to pick.  Asked again later.
     Account(String),
-    /// No account to pick, or a line that cannot be quoted.
+    /// A line that cannot be made or quoted.
     Line,
 }
 
@@ -75,7 +76,9 @@ pub(super) fn start_op(k: &Kept, sid: u64, shell: marspot_proc::ProcId) -> Resul
         Some(n) => handoff::named(agent, n).map_err(NoStart::Account)?,
         None => match for_helpers::pick_account(agent, k.model.as_deref(), Want::new(HELPER_HOURS, k.model.is_some())) {
             Pick::Account(a) => a.dir,
-            Pick::NoAccount(_) => return Err(NoStart::Line),
+            // every account refuses it now or nobody is logged in to
+            // one: asked again on the same growing wait
+            Pick::NoAccount(r) => return Err(NoStart::Account(for_helpers::no_account_text(agent.key(), k.model.as_deref(), &r))),
         },
     };
     let model = k.model.clone().or_else(|| launch_line::model_for(agent, &home, Resume::New, None));
