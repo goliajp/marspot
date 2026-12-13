@@ -28,7 +28,8 @@
 #   - when the remote process goes away the page shows the pairing form
 #     again, and once a new one registers connects to it as the paired
 #     device from the record it kept, without a reload or the pairing
-#     string; that record holds no pairing key;
+#     string; that record holds no pairing key and the page reopens the
+#     same conversation at the latest message;
 #   - a pasted pairing string always pairs: the studio forgets the device
 #     while the page keeps its record, and a fresh string enrols it
 #     again; the page loses its record while the studio keeps the device,
@@ -137,8 +138,8 @@ for mark in "Please fix the parser" "Looking at it." /work/demo SYSPROMPT_MARK T
   ! grep -qaF "$mark" "$SB/capture.bin" || fail "the relay saw \"$mark\""
 done
 ok "the relay forwarded $(wc -c < "$SB/capture.bin" | tr -d ' ') bytes and none of the conversation was readable in them"
-[[ "$(sed -n 's/^reconnected\t//p' "$SB/dom.tsv")" == 1 ]] || fail "the page did not connect again"
-ok "the remote process went away: the page offered the pairing form again and reconnected as the paired device without a reload or the pairing string"
+[[ "$(sed -n 's/^reconnected\t//p' "$SB/dom.tsv")" == 1 ]] || fail "the page did not reconnect and reopen the conversation"
+ok "the page reconnected as the paired device and reopened the selected conversation at the latest message"
 [[ "$(sed -n 's/^repaired\t//p' "$SB/dom.tsv")" == 1 ]] || fail "the page did not pair again with a fresh string"
 ok "a pasted string paired the device the studio had forgotten, and the device the page had lost its record of; a refusal under another key said why, kept no new record and spent the string; a fresh string after it paired"
 echo "PASS"

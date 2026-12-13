@@ -50,6 +50,7 @@ class App {
   private session: Session | null = null;
   private panes = new Panes();
   private convo: Conversation | null = null;
+  private selection: { identity: string; session: string } | null = null;
   // the wasm core holds one handshake at a time: attempts run one after another
   private attempts: Promise<void> = Promise.resolve();
 
@@ -78,6 +79,7 @@ class App {
     }
     this.session = s;
     s.followPanes();
+    const identity = hex(studio.identity);
     // the studio checks this device's proof, and a pairing's, only after the
     // handshake has left this side: the first record it seals says it let
     // the device in, and only then is the studio kept as paired, so a
@@ -88,13 +90,14 @@ class App {
     // with the key it is recorded with
     let accepted = false;
     s.run((m) => {
+      if (this.session !== s) return;
       if (!accepted) {
         accepted = true;
         saveStudio(studio);
         status(`Connected · this device ${hex(this.dev.id).slice(0, 8)}`, "connected");
         shown(true);
       }
-      this.take(m);
+      this.take(m, identity);
     }).catch((e: Error) => {
       if (this.session !== s) return;
       this.drop();
@@ -104,7 +107,7 @@ class App {
     });
   }
 
-  // forget the connection and everything shown from it
+  // Clear the disconnected data and remember which conversation to reopen.
   private drop(): void {
     this.session?.close();
     this.session = null;
@@ -118,10 +121,18 @@ class App {
     el("latest").hidden = true;
   }
 
-  private take(m: Incoming): void {
+  private take(m: Incoming, identity: string): void {
     if (m.t === "panes") {
       this.panes.apply(m);
-      this.drawTree();
+      if (m.snapshot && !this.convo && this.selection) {
+        const previous = this.selection;
+        this.selection = null;
+        if (previous.identity === identity) {
+          const pane = [...this.panes.rows.values()].find((p) => p.session === previous.session);
+          if (pane) return this.pick(pane, identity);
+        }
+      }
+      this.drawTree(identity);
     } else if (m.t === "convo" && this.convo && m.session === this.convo.session) {
       this.convo.apply(m);
       this.drawConvo();
@@ -130,18 +141,19 @@ class App {
     }
   }
 
-  private pick(p: Pane): void {
+  private pick(p: Pane, identity: string): void {
     if (!this.session || !p.session || this.convo?.session === p.session) return;
     if (this.convo) this.session.unfollow(this.convo.session);
+    this.selection = { identity, session: p.session };
     this.convo = new Conversation(p.session);
     el("convo-title").textContent = p.name || p.title;
     this.session.follow(p.session);
-    this.drawTree();
+    this.drawTree(identity);
     this.drawConvo();
   }
 
-  private drawTree(): void {
-    renderTree(el("tree"), [...this.panes.rows.values()], this.convo?.session ?? null, (p) => this.pick(p));
+  private drawTree(identity: string): void {
+    renderTree(el("tree"), [...this.panes.rows.values()], this.convo?.session ?? null, (p) => this.pick(p, identity));
   }
 
   private drawConvo(): void {

@@ -10,8 +10,11 @@ publish = false
 # web page loads it as wasm (`wasm32-unknown-unknown`, no JS glue: the
 # page hands it randomness and a clock through two imports of its own);
 # native builds exist for its tests.  None of the app's binaries link it.
-# Only the wasm build is a cdylib (`cargo rustc --crate-type cdylib`, in
-# apps/web/bin/build.sh), so workspace builds make no empty native one.
+# The web build is a cdylib. Native hosts can enable native-ffi and build
+# a static or shared library using cargo rustc. The workspace uses an rlib.
+
+[features]
+native-ffi = []
 
 [dependencies]
 # The wire format the studio side speaks.  In-tree, ours, zero deps.
