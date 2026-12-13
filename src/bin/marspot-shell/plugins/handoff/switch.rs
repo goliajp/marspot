@@ -100,6 +100,7 @@ fn command_with(to: Agent, to_home: &Path, resume: Option<&str>, gemini_model: O
 struct Outcome {
     message: Option<String>,
     next: Ledger,
+    source_id: Option<String>,
 }
 
 fn prepare(sid: u64, dir: &Path, leaving: &Leaving, to: Agent, resume: Option<&str>, ledger: &Ledger)
@@ -135,7 +136,7 @@ fn prepare_in(
     }
     let Some(path) = history_path else {
         // Nothing written yet — an agent that has not taken a turn.
-        return Ok(Outcome { message: None, next });
+        return Ok(Outcome { message: None, next, source_id: None });
     };
     let io = |e: std::io::Error| format!("{}: {e}", path.display());
     let x = match leaving.agent {
@@ -157,8 +158,9 @@ fn prepare_in(
         }
     };
     next.set(leaving.agent, Some(Side { id: x.session_id.clone(), offset: x.end_offset }));
+    let source_id = Some(x.session_id.clone());
     if x.turns.is_empty() {
-        return Ok(Outcome { message: None, next }); // nothing new since last time
+        return Ok(Outcome { message: None, next, source_id });
     }
     let continuing = resume.is_some();
     let doc = ledger::doc_path(dir, sid);
@@ -171,7 +173,25 @@ fn prepare_in(
     } else {
         transcript::Next::Wait
     };
-    Ok(Outcome { message: Some(transcript::message(leaving.agent, &doc, continuing, switch, next_step)), next })
+    Ok(Outcome { message: Some(transcript::message(leaving.agent, &doc, continuing, switch, next_step)), next, source_id })
+}
+
+fn codex_source_agrees(sid: u64, leaving: &Leaving, read: Option<&str>) -> bool {
+    let views = peerbus::threads();
+    let bound = views.get(&sid).filter(|view| view.codex == leaving.proc).map(|v| v.thread.as_str());
+    let expected = read.or(leaving.session_id.as_deref());
+    let title = expected.and_then(|id| peerbus::title_claim(sid, leaving.proc, id));
+    !peerbus::identity_conflict(sid, leaving.proc)
+        && expected.is_none_or(|id| !peerbus::thread_claimed_elsewhere(sid, id))
+        && source_agrees(leaving.session_id.as_deref(), read, bound, title)
+}
+
+fn source_agrees(started_with: Option<&str>, read: Option<&str>, bound: Option<&str>, title: Option<bool>) -> bool {
+    let expected = read.or(started_with);
+    title != Some(false)
+        && started_with.is_none_or(|id| Some(id) == expected)
+        && bound.is_none_or(|id| Some(id) == expected)
+        && (read.is_none() || started_with.is_some() || bound.is_some() || title == Some(true))
 }
 
 /// How long reading the history may take.  A 1.1 GB rollout is real;
@@ -205,9 +225,10 @@ pub fn switch_op(sid: u64, leaving: Leaving, to: Agent, to_profile: u8, to_home:
             let from = helpers::leaving(sid).or_else(|| leaving.session_id.clone());
             let moved = helpers::Moved { pane: sid, from, left: leaving.proc, resumed: resume.clone() };
             let r = prepare(sid, &dir, &leaving, to, resume.as_deref(), &ledger);
-            j.finish(r.map(|o| {
-                *pending.lock().unwrap() = Some((o.next, moved));
-                o.message
+            j.finish(r.map(|mut o| {
+                let message = o.message.take();
+                *pending.lock().unwrap() = Some((o, moved));
+                message
             }));
         });
         if let Err(e) = spawned {
@@ -224,14 +245,14 @@ pub fn switch_op(sid: u64, leaving: Leaving, to: Agent, to_profile: u8, to_home:
     let shell_pid = leaving.shell_pid;
     let source = leaving.agent;
     let confirm: pty_op::CallFn = {
-        let leaving = leaving.clone();
+        let (leaving, pending) = (leaving.clone(), Arc::clone(&pending));
         Arc::new(move || {
-            if source == Agent::Codex && (peerbus::identity_conflict(sid, leaving.proc)
-                || leaving.session_id.as_ref().is_some_and(|id| !peerbus::claim_agrees(sid, leaving.proc, id))
-                || peerbus::threads().get(&sid).is_some_and(|view| view.codex == leaving.proc
-                    && leaving.session_id.as_ref().is_some_and(|id| *id != view.thread)))
-            {
-                return Err("the pane no longer has the confirmed Codex conversation".into());
+            if source == Agent::Codex {
+                let prepared = pending.lock().unwrap();
+                let read = prepared.as_ref().and_then(|(outcome, _)| outcome.source_id.as_deref());
+                if !codex_source_agrees(sid, &leaving, read) {
+                    return Err("the pane no longer has the confirmed Codex conversation".into());
+                }
             }
             if to == Agent::Codex && resume.as_ref().is_some_and(|id| peerbus::thread_claimed_elsewhere(sid, id)) {
                 return Err("another pane is already using the Codex conversation this handoff would resume".into());
@@ -246,7 +267,7 @@ pub fn switch_op(sid: u64, leaving: Leaving, to: Agent, to_profile: u8, to_home:
             if let Some(profile) = by_hand {
                 super::handed::handed(super::handed::Handed { sid, to, profile, at: claudecode::rooms::unix_now() });
             }
-            let Some((next, moved)) = pending.lock().unwrap().take() else { return Ok(()) };
+            let Some((Outcome { next, .. }, moved)) = pending.lock().unwrap().take() else { return Ok(()) };
             helpers::moved(moved, shell_pid, predicate);
             let mut started: Ledger = next.clone();
             if job.text().is_some() {
