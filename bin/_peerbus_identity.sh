@@ -7,7 +7,9 @@ identity_name() {
   python3 - "$REGISTRY" "$1" <<'PY'
 import glob, json, os, sys
 for p in glob.glob(os.path.join(sys.argv[1], ".marspot-panes-*.json")):
-    for row in json.load(open(p)).get("panes", []):
+    with open(p) as f:
+        data = json.load(f)
+    for row in data.get("panes", []) + data.get("noInbox", []):
         if str(row.get("sid")) == sys.argv[2]:
             print(row.get("base", ""), row.get("code", ""), sep="\t")
 PY
