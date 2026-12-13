@@ -11,7 +11,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use super::ledger::{self, Ledger, Side};
-use super::transcript::{self, Agent};
+use super::transcript::Agent;
+#[cfg(test)]
+use super::transcript;
 use super::menu::target_name;
 use super::{carried, history, launch_line};
 use crate::plugins::pty_op::{self, PtyOp, Step};
