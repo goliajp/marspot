@@ -12,8 +12,8 @@
 # Neither real CLI is in the chain.  They would sign into the user's
 # accounts and end their sessions.  Stand-ins take their place and do
 # what this depends on them doing: say which session they are on
-# (Claude's `sessions/<pid>.json` and Codex's terminal title), write their history in each CLI's
-# own shape, and record every line they are given.
+# (Claude's `sessions/<pid>.json` and Codex's terminal title),
+# write their history in each CLI's own shape, and record input.
 #
 # What is asserted, per switch:
 #   - the agent that was running is gone, the other one is up under the
@@ -113,6 +113,7 @@ cat > "$SB/agent-stub.c" <<STUB
 #include <string.h>
 #include <unistd.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 
 static void mkdirs(const char *path) {
     char tmp[4096];
@@ -142,7 +143,15 @@ int main(int argc, char **argv) {
         if (strcmp(argv[i], claude ? "--resume" : "resume") == 0) resume = argv[i + 1];
     char id[64];
     if (resume) snprintf(id, sizeof id, "%s", resume);
-    else snprintf(id, sizeof id, "%08x-0000-4000-8000-%012x", getpid(), claude ? 0xc1 : 0xc0de);
+    else if (claude) snprintf(id, sizeof id, "%08x-0000-4000-8000-%012x", getpid(), 0xc1);
+    else {
+        struct timeval now;
+        if (gettimeofday(&now, NULL) != 0) return 9;
+        // Fresh Codex threads have a UUIDv7 timestamp newer than the process.
+        unsigned long long born = (unsigned long long)now.tv_sec * 1000 + now.tv_usec / 1000 + 1;
+        snprintf(id, sizeof id, "%08llx-%04llx-7000-8000-%012x",
+                 born >> 16, born & 0xffff, (unsigned int)getpid());
+    }
     char cwd[2048]; getcwd(cwd, sizeof cwd);
 
     fprintf(log, "start agent=%s pid=%d home=%s id=%s argv=", name, getpid(), home, id);
