@@ -1442,6 +1442,8 @@ mod typing;
 mod wake;
 pub use typing::{Origin, PtyIo, Typed};
 pub use real_env::RealEnv;
+#[cfg(test)]
+pub(in crate::plugins) use real_env::{box_up, screen_of};
 mod after_typed;
 mod composer_line;
 use composer_line::{contains, delivered_not_typed, line_is_still_in_the_composer, submit_needle};

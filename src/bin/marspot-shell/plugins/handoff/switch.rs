@@ -267,3 +267,7 @@ fn handoff_card(leaving: &Leaving, target: &str) -> pty_op::card::Card {
 #[cfg(test)]
 #[path = "switch_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "switch_screen_tests.rs"]
+mod screen_tests;

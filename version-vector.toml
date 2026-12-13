@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1664"  # a handoff to claude answers its account questions and follows the copy
+shell   = "0.7.1665"  # replay pane 488's account question through a handoff
 core    = "0.12.1000"  # show when a codex conversation is shared or mismatched
 session = "0.11.570"  # marspot-term: an unset sched.credits acts as last (not used by session)

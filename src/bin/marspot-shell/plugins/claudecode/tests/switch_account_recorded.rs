@@ -4,22 +4,12 @@
 //! choice; the switch read the confirm line as a fourth choice, left
 //! the question to the person and ended "Failed at first_frame".
 
-use super::account_copy::{DOWN, ENTER, UP, copy_question, keys};
+use super::account_copy::{DOWN, ENTER, UP, keys};
 use super::*;
 use crate::plugins::helpers::tests_owner::{RECORDED_COPY, RECORDED_OWNER_AT_FOOT};
 
-/// `screen`, a recorded dialog, as the fake program draws it: the rows
-/// above its choices, the choices, and the rows under them as recorded;
-/// the cursor starts on choice `cursor`.
 fn recorded(screen: &str, yes: usize, cursor: usize) -> Question {
-    let rows: Vec<&str> = screen.lines().collect();
-    let at = rows.iter().position(|r| r.contains('❯')).unwrap();
-    let start = rows[..at].iter().rposition(|r| r.trim().is_empty()).unwrap() + 1;
-    let ends = |r: &&str| r.trim().is_empty() || r.trim_start().starts_with("enter to confirm");
-    let end = start + rows[start..].iter().position(ends).unwrap();
-    let options = rows[start..end].iter().map(|r| r.trim().trim_start_matches('❯').trim().to_string()).collect();
-    let foot = rows[end..].iter().map(|r| format!("{r}\n")).collect();
-    Question { text: rows[..start - 1].join("\n"), options, yes, cursor, foot: Some(foot), ..copy_question("") }
+    Question::recorded(screen, yes, cursor)
 }
 
 /// Pane 481's question, the cursor on choice `cursor`.

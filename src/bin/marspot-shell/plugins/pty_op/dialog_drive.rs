@@ -49,6 +49,41 @@ pub(in crate::plugins) struct Question {
 }
 
 impl Question {
+    /// `text` over `options`, the cursor on `cursor`, drawn and taken
+    /// at once.
+    pub(in crate::plugins) fn plain(text: &str, options: &[&str], yes: usize, cursor: usize) -> Self {
+        Question {
+            text: text.to_string(),
+            options: options.iter().map(|o| o.to_string()).collect(),
+            yes,
+            cursor,
+            stuck: false,
+            deaf: false,
+            linger: None,
+            bytes: 1800,
+            takes: 0,
+            status: Vec::new(),
+            appears: 0,
+            yes_takes: 0,
+            on_yes: None,
+            foot: None,
+        }
+    }
+
+    /// `screen`, a recorded dialog, as the fake program draws it: the
+    /// rows above its choices, the choices, and the rows under them as
+    /// recorded; the cursor starts on choice `cursor`.
+    pub(in crate::plugins) fn recorded(screen: &str, yes: usize, cursor: usize) -> Self {
+        let rows: Vec<&str> = screen.lines().collect();
+        let at = rows.iter().position(|r| r.contains('❯')).unwrap();
+        let start = rows[..at].iter().rposition(|r| r.trim().is_empty()).unwrap() + 1;
+        let ends = |r: &&str| r.trim().is_empty() || r.trim_start().starts_with("enter to confirm");
+        let end = start + rows[start..].iter().position(ends).unwrap();
+        let options: Vec<&str> = rows[start..end].iter().map(|r| r.trim().trim_start_matches('❯').trim()).collect();
+        let foot = rows[end..].iter().map(|r| format!("{r}\n")).collect();
+        Question { foot: Some(foot), ..Self::plain(&rows[..start - 1].join("\n"), &options, yes, cursor) }
+    }
+
     fn screen(&self, cursor: usize) -> String {
         let rows: Vec<String> = self
             .options
@@ -82,6 +117,8 @@ pub(in crate::plugins) struct DialogRan {
     pub open: usize,
     /// The program ended on a no.
     pub refused: bool,
+    /// What the run pasted, each with how many keys had gone in before it.
+    pub pastes: Vec<(usize, String)>,
     /// The pane was declared busy (its input dropped) at some point.
     pub locked: bool,
     /// What the pane was last told when its lock came off.
@@ -204,8 +241,20 @@ pub(in crate::plugins) fn run_dialogs_then(
     then: Then,
     starts: impl FnOnce() -> Vec<Question>,
 ) -> DialogRan {
-    let resume = op.index_of("resume").expect("the script types a resume line");
-    let drawing_from = op.index_of("await_tui_ready").expect("the script waits for the program to take the terminal");
+    run_dialogs_at(op, program, then, ("resume", "await_tui_ready"), starts)
+}
+
+/// [`run_dialogs_then`] for a script whose line is the step named
+/// `line` and whose program draws from the step named `drawing`.
+pub(in crate::plugins) fn run_dialogs_at(
+    op: PtyOp,
+    program: i32,
+    then: Then,
+    (line, drawing): (&str, &str),
+    starts: impl FnOnce() -> Vec<Question>,
+) -> DialogRan {
+    let resume = op.index_of(line).expect("the script types a line");
+    let drawing_from = op.index_of(drawing).expect("the script waits for the program to draw");
     let (state, env, host) = setup();
     let mut r = OpRunner::new(op, env);
     let mut starts = Some(starts);
@@ -213,6 +262,7 @@ pub(in crate::plugins) fn run_dialogs_then(
     let (mut seen_keys, mut keys, mut drawn) = (0usize, Vec::new(), 0u64);
     let (mut locked, mut freed) = (false, None);
     let (mut ms, mut last_key_ms) = (0u64, None);
+    let mut pastes = Vec::new();
     for _ in 0..(120_000 / 16) {
         if *host.ended.lock().unwrap() {
             break;
@@ -247,6 +297,12 @@ pub(in crate::plugins) fn run_dialogs_then(
             p.arrive(k, ms);
         }
         p.take_due(ms);
+        let pasted = state.pasted.lock().unwrap().clone();
+        pastes.extend(pasted.into_iter().skip(pastes.len()).map(|t| (keys.len(), t)));
+        // work on another thread takes real time
+        if r.op.steps.get(r.at).is_some_and(|s| matches!(s.kind, StepKind::AwaitJob(_))) {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
         // it draws once the run is waiting for it to, as a real start
         // takes longer than the ticks before that
         if starts.is_none() && !p.refused && r.at >= drawing_from {
@@ -267,7 +323,7 @@ pub(in crate::plugins) fn run_dialogs_then(
     took_busy(&mut locked, &mut freed);
     let logs = host.logs.lock().unwrap().clone();
     let (open, refused) = (p.asks.len(), p.refused);
-    DialogRan { outcome: r.finished.clone(), logs, keys, open, refused, locked, freed, ended_ms: ms, last_key_ms }
+    DialogRan { outcome: r.finished.clone(), logs, keys, open, refused, pastes, locked, freed, ended_ms: ms, last_key_ms }
 }
 
 fn took_busy(locked: &mut bool, freed: &mut Option<marspot::shell_proto::PaneFree>) {
