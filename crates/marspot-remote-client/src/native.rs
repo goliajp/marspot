@@ -89,8 +89,12 @@ pub unsafe extern "C" fn mr_native_handshake(
                 5 => resume_hello(client, input),
                 _ => Err(Error::Malformed),
             };
-            if result.is_err() && !matches!(step, 4 | 5) {
-                *client = Client::default();
+            if result.is_err() {
+                if matches!(step, 4 | 5) {
+                    client.disconnect();
+                } else {
+                    *client = Client::default();
+                }
             }
             result
         })

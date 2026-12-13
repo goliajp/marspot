@@ -85,6 +85,11 @@ impl Client {
         Ok(msg1.to_vec())
     }
 
+    #[cfg(all(not(target_arch = "wasm32"), feature = "native-ffi"))]
+    pub(crate) fn disconnect(&mut self) {
+        self.state = State::Idle;
+    }
+
     /// Check the studio hello and send the launch proof without a device signature.
     pub fn resume_hello(&mut self, msg2: &[u8], dh: &[u8; 32]) -> Result<Vec<u8>, Error> {
         let State::Resume(hello) = std::mem::replace(&mut self.state, State::Idle) else { return Err(Error::State) };

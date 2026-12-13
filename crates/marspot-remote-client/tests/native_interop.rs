@@ -221,6 +221,8 @@ fn native_client_resumes_a_confirmed_launch_twice_with_fresh_channel_keys() {
     let receive = |frame: &[u8]| unsafe { mr_native_receive(handle.0, 0.0, frame.as_ptr(), frame.len()) };
     let mut previous = studio_hello(&mut done.session);
     assert_eq!(receive(&previous), 0);
+    assert_eq!(handle.handshake(4, &[]), Err(Error::Malformed as u32));
+    assert_eq!(unsafe { mr_native_say_hello(handle.0, 0.0) }, Error::State as u32);
 
     for _ in 0..2 {
         let (secret, nonce) = fresh();
