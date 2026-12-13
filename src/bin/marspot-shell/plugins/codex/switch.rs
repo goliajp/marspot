@@ -228,13 +228,27 @@ impl CodexPlugin {
             held: Arc::clone(&held), taken: false, release: Some((gone, released)),
             model: settings.model.clone(),
         };
-        let Some(op) = profile_switch_op(&pane, m.profile, &m.dir, thread, cwd.clone(), carry).map(|op| op.card(card)) else {
+        let Some(mut op) = profile_switch_op(&pane, m.profile, &m.dir, thread, cwd.clone(), carry).map(|op| op.card(card)) else {
             host.log(LogLevel::Warn, "switch.no_command", &format!("pane {sid}: cannot build the resume line"));
             self.switches.moves.remove(&sid);
             moving::ask(Ask::End { sid, codex });
             self.switch_failed(host, sid, by, "switch_failed");
             return;
         };
+        if let Some(quit) = op.steps.iter().position(|step| step.label == "terminate") {
+            let thread = thread.to_string();
+            let home = home.to_path_buf();
+            let check: pty_op::CallFn = Arc::new(move || {
+                use crate::plugins::peerbus;
+                if peerbus::identity_conflict(sid, codex) || !peerbus::threads().get(&sid).is_some_and(|v| {
+                    v.codex == codex && v.thread == thread && v.home == home
+                }) {
+                    return Err("the pane no longer has the confirmed Codex conversation".into());
+                }
+                Ok(())
+            });
+            op.steps.insert(quit, pty_op::Step::call(check).named("confirm_thread"));
+        }
         let to = m.dir.display().to_string();
         let ended = Arc::clone(&self.switches.ended);
         let effort = settings.effort.clone();

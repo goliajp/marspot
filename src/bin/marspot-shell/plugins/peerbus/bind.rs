@@ -60,14 +60,17 @@ pub(super) enum Unbound {
     /// not named one this process is known to have written.
     AwaitingTitle,
     /// More than one Codex client is showing this conversation.
-    SharedThread,
+    SharedThread(String),
     /// A title points outside the pane's current working directory.
-    OtherDirectory,
+    OtherDirectory(String),
 }
 
 impl Unbound {
-    pub(super) fn identity_conflict(&self) -> bool {
-        matches!(self, Self::SharedThread | Self::OtherDirectory)
+    pub(super) fn conflicting_thread(&self) -> Option<&str> {
+        match self {
+            Self::SharedThread(thread) | Self::OtherDirectory(thread) => Some(thread),
+            _ => None,
+        }
     }
 }
 
@@ -134,15 +137,9 @@ pub(super) fn assign(
     // changed since the process was first seen.  Failing those, a title
     // the process has run under for hours (`settled_titles`).
     for p in panes {
-        let Some(prefix) = &p.title_thread else { continue };
-        let own = created_ms(prefix).is_some_and(|c| c > p.started_ms)
-            || p.argv_thread.as_ref().is_some_and(|t| t.starts_with(prefix.as_str()))
-            || p.title_moved;
-        if !own {
-            continue;
-        }
+        let Some(prefix) = owned_title(p) else { continue };
         let named: Vec<&str> = threads.get(&p.home).map_or(Vec::new(), |ts| {
-            ts.iter().map(|(id, _)| id.as_str()).filter(|id| id.starts_with(prefix.as_str())).collect()
+            ts.iter().map(|(id, _)| id.as_str()).filter(|id| id.starts_with(prefix)).collect()
         });
         let r = match named.as_slice() {
             [] => Err(Unbound::NoThread),
@@ -238,8 +235,15 @@ pub(super) fn assign(
         }
         out.insert(p.sid, r);
     }
-    confirm_ownership(panes, threads, &by_title, &mut out);
+    confirm_ownership(panes, threads, current, &by_title, &mut out);
     out
+}
+
+pub(super) fn owned_title(p: &Pane) -> Option<&str> {
+    let prefix = p.title_thread.as_deref()?;
+    (created_ms(prefix).is_some_and(|c| c > p.started_ms)
+        || p.argv_thread.as_ref().is_some_and(|t| t.starts_with(prefix))
+        || p.title_moved).then_some(prefix)
 }
 
 /// Resolve competing claims before any inbox or move can use a thread.
@@ -247,24 +251,34 @@ pub(super) fn assign(
 fn confirm_ownership(
     panes: &[Pane],
     threads: &HashMap<PathBuf, Vec<(String, String)>>,
+    current: &marspot_term::id_hash::IdMap<u64, String>,
     by_title: &[u64],
     out: &mut BTreeMap<u64, Result<String, Unbound>>,
 ) {
     let mut claims: HashMap<String, Vec<u64>> = HashMap::new();
     for p in panes {
-        let thread = out[&p.sid].as_ref().ok().or_else(|| {
-            p.argv_thread.as_ref().filter(|id| {
-                !by_title.contains(&p.sid)
-                    && threads.get(&p.home).is_some_and(|ts| ts.iter().any(|(t, cwd)| t == *id && cwd == &p.cwd))
-            })
+        let thread = out[&p.sid].as_ref().ok().cloned().or_else(|| {
+            if let Some(prefix) = owned_title(p) {
+                // The daemon home may have failed to answer. A reliable
+                // title can still conflict with an id known in another home.
+                let mut hits = threads.values().flatten().map(|(id, _)| id)
+                    .chain(current.values())
+                    .chain(p.argv_thread.iter())
+                    .filter(|id| id.starts_with(prefix));
+                if let Some(first) = hits.next() {
+                    return hits.all(|id| id == first).then(|| first.clone());
+                }
+                return (prefix.len() == 36).then(|| prefix.to_string());
+            }
+            p.argv_thread.as_ref().filter(|_| !by_title.contains(&p.sid)).cloned()
         });
         if let Some(thread) = thread {
-            claims.entry(thread.clone()).or_default().push(p.sid);
+            claims.entry(thread).or_default().push(p.sid);
         }
     }
-    for sids in claims.values().filter(|sids| sids.len() > 1) {
+    for (thread, sids) in claims.into_iter().filter(|(_, sids)| sids.len() > 1) {
         for sid in sids {
-            out.insert(*sid, Err(Unbound::SharedThread));
+            out.insert(sid, Err(Unbound::SharedThread(thread.clone())));
         }
     }
     for p in panes {
@@ -272,7 +286,7 @@ fn confirm_ownership(
         if p.argv_thread.as_ref() != Some(thread)
             && threads.get(&p.home).is_some_and(|ts| ts.iter().any(|(id, cwd)| id == thread && cwd != &p.cwd))
         {
-            out.insert(p.sid, Err(Unbound::OtherDirectory));
+            out.insert(p.sid, Err(Unbound::OtherDirectory(thread.clone())));
         }
     }
 }
@@ -524,14 +538,14 @@ mod tests {
         assert_eq!(one(&Pane { alone: false, ..p.clone() }, &ts), Ok(old.into()));
         let first = born(1_795_008_855_013, 1);
         assert_eq!(one(&p, &loaded(&[(old, "/p"), (first.as_str(), "/p")])), Ok(old.into()));
-        assert_eq!(one(&p, &loaded(&[(old, "/q")])), Err(Unbound::OtherDirectory));
+        assert_eq!(one(&p, &loaded(&[(old, "/q")])), Err(Unbound::OtherDirectory(old.into())));
         // what it names is not loaded: nothing is guessed
         assert_eq!(one(&p, &loaded(&[(first.as_str(), "/p")])), Err(Unbound::NoThread));
         // A title written by another process does not let its project
         // use the older conversation.
         let other = Pane { sid: 2, cwd: "/q".into(), title_moved: true, ..p.clone() };
         let r = assign(&[p.clone(), other], &ts, &Default::default());
-        assert_eq!((&r[&1], &r[&2]), (&Err(Unbound::AwaitingTitle), &Err(Unbound::OtherDirectory)));
+        assert_eq!((&r[&1], &r[&2]), (&Err(Unbound::AwaitingTitle), &Err(Unbound::OtherDirectory(old.into()))));
         // a second pane in its directory, its title saying nothing yet
         let beside = Pane { sid: 2, title_thread: None, up_ms: 0, ..p.clone() };
         assert_eq!(assign(&[p, beside], &ts, &Default::default())[&1], Ok(old.into()));
@@ -591,7 +605,7 @@ mod tests {
         // A former binding in the wrong directory gives the stale
         // title no authority to route the thread.
         let r = assign(&[a, bound], &loaded(&[(x, "/r")]), &cur);
-        assert_eq!(r[&1], Err(Unbound::OtherDirectory));
+        assert_eq!(r[&1], Err(Unbound::OtherDirectory(x.into())));
         assert_eq!(r[&2], Err(Unbound::AwaitingTitle));
     }
 
@@ -730,7 +744,7 @@ mod tests {
         let cur = marspot_term::id_hash::IdMap::from_iter([(1, T1.to_string())]);
         let moved = titled(1, "/p", &format!("p | {T2}"));
         let explicit = Pane { argv_thread: Some(T2.into()), ..moved.clone() };
-        assert_eq!(assign(&[moved], &ts, &cur)[&1], Err(Unbound::OtherDirectory));
+        assert_eq!(assign(&[moved], &ts, &cur)[&1], Err(Unbound::OtherDirectory(T2.into())));
         assert_eq!(assign(&[explicit], &ts, &cur)[&1], Ok(T2.into()), "an explicit resume can name another directory");
         let gone = titled(1, "/p", "p | 01a19999-0000-7000-8000-0000...");
         assert_eq!(assign(&[gone], &ts, &cur)[&1], Err(Unbound::NoThread));
@@ -744,8 +758,8 @@ mod tests {
         let ts = loaded(&[(T1, "/p")]);
         let cur = marspot_term::id_hash::IdMap::from_iter([(2, T1.to_string())]);
         let r = assign(&[titled(1, "/p", &format!("p | {T1}")), pane(2, "/p", Some(T1))], &ts, &cur);
-        assert_eq!(r[&1], Err(Unbound::SharedThread));
-        assert_eq!(r[&2], Err(Unbound::SharedThread));
+        assert_eq!(r[&1], Err(Unbound::SharedThread(T1.into())));
+        assert_eq!(r[&2], Err(Unbound::SharedThread(T1.into())));
     }
 
     #[test]
@@ -755,8 +769,8 @@ mod tests {
         let devops = titled(2, "/devops", &format!("devops | {T1}"));
         for current in [Default::default(), marspot_term::id_hash::IdMap::from_iter([(1, T1.into()), (2, T2.into())])] {
             let r = assign(&[cl.clone(), devops.clone()], &ts, &current);
-            assert_eq!(r[&1], Err(Unbound::SharedThread));
-            assert_eq!(r[&2], Err(Unbound::SharedThread));
+            assert_eq!(r[&1], Err(Unbound::SharedThread(T1.into())));
+            assert_eq!(r[&2], Err(Unbound::SharedThread(T1.into())));
         }
         let changed = titled(2, "/devops", &format!("devops | {T2}"));
         let r = assign(&[changed, cl], &ts, &Default::default());
@@ -771,8 +785,26 @@ mod tests {
         let mut ts = loaded(&[(T1, "/cl")]);
         ts.insert(second.home.clone(), vec![(T1.into(), "/cl".into())]);
         let out = assign(&[first, second], &ts, &Default::default());
-        assert_eq!(out[&1], Err(Unbound::SharedThread));
-        assert_eq!(out[&2], Err(Unbound::SharedThread));
+        assert_eq!(out[&1], Err(Unbound::SharedThread(T1.into())));
+        assert_eq!(out[&2], Err(Unbound::SharedThread(T1.into())));
+    }
+
+    #[test]
+    fn a_cross_project_resume_claims_the_uuid_before_its_title_arrives() {
+        let cl = titled(1, "/cl", &format!("cl | {T1}"));
+        let other = pane(2, "/other", Some(T1));
+        let out = assign(&[cl, other], &loaded(&[(T1, "/cl")]), &Default::default());
+        assert_eq!(out[&1], Err(Unbound::SharedThread(T1.into())));
+        assert_eq!(out[&2], Err(Unbound::SharedThread(T1.into())));
+    }
+
+    #[test]
+    fn an_unreachable_account_with_a_reliable_title_still_blocks_a_second_claim() {
+        let cl = titled(1, "/cl", &format!("cl | {T1}"));
+        let other = Pane { home: "/unreachable".into(), ..titled(2, "/other", &format!("other | {T1}")) };
+        let out = assign(&[cl, other], &loaded(&[(T1, "/cl")]), &Default::default());
+        assert_eq!(out[&1], Err(Unbound::SharedThread(T1.into())));
+        assert_eq!(out[&2], Err(Unbound::SharedThread(T1.into())));
     }
 
     /// Field values from Codex 0.163.0's own threads in one directory.

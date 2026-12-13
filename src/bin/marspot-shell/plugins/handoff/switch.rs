@@ -16,7 +16,7 @@ use super::note::switch_note;
 use super::menu::target_name;
 use super::{carried, claude, codex as codex_history, gemini as gemini_history, history, kimi as kimi_history, launch_line};
 use crate::plugins::pty_op::{self, PtyOp, Step};
-use crate::plugins::{claudecode, codex, gemini, helpers, kimi, pidtree};
+use crate::plugins::{claudecode, codex, gemini, helpers, kimi, peerbus, pidtree};
 
 /// The agent a pane is leaving.
 #[derive(Debug, Clone)]
@@ -109,6 +109,9 @@ fn prepare(sid: u64, dir: &Path, leaving: &Leaving, to: Agent, resume: Option<&s
     let obs = crate::observe::shared().latest();
     let live: Vec<u64> = obs.sessions.iter().map(|s| s.entry.id).chain(std::iter::once(sid)).collect();
     ledger::prune(dir, &live);
+    if leaving.agent == Agent::Codex && peerbus::identity_conflict(sid, leaving.proc) {
+        return Err("the pane no longer has a confirmed Codex conversation".into());
+    }
     let history = history_of(leaving);
     let switch = switch_note(leaving);
     prepare_in(sid, dir, leaving, to, resume, ledger, history, &switch)
@@ -220,6 +223,21 @@ pub fn switch_op(sid: u64, leaving: Leaving, to: Agent, to_profile: u8, to_home:
     let by_hand = (leaving.asked && to != leaving.agent).then_some(to_profile);
     let shell_pid = leaving.shell_pid;
     let source = leaving.agent;
+    let confirm: pty_op::CallFn = {
+        let leaving = leaving.clone();
+        Arc::new(move || {
+            if source == Agent::Codex && (peerbus::identity_conflict(sid, leaving.proc)
+                || peerbus::threads().get(&sid).is_some_and(|view| view.codex == leaving.proc
+                    && leaving.session_id.as_ref().is_some_and(|id| *id != view.thread)))
+            {
+                return Err("the pane no longer has the confirmed Codex conversation".into());
+            }
+            if to == Agent::Codex && resume.as_ref().is_some_and(|id| peerbus::thread_claimed_elsewhere(sid, id)) {
+                return Err("another pane is already using the Codex conversation this handoff would resume".into());
+            }
+            Ok(())
+        })
+    };
     let submitted = Arc::new(Mutex::new(None::<Ledger>));
     let record_target: pty_op::CallFn = {
         let (dir, job, submitted) = (dir.clone(), Arc::clone(&job), Arc::clone(&submitted));
@@ -257,6 +275,7 @@ pub fn switch_op(sid: u64, leaving: Leaving, to: Agent, to_profile: u8, to_home:
             .step(Step::capture_composer(Arc::clone(&held)))
             .step(Step::settle(Duration::from_millis(250)).named("hold_settle"))
             .step(Step::await_job(Arc::clone(&job)).timeout(PREPARE_TIMEOUT).named("write_handoff"))
+            .step(Step::call(confirm).named("confirm_thread"))
             .step(
                 Step::terminate(leaving.proc, libc::SIGTERM)
                     .escalate_after(Duration::from_secs(3), libc::SIGKILL),

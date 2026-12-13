@@ -34,14 +34,26 @@ pub(crate) struct ThreadView {
 }
 
 static THREADS: Published<IdMap<u64, ThreadView>> = Published::new();
-static CONFLICTS: Published<IdMap<u64, ProcId>> = Published::new();
+static CONFLICTS: Published<IdMap<u64, (ProcId, String)>> = Published::new();
 
 /// The current process has a competing thread owner or a mismatched project.
 pub(crate) fn identity_conflict(sid: u64, codex: ProcId) -> bool {
-    CONFLICTS.get().is_some_and(|panes| panes.get(&sid) == Some(&codex))
+    CONFLICTS.get().is_some_and(|panes| panes.get(&sid).is_some_and(|(id, _)| *id == codex))
 }
 
-pub(super) fn publish_conflicts(conflicts: IdMap<u64, ProcId>) {
+pub(crate) fn conflicting_thread(sid: u64, codex: ProcId) -> Option<String> {
+    let conflicts = CONFLICTS.get()?;
+    let (id, thread) = conflicts.get(&sid)?;
+    (*id == codex).then(|| thread.clone())
+}
+
+/// Another pane already owns or has a claim to a proposed resume UUID.
+pub(crate) fn thread_claimed_elsewhere(sid: u64, thread: &str) -> bool {
+    CONFLICTS.get().is_some_and(|panes| panes.iter().any(|(other, (_, id))| *other != sid && id == thread))
+        || threads().iter().any(|(other, view)| *other != sid && view.thread == thread)
+}
+
+pub(super) fn publish_conflicts(conflicts: IdMap<u64, (ProcId, String)>) {
     CONFLICTS.publish(conflicts);
 }
 
@@ -80,8 +92,8 @@ impl Worker {
     /// What other plugins may read of the bindings: see `ThreadView`.
     pub(super) fn publish(&self) {
         let conflicts = self.wants.iter().filter_map(|want| {
-            self.unbound.get(&want.sid).is_some_and(super::bind::Unbound::identity_conflict)
-                .then_some((want.sid, want.codex))
+            let thread = self.unbound.get(&want.sid)?.conflicting_thread()?;
+            Some((want.sid, (want.codex, thread.to_string())))
         }).collect();
         publish_conflicts(conflicts);
         let views = self

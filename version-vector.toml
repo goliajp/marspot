@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1650"  # pause routing when two codex panes claim a conversation
+shell   = "0.7.1651"  # keep conflicting codex threads out of cold recovery
 core    = "0.12.1000"  # show when a codex conversation is shared or mismatched
 session = "0.11.570"  # marspot-term: an unset sched.credits acts as last (not used by session)
