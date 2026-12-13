@@ -25,8 +25,15 @@ ROW="$(helper_row "$HSID")" || fail "the launched helper was lost after binding 
 rm -f "${HOLD_START:?}"
 HREC="$(wait_record "$HSID" "" 30)" || fail "the delayed helper never bound to its original pane"
 [[ "$(cut -f1 <<<"$HREC")" == "$HNAME" ]] || fail "the delayed inbox appeared on a different pane: $HREC"
+for ((i = 0; i < 80; i++)); do
+  ROW="$(helper_row "$HSID")" || fail "the delayed helper disappeared"
+  [[ "$(helper_field state <<<"$ROW")" == running ]] && break
+  sleep 0.25
+done
+[[ "$(helper_field state <<<"$ROW")" == running && "$(helper_field thread_id <<<"$ROW")" == "$(cut -f3 <<<"$HREC")" ]] \
+  || fail "the original delayed helper never recorded its own task delivery: $ROW"
 helper stop "$HSID" >/dev/null || fail "the delayed helper could not be stopped by its returned id"
-ok "a binding timeout returns the original helper id and pane, and that pane binds once"
+ok "a binding timeout returns the original helper id and pane, and that pane receives its task"
 
 HOLD_TASK="$CODEX_STANDIN_FAULT_DIR/hold-first-task"
 touch "$HOLD_TASK"
@@ -82,5 +89,6 @@ done
 EVENTS="$MARSPOT_STATE_DIR/helpers/events.log"
 [[ "$(awk -F '\t' -v sid="$HSID" '$3 == sid && $4 == "task_delivered" {count++} END {print count+0}' "$EVENTS")" == 1 ]] \
   || fail "expected one task-delivered event for helper $HSID"
+[[ "$(cat "$CODEX_STANDIN_FAULT_DIR/accepted")" == "$CLIENT" ]] || fail "the first task was submitted again"
 helper stop "$HSID" >/dev/null || fail "the recovered helper could not be stopped by id"
 ok "after a lost enqueue acknowledgement and shell restart, only the original thread confirms the one dispatch"

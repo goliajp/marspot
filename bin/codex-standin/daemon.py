@@ -120,11 +120,12 @@ class Daemon:
             pause = os.path.join(fault_dir, "hold-first-task")
             client = p.get("clientUserMessageId", "")
             text = [i.get("text", "") for i in p["input"] if i.get("type") == "text"]
-            if os.path.isfile(pause) and any("PEERBUS-FIRST-TASK-RECEIPT" in item for item in text):
-                self.loaded(p["threadId"]).enqueue(text, client, lambda: self._hold_fault(pause))
+            if any("PEERBUS-FIRST-TASK-RECEIPT" in item for item in text):
                 with open(os.path.join(fault_dir, "accepted"), "a") as f:
                     f.write(client + "\n")
-                return
+                if os.path.isfile(pause):
+                    self.loaded(p["threadId"]).enqueue(text, client, lambda: self._hold_fault(pause))
+                    return
         try:
             out = {"jsonrpc": "2.0", "id": m["id"], "result": self.handle(c, method, p)}
         except th.Refused as e:
