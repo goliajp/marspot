@@ -68,6 +68,7 @@ mkdir -p "$SB/other"
 send_once "$P2" "cd $SB/other && codex"
 other="$(wait_record "$P2" "$t2" 60)" || fail "the other project did not bind"
 other_id="$(cut -f3 <<<"$other")"
+other_pid="$(cut -f2 <<<"$other")"
 other_sock="$(cut -f4 <<<"$other")"
 name1="$(identity_name "$P1")"; name2="$(identity_name "$P2")"
 [[ "$name1" == proj$'\t'* && "$name2" == other$'\t'* ]] || fail "the panes did not keep their own project labels"
@@ -75,9 +76,7 @@ send_once "$P2" IDENTITY-OTHER-ORIGINAL
 on_screen "$P2" IDENTITY-OTHER-ORIGINAL || fail "the other project did not show its own input"
 (( $(seen "$P1" IDENTITY-OTHER-ORIGINAL) == 0 )) || fail "the other project's input appeared in the first pane"
 
-return_to_shell "$P2"
-wait_gone "$P2"
-send_once "$P2" "codex resume $t1"
+send_once "$P2" "/resume $t1"
 on_screen "$P2" IDENTITY-PROJ-ORIGINAL || fail "the other client never opened the shared Codex conversation"
 wait_for "peerbus\.unbound.*SharedThread.*sid=$P1[[:space:]]" 30 || fail "the first client did not suspend routing"
 wait_for "peerbus\.unbound.*SharedThread.*sid=$P2[[:space:]]" 30 || fail "the second client did not suspend routing"
@@ -92,7 +91,14 @@ done
 on_screen "$P1" IDENTITY-PROJ-ORIGINAL || fail "the shared claim replaced the original pane's body"
 [[ ! -S "$other_sock" && ! -S "$(cut -f4 <<<"$r1")" ]] || fail "an old inbox still accepts deliveries"
 [[ -n "$(hook_refusal proj)" && -n "$(hook_refusal other)" ]] || fail "a paused inbox still resolves as a delivery target"
-ok "both clients stopped accepting mail while their project labels stayed the same"
+previous="$MARSPOT_STATE_DIR/plugins/codex/last_bound.tsv"
+for (( i = 0; i < 80; i++ )); do
+  grep -q "^previous"$'\t'"$P2"$'\t'"$other_id"$'\t' "$previous" && break
+  sleep 0.25
+done
+grep -q "^previous"$'\t'"$P2"$'\t'"$other_id"$'\t' "$previous" || fail "the prior project history was not retained"
+! grep -q "^$P2"$'\t' "$previous" || fail "the old thread remained eligible for automatic recovery"
+ok "both clients stopped accepting mail, and the former conversation was kept for manual recovery"
 
 pid="$(cat "$MARSPOT_STATE_DIR/shell.pid")"
 _dev_is_ours "$pid" || fail "the shell PID belongs to another environment"
@@ -115,11 +121,11 @@ done
 wait_gone "$P1"; wait_gone "$P2"
 ok "restarting the shell left both claims blocked instead of reviving an inbox"
 
-return_to_shell "$P2"
-send_once "$P2" "codex resume $other_id"
+send_once "$P2" "/resume $other_id"
 p1="$(wait_record "$P1" "" 60)" || fail "the original project's inbox did not return"
 p2="$(wait_record "$P2" "$t1" 60)" || fail "the other project's inbox did not return"
 [[ "$(cut -f3 <<<"$p1")" == "$t1" && "$(cut -f3 <<<"$p2")" == "$other_id" ]] || fail "recovery picked a different thread"
+[[ "$(cut -f2 <<<"$p2")" == "$other_pid" ]] || fail "history recovery restarted the client"
 send_once "$P2" IDENTITY-OTHER-RECOVERED
 on_screen "$P2" IDENTITY-OTHER-RECOVERED || fail "the recovered project did not show its own input"
 (( $(seen "$P1" IDENTITY-OTHER-RECOVERED) == 0 )) || fail "the recovered input went to the other pane"

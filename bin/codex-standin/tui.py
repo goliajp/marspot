@@ -156,10 +156,11 @@ class Tui:
     def stop(self, *_):
         raise SystemExit(143)
 
-    def open_thread(self):
+    def open_thread(self, selected=None):
         o = self.o
-        if o["resume"]:
-            tid = newest_for(self.home, self.cwd) if o["resume"] == "--last" else o["resume"]
+        target = selected or o["resume"]
+        if target:
+            tid = newest_for(self.home, self.cwd) if target == "--last" else target
             r = self.c.call("thread/resume", {"threadId": tid or ""}) if tid else {"error": {"message": "no session to resume here"}}
         else:
             r = self.c.call("thread/start", {"cwd": self.cwd, "config": o["config"], "model": o["model"],
@@ -168,13 +169,18 @@ class Tui:
             self.s.add("error", r["error"].get("message", ""))
             return
         t = r["result"]["thread"]
+        if self.s.thread:
+            if self.s.thread != t["id"]:
+                self.c.call("thread/unsubscribe", {"threadId": self.s.thread})
+            self.s.entries.clear()
+            self.s.working = False
         self.s.thread = t["id"]
         self.s.name = t.get("name")
         for turn in t.get("turns") or []:
             for item in turn.get("items") or []:
                 self.show(item)
         self.out(self.s.state("idle"))
-        if o["prompt"]:
+        if o["prompt"] and selected is None:
             self.submit(o["prompt"])
 
     def submit(self, text):
@@ -254,7 +260,9 @@ class Tui:
                 text, self.s.draft = self.s.draft.strip(), ""
                 if text in ("/quit", "/exit"):
                     return 0
-                if text:
+                if text.startswith("/resume "):
+                    self.open_thread(text.split(maxsplit=1)[1])
+                elif text:
                     self.submit(text)
             elif ch in "\x7f\x08":
                 self.s.draft = self.s.draft[:-1]
