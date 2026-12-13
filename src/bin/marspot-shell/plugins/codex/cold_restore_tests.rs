@@ -107,7 +107,7 @@ fn restores_are_staggered_and_skip_panes_with_codex_or_a_thread_open_elsewhere()
     let mut plugin = plugin_with((1..=4).map(row).collect());
     let with_codex: IdSet<u64> = [3].into_iter().collect();
     // pane 9 runs pane 2's thread now
-    let bound = [Bound { sid: 9, thread: thread(2), home: "/Users/x/.codex-profile-2".into(), cwd: None, model: None }];
+    let bound = [Bound { recordable: true, sid: 9, thread: thread(2), home: "/Users/x/.codex-profile-2".into(), cwd: None, model: None }];
     let o = obs(&[1, 2, 3, 4, 9]);
     plugin.cold_restore(&host, &o, &bound, &with_codex, new_shell);
     plugin.cold_restore(&host, &o, &bound, &with_codex, new_shell);
@@ -163,7 +163,7 @@ fn a_bound_thread_is_written_and_read_back() {
     std::fs::create_dir_all(marspot_term::session_registry::session_dir(7)).unwrap();
     let host = host(&dir);
     let mut plugin = plugin_with(Vec::new());
-    let bound = [Bound { sid: 7, thread: thread(7), home: "/Users/x/.codex-profile-3".into(), cwd: Some("/w".into()), model: Some("gpt-5.5".into()) }];
+    let bound = [Bound { recordable: true, sid: 7, thread: thread(7), home: "/Users/x/.codex-profile-3".into(), cwd: Some("/w".into()), model: Some("gpt-5.5".into()) }];
     let with_codex: IdSet<u64> = [7].into_iter().collect();
     plugin.note_threads(&host, &obs(&[7]), &bound, &with_codex);
     let saved = std::fs::read_to_string(dir.join("state").join("last_bound.tsv")).unwrap();
@@ -177,6 +177,23 @@ fn a_bound_thread_is_written_and_read_back() {
     plugin.note_threads(&host, &obs(&[7]), &[], &IdSet::default());
     assert!(plugin.cold.rows.is_empty());
     assert_eq!(std::fs::read_to_string(dir.join("state").join("last_bound.tsv")).unwrap(), "");
+}
+
+#[test]
+fn a_conflicting_viewer_neither_owns_a_recovery_row_nor_reopens_its_thread() {
+    let dir = TempDir::new("codex-cold-conflict");
+    let h = host(&dir);
+    let original = row(7);
+    let mut plugin = plugin_with(vec![original.clone()]);
+    let b = Bound {
+        sid: 9, thread: thread(7), home: original.home.clone(), cwd: Some("/w/other".into()),
+        model: None, recordable: false,
+    };
+    let o = obs(&[7, 9]);
+    plugin.note_threads(&h, &o, std::slice::from_ref(&b), &IdSet::from_iter([7, 9]));
+    assert_eq!(plugin.cold.rows, [original]);
+    plugin.cold_restore(&h, &o, &[b], &IdSet::from_iter([9]), new_shell);
+    assert!(sids(&h).is_empty(), "the contested thread is already open");
 }
 
 /// A restore that does not bring codex back is not tried again by the

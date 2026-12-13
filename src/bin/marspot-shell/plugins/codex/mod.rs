@@ -266,13 +266,18 @@ impl Plugin for CodexPlugin {
             let codex_env = codex.map(|p| self.env.value(&p.row, "CODEX_HOME"));
             let pane_home = codex_env.clone().and_then(home_from).unwrap_or_else(|| home.clone());
             let view = views.get(&sid).filter(|v| Some(v.codex) == codex_id);
-            let thread = view.map(|v| (v.thread.as_str(), v.home.as_path())).or_else(|| {
-                let p = codex?;
-                let env_read = codex_env.as_ref().is_some_and(Option::is_some)
-                    || self.env.value(&p.row, "HOME").is_some();
-                let thread = env_read.then(|| cold_record::argv_thread(p.argv.as_deref()?)).flatten()?;
-                Some((thread, pane_home.as_path()))
-            });
+            let conflict = codex_id.and_then(|id| crate::plugins::peerbus::conflicting_thread(sid, id));
+            let thread = if conflict.is_some() {
+                None
+            } else {
+                view.map(|v| (v.thread.as_str(), v.home.as_path())).or_else(|| {
+                    let p = codex?;
+                    let env_read = codex_env.as_ref().is_some_and(Option::is_some)
+                        || self.env.value(&p.row, "HOME").is_some();
+                    let thread = env_read.then(|| cold_record::argv_thread(p.argv.as_deref()?)).flatten()?;
+                    Some((thread, pane_home.as_path()))
+                })
+            };
             let facts_home = thread.map_or(pane_home.as_path(), |(_, home)| home);
             let (pane_model, pane_effort) = if facts_home == home {
                 (cfg_model.clone(), cfg_effort.clone())
@@ -296,11 +301,13 @@ impl Plugin for CodexPlugin {
             }
             if let Some(p) = codex {
                 with_codex.insert(sid);
-                if let Some((thread, home)) = thread
+                let open = thread.or(conflict.as_deref().map(|t| (t, pane_home.as_path())));
+                if let Some((thread, home)) = open
                     && let Some(home) = home.to_str()
                 {
                     threads_bound.push(cold_restore::Bound {
                         sid, thread: thread.to_string(), home: home.to_string(), cwd: cwd.clone(), model: thread_model,
+                        recordable: conflict.is_none(),
                     });
                 }
                 codex_panes.push((sid, p.row.id(), p.argv.as_deref().map(<[String]>::to_vec)));

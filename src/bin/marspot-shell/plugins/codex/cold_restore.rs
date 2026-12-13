@@ -59,6 +59,8 @@ pub(super) struct Bound {
     pub(super) home: String,
     pub(super) cwd: Option<String>,
     pub(super) model: Option<String>,
+    /// A conflicting conversation counts as open but cannot claim recovery.
+    pub(super) recordable: bool,
 }
 
 /// The pane as the kernel has it in `s`.
@@ -113,8 +115,10 @@ impl CodexPlugin {
         let shell = |sid: u64| obs.session(sid).and_then(|s| s.shell);
         let mut dirty = false;
         let helpers = (!bound.is_empty()).then(|| crate::plugins::claudecode::with_helpers::HelperRoles::of_observation(obs));
+        let mut open = HashSet::new();
+        let duplicated: HashSet<&str> = bound.iter().map(|b| b.thread.as_str()).filter(|t| !open.insert(*t)).collect();
         for b in bound {
-            if helpers.as_ref().is_some_and(|h| h.is_helper(b.sid)) {
+            if !b.recordable || duplicated.contains(b.thread.as_str()) || helpers.as_ref().is_some_and(|h| h.is_helper(b.sid)) {
                 continue;
             }
             let row = shell(b.sid).and_then(|sh| record::row_of(b.sid, &b.thread, &b.home, b.cwd.clone(), b.model.clone(), sh));

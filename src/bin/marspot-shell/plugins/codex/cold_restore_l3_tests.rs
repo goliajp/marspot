@@ -43,7 +43,7 @@ fn a_restarted_session_gets_its_codex_thread_back_under_the_home_it_ran_on() {
     let old_shell = until("the first shell", || shell_of(sid));
     let mut before = CodexPlugin::new();
     let host = OpsHost::new(plugin_state.clone(), Arc::new(crate::plugins::l3_support_tests::NoPane));
-    let ran = Bound { sid, thread: thread.into(), home: account.display().to_string(), cwd: Some(work.display().to_string()), model: Some("gpt-5.5".into()) };
+    let ran = Bound { recordable: true, sid, thread: thread.into(), home: account.display().to_string(), cwd: Some(work.display().to_string()), model: Some("gpt-5.5".into()) };
     before.note_threads(&host, &now(), &[ran], &[sid].into_iter().collect());
     let saved = fs::read_to_string(plugin_state.join("last_bound.tsv")).unwrap();
     assert!(saved.contains(&format!("\t{thread}\t{}\t", old_shell.pid)), "{saved}");

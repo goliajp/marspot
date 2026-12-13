@@ -111,11 +111,16 @@ impl Worker {
         let sids: Vec<u64> = self.bindings.keys().copied().collect();
         for sid in sids {
             let b = &self.bindings[&sid];
-            if failed.contains(&b.home) {
-                continue; // a daemon we could not ask is not a daemon that said no
-            }
             let same_thread = matches!(plan.get(&sid), Some(Ok(t)) if *t == b.thread);
             let same_proc = procs.get(&sid).map(|(c, _)| *c) == Some(b.codex);
+            let conflict = matches!(plan.get(&sid), Some(Err(why)) if why.conflicting_thread().is_some());
+            if same_proc && !conflict && failed.contains(&b.home) {
+                let pane = panes.iter().find(|pane| pane.sid == sid);
+                let still_showing_thread = pane.and_then(bind::owned_title).is_none_or(|id| b.thread.starts_with(id));
+                if still_showing_thread {
+                    continue; // a daemon we could not ask is not a daemon that said no
+                }
+            }
             if !(same_thread && same_proc) {
                 let b = self.bindings.remove(&sid).expect("listed above");
                 self.unbind(sid, b);
