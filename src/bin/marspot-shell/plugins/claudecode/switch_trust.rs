@@ -38,7 +38,7 @@ mod switch_answers;
 #[path = "switch_trust_handoff.rs"]
 mod handoff;
 pub(in crate::plugins) use handoff::{HandoffStart, arm_handoff, handoff_trace};
-pub(in crate::plugins) use copy_trace::CopyTrace;
+pub(in crate::plugins) use copy_trace::{COPY_SHOWS_WITHIN, CopyTrace};
 pub(super) use switch_answers::answers;
 
 pub(super) fn config_of(home: &Path, profile: u8) -> PathBuf {

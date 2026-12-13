@@ -111,9 +111,17 @@ impl World {
 
     /// Claude's copy of `u-old` for P3, written the moment the copy is confirmed.
     fn writes_copy(&self) -> Arc<dyn Fn() + Send + Sync> {
+        self.writes_copy_of(0)
+    }
+
+    /// [`Self::writes_copy`] with `pad` more bytes in the first message.
+    fn writes_copy_of(&self, pad: usize) -> Arc<dyn Fn() + Send + Sync> {
         let path = self.to_home.join("projects/-w/c-new.jsonl");
         Arc::new(move || {
-            let first = r#"{"parentUuid":null,"type":"user","uuid":"a","message":{"content":"first ask"},"sessionId":"c-new","forkedFrom":{"sessionId":"u-old","messageUuid":"a"}}"#;
+            let ask = format!("first ask{}", " ".repeat(pad));
+            let first = format!(
+                r#"{{"parentUuid":null,"type":"user","uuid":"a","message":{{"content":"{ask}"}},"sessionId":"c-new","forkedFrom":{{"sessionId":"u-old","messageUuid":"a"}}}}"#
+            );
             std::fs::write(&path, format!("{}{first}\n", owner_line(ACCOUNT, "c-new"))).unwrap();
         })
     }
@@ -154,6 +162,21 @@ fn handoff_screen_the_account_question_is_answered_with_the_copy_and_the_pane_fo
     assert_eq!(led.claude, Some(Side { id: "c-new".into(), offset: copied }));
     assert!(led.kimi.is_some(), "the side left is recorded too");
     assert_eq!(resumable(&led, Agent::Claude, &w.to_home, None).as_deref(), Some("c-new"));
+    drop(w.state);
+}
+
+/// A copy whose first message is longer than one look at the new
+/// transcripts reads: the handoff keeps looking until it finds the copy,
+/// and the ledger names it.
+#[test]
+fn handoff_screen_a_copy_with_a_long_first_message_is_followed() {
+    let w = World::new("copy-long");
+    // one look reads 8 MB
+    let copy = w.writes_copy_of(9 * 1024 * 1024);
+    let ran = w.run(Agent::Claude, move || vec![recorded_owner(), confirm(copy)], Then::Ticks);
+    assert_eq!(ran.outcome, Some(OpOutcome::Done), "{:?}", ran.logs);
+    let led = Ledger::load(&ledger::dir(), SID);
+    assert_eq!(led.claude.map(|s| s.id).as_deref(), Some("c-new"), "{:?}", ran.logs);
     drop(w.state);
 }
 

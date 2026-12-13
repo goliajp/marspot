@@ -4,15 +4,16 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use marspot_peer::control::AgentKind;
 
 use super::super::ledger::{Ledger, Side};
 use super::super::transcript::Agent;
 use super::Leaving;
-use crate::plugins::claudecode::{self, CopyTrace, HandoffStart};
+use crate::plugins::claudecode::{self, COPY_SHOWS_WITHIN, CopyTrace, HandoffStart};
 use crate::plugins::helpers::dialogs::{Look, account_question, look};
-use crate::plugins::pty_op::{PtyOp, Step};
+use crate::plugins::pty_op::{self, PtyOp, Step};
 
 fn kind(a: Agent) -> AgentKind {
     match a {
@@ -81,9 +82,49 @@ pub(super) fn claude_start<'a>(
 }
 
 /// `op` answering claude's questions, the Enter that copies the session
-/// judged by `copy`.
+/// judged by `copy`; the copy is found before the target is recorded.
 pub(super) fn arm_claude(op: PtyOp, start: HandoffStart, copy: Option<CopyTrace>) -> PtyOp {
-    claudecode::arm_handoff(op, start, copy)
+    let mut op = claudecode::arm_handoff(op, start, copy.clone());
+    if let Some(copy) = copy {
+        let at = op.index_of("record_target").unwrap_or(op.steps.len());
+        op.steps.splice(at..at, copy_found(copy));
+    }
+    op
+}
+
+/// Once the Enter that copies the session went in, wait for the copy to
+/// be found, as long as the account switch waits for it: a look reads
+/// at most `READ_PER_CHECK` of the new transcripts, and the record
+/// naming the session it was copied from can lie further in, past a
+/// long first message.  The looking runs off the main loop; a copy not
+/// found by then leaves the ledger on the old session.
+fn copy_found(copy: CopyTrace) -> [Step; 2] {
+    let job = pty_op::Job::new();
+    let look: pty_op::CallFn = {
+        let job = Arc::clone(&job);
+        Arc::new(move || {
+            if !copy.armed() {
+                job.finish(Ok(None));
+                return Ok(());
+            }
+            let (copy, job) = (copy.clone(), Arc::clone(&job));
+            let until = Instant::now() + COPY_SHOWS_WITHIN;
+            marspot_term::threads::Builder::new()
+                .name("handoff-copy".into())
+                .spawn(move || {
+                    while !copy.taken() && Instant::now() < until {
+                        std::thread::sleep(Duration::from_millis(250));
+                    }
+                    job.finish(Ok(None));
+                })
+                .map(drop)
+                .map_err(|e| format!("spawn: {e}"))
+        })
+    };
+    [
+        Step::call(look).named("look_for_copy"),
+        Step::await_work(job, COPY_SHOWS_WITHIN + Duration::from_secs(1)).named("copy_found"),
+    ]
 }
 
 /// After claude copied the resumed session to the account it runs

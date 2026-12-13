@@ -130,6 +130,11 @@ impl CopyTrace {
         *self.seen.lock().unwrap() = Some(seen);
     }
 
+    /// Whether [`Self::arm`] was called: the Enter that copies went in.
+    pub(in crate::plugins) fn armed(&self) -> bool {
+        self.seen.lock().unwrap().is_some()
+    }
+
     /// A transcript new since [`Self::arm`] that is this session's copy.
     pub(in crate::plugins) fn taken(&self) -> bool {
         let mut seen = self.seen.lock().unwrap();
