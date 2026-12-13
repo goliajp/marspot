@@ -28,6 +28,14 @@ final class NativeCore {
         try handshake(.finish, signature)
     }
 
+    func beginResume(_ input: Data) throws -> Data {
+        try handshake(.beginResume, input)
+    }
+
+    func finishResume(_ input: Data) throws -> Data {
+        try handshake(.finishResume, input)
+    }
+
     func sayHello() throws -> Data {
         try output(status: mr_native_say_hello(handle, Self.now))
     }
@@ -81,6 +89,8 @@ final class NativeCore {
         case begin = 1
         case challenge = 2
         case finish = 3
+        case beginResume = 4
+        case finishResume = 5
     }
 
     private enum Action: UInt8 {
@@ -98,6 +108,8 @@ enum RemoteError: LocalizedError {
     case coreUnavailable
     case core(UInt32)
     case randomness(OSStatus)
+    case sessionClosed
+    case cannotResume
 
     var errorDescription: String? {
         switch self {
@@ -117,6 +129,10 @@ enum RemoteError: LocalizedError {
             "The Marspot client core rejected the message (\(status))"
         case .randomness(let status):
             "The system could not generate a handshake nonce (\(status))"
+        case .sessionClosed:
+            "This Marspot connection is closed"
+        case .cannotResume:
+            "This Marspot connection is active or already resumed"
         }
     }
 }
