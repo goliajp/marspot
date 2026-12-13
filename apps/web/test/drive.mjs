@@ -178,6 +178,8 @@ if (thrown.length) fail(`the page threw: ${thrown.join(" | ")}`);
 
 let reconnected = 0;
 if (process.env.RESTART_PID) {
+  const selectedPane = await js(`document.querySelector('#tree .row[aria-current="true"]').parentElement.dataset.id`);
+  const lastSeq = await js(`document.querySelector("#msgs .msg:last-child").dataset.seq`);
   const [cmd, ...args] = JSON.parse(process.env.RESTART_CMD);
   const ready = process.env.RESTART_READY;
   process.kill(Number(process.env.RESTART_PID));
@@ -190,6 +192,10 @@ if (process.env.RESTART_PID) {
   writeFileSync(process.env.RESTART_PIDFILE, `${restarted.pid}\n`);
   await until("the new remote process to register with the relay", () => existsSync(ready) && readFileSync(ready, "utf8").startsWith("registered"));
   await connectPage("");
+  await until("the previously selected pane and its latest conversation", () =>
+    js(`document.querySelector('#tree .row[aria-current="true"]')?.parentElement.dataset.id === ${JSON.stringify(selectedPane)} &&
+        document.querySelector("#msgs .msg:last-child")?.dataset.seq === ${JSON.stringify(lastSeq)}`),
+  );
   if (thrown.length) fail(`the page threw: ${thrown.join(" | ")}`);
   reconnected = 1;
 }
