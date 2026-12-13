@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use marspot_peer::control::{ErrorCode, HelperExtend, HelperStartArgs, HelperStop, Reject};
+use marspot_peer::control::{AgentKind, ErrorCode, HelperExtend, HelperStartArgs, HelperStop, Reject};
 use marspot_peer::envelope::Mode;
 use marspot_peer::json::{Value, obj};
 
