@@ -35,6 +35,9 @@ grpcx-wt = { git = "https://github.com/doracawl/grpcx", rev = "851e7f89567bc3445
 # The studio's side of the calls, for the tests: the relay must take
 # what the studio process sends.  In-tree, ours.
 marspot-remote = { path = "../marspot-remote" }
+marspot-remote-client = { path = "../marspot-remote-client", features = ["native-ffi"] }
+# Generates the fixed-width signatures returned by mobile key stores.
+ring = "0.17"
 
 [lints]
 workspace = true
