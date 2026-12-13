@@ -80,7 +80,14 @@ on_screen "$P2" IDENTITY-PROJ-ORIGINAL || fail "the other client never opened th
 wait_for "peerbus\.unbound.*SharedThread.*sid=$P1[[:space:]]" 30 || fail "the first client did not suspend routing"
 wait_for "peerbus\.unbound.*SharedThread.*sid=$P2[[:space:]]" 30 || fail "the second client did not suspend routing"
 wait_gone "$P1"; wait_gone "$P2"
-[[ "$(identity_name "$P1")" == "$name1" && "$(identity_name "$P2")" == "$name2" ]] || fail "the resume changed a pane's project label or code"
+for (( i = 0; i < 80; i++ )); do
+  actual1="$(identity_name "$P1")"; actual2="$(identity_name "$P2")"
+  [[ "$actual1" == "$name1" && "$actual2" == "$name2" ]] && break
+  sleep 0.25
+done
+[[ "$actual1" == "$name1" && "$actual2" == "$name2" ]] ||
+  fail "after the conflict the project labels were [$actual1] [$actual2], expected [$name1] [$name2]"
+on_screen "$P1" IDENTITY-PROJ-ORIGINAL || fail "the shared claim replaced the original pane's body"
 [[ ! -S "$other_sock" && ! -S "$(cut -f4 <<<"$r1")" ]] || fail "an old inbox still accepts deliveries"
 [[ -n "$(hook_refusal proj)" && -n "$(hook_refusal other)" ]] || fail "a paused inbox still resolves as a delivery target"
 ok "both clients stopped accepting mail while their project labels stayed the same"
