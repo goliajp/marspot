@@ -7,9 +7,9 @@ use std::sync::Arc;
 
 use marspot_peer::control::AgentKind;
 
-use super::Leaving;
 use super::super::ledger::{Ledger, Side};
 use super::super::transcript::Agent;
+use super::Leaving;
 use crate::plugins::claudecode::{self, CopyTrace, HandoffStart};
 use crate::plugins::helpers::dialogs::{Look, account_question, look};
 use crate::plugins::pty_op::{PtyOp, Step};
@@ -25,10 +25,14 @@ fn kind(a: Agent) -> AgentKind {
 
 /// What the note says `to` shows instead of its input box.
 pub(super) fn shown(to: Agent, screen: Option<&str>) -> String {
-    let Some(screen) = screen else { return "its screen could not be read".into() };
+    let Some(screen) = screen else {
+        return "its screen could not be read".into();
+    };
     match look(kind(to), screen, None) {
         Look::Ask(d) => format!("it asks the {} question", d.ask.word()),
-        _ if to == Agent::Claude && account_question(screen) => "it asks which account this session continues as".into(),
+        _ if to == Agent::Claude && account_question(screen) => {
+            "it asks which account this session continues as".into()
+        }
         _ => "it shows no input box".into(),
     }
 }
@@ -57,8 +61,23 @@ pub(super) fn claude_start<'a>(
     config: &'a Path,
     dir: Option<&Path>,
 ) -> HandoffStart<'a> {
-    let ran = (leaving.agent == Agent::Claude).then(|| leaving.session_id.clone().map(|id| (leaving.home.clone(), id))).flatten();
-    HandoffStart { home, to, config, dir: dir.map(|d| d.to_string_lossy().into_owned()), ran, sid, line: "start_target" }
+    let ran = (leaving.agent == Agent::Claude)
+        .then(|| {
+            leaving
+                .session_id
+                .clone()
+                .map(|id| (leaving.home.clone(), id))
+        })
+        .flatten();
+    HandoffStart {
+        home,
+        to,
+        config,
+        dir: dir.map(|d| d.to_string_lossy().into_owned()),
+        ran,
+        sid,
+        line: "start_target",
+    }
 }
 
 /// `op` answering claude's questions, the Enter that copies the session
@@ -71,10 +90,20 @@ pub(super) fn arm_claude(op: PtyOp, start: HandoffStart, copy: Option<CopyTrace>
 /// under, the pane goes on in the copy: the ledger names it, read up to
 /// where it ends now, since the copy holds what the old session held.
 /// Its id, or None when no copy was made.
-pub(super) fn follow_copy(next: &mut Ledger, copy: Option<&CopyTrace>, config: &Path) -> Option<String> {
+pub(super) fn follow_copy(
+    next: &mut Ledger,
+    copy: Option<&CopyTrace>,
+    config: &Path,
+) -> Option<String> {
     let id = copy?.copied()?;
     let path = super::super::history::claude_transcript(config, &id)?;
     let offset = std::fs::metadata(&path).map(|m| m.len()).ok()?;
-    next.set(Agent::Claude, Some(Side { id: id.clone(), offset }));
+    next.set(
+        Agent::Claude,
+        Some(Side {
+            id: id.clone(),
+            offset,
+        }),
+    );
     Some(id)
 }

@@ -41,19 +41,39 @@ impl Step {
 
 impl OpRunner {
     /// One tick of [`StepKind::AtInputBox`]: decided at once.
-    pub(super) fn at_input_box(&mut self, host: &dyn PaneSessionHost, label: &'static str, note: &NoteFn) -> bool {
+    pub(super) fn at_input_box(
+        &mut self,
+        host: &dyn PaneSessionHost,
+        label: &'static str,
+        note: &NoteFn,
+    ) -> bool {
         let sid = host.shelld_session_id();
         let len = self.env.output_len(sid);
-        let span = self.op.hold_screen.then(|| (self.line_start().max(len.saturating_sub(REPLAY_MAX)), len));
+        let span = self
+            .op
+            .hold_screen
+            .then(|| (self.line_start().max(len.saturating_sub(REPLAY_MAX)), len));
         let up = self.env.input_box_up(sid, span);
         if up == Some(true) {
-            host.log(LogLevel::Info, &format!("{}.input_box", self.op.name), &format!("pane {sid} step={label}: the input box is up"));
+            host.log(
+                LogLevel::Info,
+                &format!("{}.input_box", self.op.name),
+                &format!("pane {sid} step={label}: the input box is up"),
+            );
             return true;
         }
         let screen = self.screen_since_line(sid, len);
         let err = note(screen.as_deref());
-        let seen = if up.is_none() { "the screen could not be read" } else { "no input box" };
-        host.log(LogLevel::Warn, &format!("{}.no_input_box", self.op.name), &format!("pane {sid} step={label}: {seen}; nothing typed"));
+        let seen = if up.is_none() {
+            "the screen could not be read"
+        } else {
+            "no input box"
+        };
+        host.log(
+            LogLevel::Warn,
+            &format!("{}.no_input_box", self.op.name),
+            &format!("pane {sid} step={label}: {seen}; nothing typed"),
+        );
         self.stop_on_dialog(host, err)
     }
 }

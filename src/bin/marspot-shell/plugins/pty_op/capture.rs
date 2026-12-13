@@ -8,7 +8,12 @@ use super::{Job, LogLevel, OpRunner, PaneSessionHost, delivered_not_typed};
 impl OpRunner {
     /// Read the composer into `job`; `ours` is the line this run put
     /// there itself, which is not carried.
-    pub(super) fn capture_composer(&mut self, host: &dyn PaneSessionHost, job: &Arc<Job>, ours: Option<&str>) -> bool {
+    pub(super) fn capture_composer(
+        &mut self,
+        host: &dyn PaneSessionHost,
+        job: &Arc<Job>,
+        ours: Option<&str>,
+    ) -> bool {
         let sid = host.shelld_session_id();
         // A screen we cannot read means we do not know whether
         // anything was there, and the only safe reading of
@@ -64,5 +69,6 @@ impl OpRunner {
             ),
         }
         job.finish(Ok(unsent));
-        true    }
+        true
+    }
 }

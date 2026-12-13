@@ -35,17 +35,39 @@ impl HandoffStart<'_> {
 
 /// The trace of the copy claude makes of session `resumed` when it asks
 /// which account it goes on as; None when it cannot be followed.
-pub(in crate::plugins) fn handoff_trace(s: &HandoffStart, resumed: Option<&str>) -> Option<CopyTrace> {
-    s.own_profile().then(|| CopyTrace::of(s.home, s.to, s.config, resumed?)).flatten()
+pub(in crate::plugins) fn handoff_trace(
+    s: &HandoffStart,
+    resumed: Option<&str>,
+) -> Option<CopyTrace> {
+    s.own_profile()
+        .then(|| CopyTrace::of(s.home, s.to, s.config, resumed?))
+        .flatten()
 }
 
 /// `op` answering claude's questions as an account switch does, the
 /// trust key carried before the line when the folder is known; with
 /// the folder not known, trust and bypass are left to the person.
-pub(in crate::plugins) fn arm_handoff(op: PtyOp, s: HandoffStart, copy: Option<CopyTrace>) -> PtyOp {
-    let bypass = s.ran.as_ref().is_some_and(|(config, uuid)| ran_in_bypass(config, uuid, s.sid));
+pub(in crate::plugins) fn arm_handoff(
+    op: PtyOp,
+    s: HandoffStart,
+    copy: Option<CopyTrace>,
+) -> PtyOp {
+    let bypass = s
+        .ran
+        .as_ref()
+        .is_some_and(|(config, uuid)| ran_in_bypass(config, uuid, s.sid));
     match s.dir.clone().filter(|_| s.own_profile()) {
-        Some(dir) => arm_before(op, Before { home: s.home.to_path_buf(), to: s.to, dir, bypass }, copy, s.line),
+        Some(dir) => arm_before(
+            op,
+            Before {
+                home: s.home.to_path_buf(),
+                to: s.to,
+                dir,
+                bypass,
+            },
+            copy,
+            s.line,
+        ),
         None => arm_unplaced(op, copy),
     }
 }
