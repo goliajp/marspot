@@ -141,6 +141,23 @@ fn codex_auto_switch_rehearses_by_default_and_switches_nothing() {
 }
 
 #[test]
+fn a_confirmed_refusal_upgrades_and_records_the_rehearsed_move() {
+    let mut w = world(AgentAllocation::DryRun, &["codex"], true, true);
+    w.pass(Some(vec![WANT]), NOW);
+    assert!(matches!(w.asks.next(), Some(Ask::Probe { .. })));
+    moving::post_probe(SID, CODEX, None);
+    assert!(w.pass(None, NOW + 1)[0].contains("mode=dryrun"));
+
+    w.pass(Some(vec![Want { refused_at: Some(NOW + 2), ..WANT }]), NOW + 2);
+    assert!(matches!(w.asks.next(), Some(Ask::Begin { .. })));
+    moving::post(SID, CODEX, go(&w));
+    w.plugin.follow_switches(&w.host);
+    let said = w.host.said();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("mode=live") && said[0].ends_with("decision=switch"), "{said:?}");
+}
+
+#[test]
 fn codex_auto_switch_says_each_local_refusal_once_with_its_reason() {
     let cases: [(&[&str], bool, bool, &str); 3] = [
         (&["codex", "--yolo"], true, true, "custom_command"),
