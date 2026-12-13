@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1654"  # check fresh input immediately before codex cold resume
+shell   = "0.7.1655"  # keep stale codex bindings out of cold recovery
 core    = "0.12.1000"  # show when a codex conversation is shared or mismatched
 session = "0.11.570"  # marspot-term: an unset sched.credits acts as last (not used by session)

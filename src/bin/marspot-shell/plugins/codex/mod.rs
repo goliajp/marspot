@@ -276,7 +276,7 @@ impl Plugin for CodexPlugin {
                         || self.env.value(&p.row, "HOME").is_some();
                     let thread = env_read.then(|| cold_record::argv_thread(p.argv.as_deref()?)).flatten()?;
                     Some((thread, pane_home.as_path()))
-                })
+                }).filter(|(thread, _)| codex_id.is_some_and(|id| crate::plugins::peerbus::claim_agrees(sid, id, thread)))
             };
             let facts_home = thread.map_or(pane_home.as_path(), |(_, home)| home);
             let (pane_model, pane_effort) = if facts_home == home {
