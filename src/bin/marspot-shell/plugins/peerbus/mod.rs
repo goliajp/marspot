@@ -92,7 +92,7 @@ use super::{LogLevel, Plugin, PluginError, PluginHost, PluginMetadata, PLUGIN_AP
 use worker::{Event, Want, Worker, CHANNEL};
 
 pub(crate) use refusal::TurnEnds;
-pub(crate) use views::{ThreadView, claim_agrees, conflicting_thread, identity_conflict, publish_threads, thread_claimed_elsewhere, threads};
+pub(crate) use views::{ThreadView, claim_agrees, conflicting_thread, identity_conflict, publish_threads, same_thread, thread_claimed_elsewhere, threads};
 pub(crate) use codex_locks::cli_main as codex_locks_main;
 pub(crate) use kimi_bind::{Waiting as KimiWaiting, mail_waiting as kimi_mail_waiting};
 pub(crate) use mail_proc::dir as mail_dir;
