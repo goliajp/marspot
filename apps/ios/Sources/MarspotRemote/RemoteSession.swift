@@ -59,6 +59,7 @@ public final class RemoteSession {
         device: DeviceKey,
         pairingKey: Data? = nil
     ) async throws -> RemoteSession {
+        var ownedSession: RemoteSession?
         do {
             let core = try NativeCore()
             let challenge = try await authenticatedChallenge(
@@ -68,6 +69,7 @@ public final class RemoteSession {
             try Task.checkCancellation()
             try await link.send(core.finish(signature))
             let session = RemoteSession(core: core, link: link)
+            ownedSession = session
             try await session.sendFrames(core.sayHello())
             let hello = try await session.nextMessage()
             guard let hello, try JSONDecoder().decode(MessageKind.self, from: hello).t == "hello" else {
@@ -75,7 +77,7 @@ public final class RemoteSession {
             }
             return session
         } catch {
-            link.close()
+            if let ownedSession { ownedSession.close() } else { link.close() }
             throw error
         }
     }
