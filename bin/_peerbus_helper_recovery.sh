@@ -1,5 +1,4 @@
 # Sourced by _peerbus_helper.sh after real delivery through the stand-in inbox.
-source "$ROOT/bin/_sandbox-panes.sh"
 
 helper_row() {
   helper list --all --json | python3 -c '
@@ -45,13 +44,16 @@ CLIENT="marspot-helper-$HSID-$HTHREAD"
 [[ -n "$HTHREAD" && "$(helper_field state <<<"$HJSON")" == starting ]] || fail "the helper said it got an acknowledgement: $HJSON"
 [[ "$(cat "$CODEX_STANDIN_FAULT_DIR/accepted")" == "$CLIENT" ]] || fail "the stand-in did not queue this dispatch exactly once"
 
-updates="$(count "$MARSPOT_STATE_DIR" SHELL_SELF_UPDATE)"
-acks="$(count "$MARSPOT_STATE_DIR" HELLO_ACK)"
-mkdir -p "$MARSPOT_STATE_DIR/binaries/pending"
-install -m 755 "$SHELL_BIN" "$MARSPOT_STATE_DIR/binaries/pending/marspot-shell"
-kill -USR1 "$(dev_shell_pid)"
-wait_count "$MARSPOT_STATE_DIR" SHELL_SELF_UPDATE "$updates" 30 || fail "the shell never restarted"
-wait_count "$MARSPOT_STATE_DIR" HELLO_ACK "$acks" 30 || fail "the core did not reattach"
+(
+  source "$ROOT/bin/_sandbox-panes.sh"
+  updates="$(count "$MARSPOT_STATE_DIR" SHELL_SELF_UPDATE)"
+  acks="$(count "$MARSPOT_STATE_DIR" HELLO_ACK)"
+  mkdir -p "$MARSPOT_STATE_DIR/binaries/pending" &&
+    install -m 755 "$SHELL_BIN" "$MARSPOT_STATE_DIR/binaries/pending/marspot-shell" &&
+    kill -USR1 "$(dev_shell_pid)" &&
+    wait_count "$MARSPOT_STATE_DIR" SHELL_SELF_UPDATE "$updates" 30 &&
+    wait_count "$MARSPOT_STATE_DIR" HELLO_ACK "$acks" 30
+) || fail "the shell did not restart and reattach to the core"
 ROW="$(helper_row "$HSID")" || fail "the helper was dropped after the restart"
 [[ "$(helper_field task_delivery <<<"$ROW")" == unknown ]] || fail "the restarted shell invented a receipt: $ROW"
 
