@@ -588,9 +588,11 @@ mod tests {
         let cur = marspot_term::id_hash::IdMap::from_iter([(2, x.to_string())]);
         let r = assign(&[a.clone(), bound.clone()], &ts, &cur);
         assert_eq!((&r[&1], &r[&2]), (&Err(Unbound::AwaitingTitle), &Ok(x.to_string())));
-        // a binding whose thread has left that pane's directory holds nothing
+        // A former binding in the wrong directory gives the stale
+        // title no authority to route the thread.
         let r = assign(&[a, bound], &loaded(&[(x, "/r")]), &cur);
-        assert_eq!(r[&1], Ok(x.to_string()));
+        assert_eq!(r[&1], Err(Unbound::OtherDirectory));
+        assert_eq!(r[&2], Err(Unbound::AwaitingTitle));
     }
 
     #[test]
