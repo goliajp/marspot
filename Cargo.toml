@@ -206,10 +206,9 @@ opt-level = "z"
 
 # The shell supervises and runs the plugins; it is on no per-frame or
 # per-byte path (those are in the lib and the core, which stay at -O3).
-# At -O3 its inlined plugin ticks made it the largest binary, about 0.9 MB
-# more than at "s".
+# Optimise its plugin code for size and keep the shipped symbols.
 [profile.release.package.marspot-shell]
-opt-level = "s"
+opt-level = "z"
 
 # The web client's wasm core: every byte is downloaded, and nothing in
 # it runs per frame.  Built by apps/web/bin/build.sh (`cargo rustc
