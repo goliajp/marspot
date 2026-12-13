@@ -3,8 +3,8 @@
 use super::pane::refresh_op;
 use super::rollout::codex_home;
 use super::{update, CodexPlugin};
-use crate::plugins::peerbus::ThreadView;
-use crate::plugins::{pidtree, LogLevel, PluginHost};
+use crate::plugins::peerbus::{self, ThreadView};
+use crate::plugins::{pidtree, pty_op, LogLevel, PluginHost};
 
 impl CodexPlugin {
     /// Restart, at most one per tick and one at a time, a pane whose
@@ -20,15 +20,16 @@ impl CodexPlugin {
         }
         let Some(home) = codex_home() else { return };
         let Some(installed) = update::installed_cli(&home) else { return };
-        let mut threads = std::collections::HashMap::clone(&crate::plugins::peerbus::threads());
-        threads.extend(dev_threads(&home, panes));
+        let threads = peerbus::threads();
+        let dev = dev_threads(&home, panes);
         for (sid, codex, argv) in panes {
             let Some(running) = self.refresher.release_of(*codex) else { continue };
             if running >= installed {
                 self.refresher.held.remove(sid);
                 continue;
             }
-            let view = threads.get(sid).filter(|v| v.codex == *codex);
+            let view = dev.iter().find(|(id, _)| id == sid).map(|(_, view)| view)
+                .or_else(|| threads.get(sid)).filter(|v| v.codex == *codex);
             // a pane's terminal is quiet when its status has settled back
             // from `Output` to the plain foreground job, and for how long
             let quiet_for = match host.pane_status(*sid) {
@@ -53,21 +54,38 @@ impl CodexPlugin {
             self.refresher.tried.insert(*sid, installed);
             let cwd = pidtree::proc_cwd(codex.pid).map(|c| c.to_string_lossy().into_owned());
             let card = refresh_card(view, cwd.as_deref(), (&running.to_string(), &installed.to_string()));
-            let Some(op) = refresh_op(pane, &view.home, &view.thread, cwd, installed).map(|op| op.card(card)) else {
+            let Some(mut op) = refresh_op(pane, &view.home, &view.thread, cwd, installed).map(|op| op.card(card)) else {
                 host.log(LogLevel::Warn, "refresh.no_command", &format!("pane {sid}: cannot build the resume line"));
                 continue;
             };
+            let sid = *sid;
+            let view = view.clone();
+            let thread = view.thread.clone();
+            let check = confirm_thread(sid, view);
+            let quit = op.steps.iter().position(|step| step.label == "terminate").expect("a refresh terminates the old process");
+            op.steps.insert(quit, pty_op::Step::call(check).named("confirm_thread"));
             let busy = std::sync::Arc::clone(&self.refresher.busy);
             busy.store(true, std::sync::atomic::Ordering::Release);
             let op = op.on_end(std::sync::Arc::new(move |_| busy.store(false, std::sync::atomic::Ordering::Release)));
-            host.log(LogLevel::Info, "refresh.start", &format!("pane {sid}: codex {running} → {installed}, thread {}", view.thread));
-            if let Err(e) = host.submit_pty_op(*sid, op) {
+            host.log(LogLevel::Info, "refresh.start", &format!("pane {sid}: codex {running} → {installed}, thread {thread}"));
+            if let Err(e) = host.submit_pty_op(sid, op) {
                 self.refresher.busy.store(false, std::sync::atomic::Ordering::Release);
                 host.log(LogLevel::Warn, "refresh.submit_failed", &format!("pane {sid}: {e}"));
             }
             return;
         }
     }
+}
+
+fn confirm_thread(sid: u64, view: ThreadView) -> pty_op::CallFn {
+    std::sync::Arc::new(move || {
+        let (codex, home, thread) = (view.codex, &view.home, &view.thread);
+        let dev = || dev_threads(home, &[(sid, codex, None)]).iter().any(|(_, v)| v.thread == *thread);
+        if peerbus::same_thread(sid, codex, home, thread) || dev() {
+            return Ok(());
+        }
+        Err("the pane no longer has the confirmed Codex conversation".into())
+    })
 }
 
 /// The card over a pane whose codex is brought back under the release

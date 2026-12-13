@@ -227,6 +227,7 @@ pub fn switch_op(sid: u64, leaving: Leaving, to: Agent, to_profile: u8, to_home:
         let leaving = leaving.clone();
         Arc::new(move || {
             if source == Agent::Codex && (peerbus::identity_conflict(sid, leaving.proc)
+                || leaving.session_id.as_ref().is_some_and(|id| !peerbus::claim_agrees(sid, leaving.proc, id))
                 || peerbus::threads().get(&sid).is_some_and(|view| view.codex == leaving.proc
                     && leaving.session_id.as_ref().is_some_and(|id| *id != view.thread)))
             {

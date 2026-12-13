@@ -239,10 +239,7 @@ impl CodexPlugin {
             let thread = thread.to_string();
             let home = home.to_path_buf();
             let check: pty_op::CallFn = Arc::new(move || {
-                use crate::plugins::peerbus;
-                if peerbus::identity_conflict(sid, codex) || !peerbus::threads().get(&sid).is_some_and(|v| {
-                    v.codex == codex && v.thread == thread && v.home == home
-                }) {
+                if !crate::plugins::peerbus::same_thread(sid, codex, &home, &thread) {
                     return Err("the pane no longer has the confirmed Codex conversation".into());
                 }
                 Ok(())

@@ -2,7 +2,7 @@
 
 use marspot_proc::ProcId;
 use marspot_term::id_hash::IdMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -66,6 +66,13 @@ pub(super) fn publish_claims(claims: IdMap<u64, (ProcId, String)>) {
 /// A client's claim can change before the worker finishes resolving its new binding.
 pub(crate) fn claim_agrees(sid: u64, codex: ProcId, thread: &str) -> bool {
     CLAIMS.get().is_none_or(|claims| agrees_with_claim(&claims, sid, codex, thread))
+}
+
+pub(crate) fn same_thread(sid: u64, codex: ProcId, home: &Path, thread: &str) -> bool {
+    !identity_conflict(sid, codex)
+        && claim_agrees(sid, codex, thread)
+        && !thread_claimed_elsewhere(sid, thread)
+        && threads().get(&sid).is_some_and(|v| v.codex == codex && v.home == home && v.thread == thread)
 }
 
 fn agrees_with_claim(claims: &IdMap<u64, (ProcId, String)>, sid: u64, codex: ProcId, thread: &str) -> bool {
