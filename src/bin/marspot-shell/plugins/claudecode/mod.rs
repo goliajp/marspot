@@ -63,6 +63,7 @@ mod cycle;
 mod cycle_op;
 mod cycle_relaunch;
 mod switch_trust;
+pub(in crate::plugins) use switch_trust::{CopyTrace, HandoffStart, arm_handoff, handoff_trace};
 mod trust_json;
 mod plugin;
 mod construct;

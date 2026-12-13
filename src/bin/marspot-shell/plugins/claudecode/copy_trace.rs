@@ -74,6 +74,8 @@ struct Seen {
     /// New transcripts not yet judged, by how far they were read.
     scans: HashMap<OsString, Scan>,
     found: bool,
+    /// The copy's file name, once found.
+    copy: Option<OsString>,
     /// Bytes read from transcripts since the Enter.
     read: u64,
     /// One [`CHUNK`] read into, kept across checks.
@@ -121,6 +123,7 @@ impl CopyTrace {
             settled: HashSet::new(),
             scans: HashMap::new(),
             found: false,
+            copy: None,
             read: 0,
             buf: vec![0; CHUNK],
         };
@@ -154,11 +157,24 @@ impl CopyTrace {
                 Verdict::Copy => {
                     seen.scans.clear();
                     seen.found = true;
+                    seen.copy = Some(n);
                     return true;
                 }
             }
         }
         false
+    }
+
+    /// The copy's session id, its transcript's name: looked for as
+    /// [`Self::taken`] does, since a pane that drew at once after the
+    /// Enter never had the trace asked.
+    pub(in crate::plugins) fn copied(&self) -> Option<String> {
+        if !self.taken() {
+            return None;
+        }
+        let seen = self.seen.lock().unwrap();
+        let name = seen.as_ref()?.copy.as_ref()?;
+        Path::new(name).file_stem()?.to_str().map(str::to_string)
     }
 
     /// Bytes read from transcripts since [`Self::arm`].
