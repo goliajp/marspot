@@ -14,6 +14,9 @@ mod streams;
 #[cfg(target_arch = "wasm32")]
 mod abi;
 
+#[cfg(target_arch = "wasm32")]
+mod bridge;
+
 pub use client::Client;
 
 /// Why a step failed.  The numbers are what the wasm functions return.
