@@ -246,6 +246,11 @@ pub(super) fn owned_title(p: &Pane) -> Option<&str> {
         || p.title_moved).then_some(prefix)
 }
 
+/// What the current client says it opened, even without a daemon binding.
+pub(super) fn claimed_thread(p: &Pane) -> Option<&str> {
+    owned_title(p).or(p.argv_thread.as_deref())
+}
+
 /// Resolve competing claims before any inbox or move can use a thread.
 /// An explicitly resumed thread can be shared before its title updates.
 fn confirm_ownership(
@@ -805,6 +810,18 @@ mod tests {
         let out = assign(&[cl, other], &loaded(&[(T1, "/cl")]), &Default::default());
         assert_eq!(out[&1], Err(Unbound::SharedThread(T1.into())));
         assert_eq!(out[&2], Err(Unbound::SharedThread(T1.into())));
+    }
+
+    #[test]
+    fn a_surviving_native_resume_keeps_its_claim_without_any_daemon_binding() {
+        let title = format!("other | {}...", &T1[..29]);
+        let survivor = Pane { title_moved: true, ..titled(2, "/other", &title) };
+        let out = assign(std::slice::from_ref(&survivor), &Default::default(), &Default::default());
+        assert_eq!(out[&2], Err(Unbound::NoThread));
+        let claims = marspot_term::id_hash::IdMap::from_iter([(2, claimed_thread(&survivor).unwrap().to_string())]);
+        assert!(super::super::views::claims_thread(&claims, 1, T1), "the old pane must not cold-resume the survivor's conversation");
+        assert!(!super::super::views::claims_thread(&claims, 2, T1));
+        assert!(!super::super::views::claims_thread(&claims, 1, T2));
     }
 
     /// Field values from Codex 0.163.0's own threads in one directory.

@@ -19,10 +19,11 @@ use super::cold_record::{self as record, LastThread};
 use super::{last_model, looks_like_codex, CodexPlugin};
 use crate::observe::{Observation, Session};
 use crate::plugins::cold_restore::{self as cold, Held, Pace, PaneNow, Unbound, CAP};
-use crate::plugins::{handoff, launches, pty_op, LogLevel, PluginHost};
+use crate::plugins::{handoff, launches, peerbus, pty_op, LogLevel, PluginHost};
 
 const OP_NAME: &str = "codex.cold_restore";
 const FILE: &str = "last_bound.tsv";
+const CONFIRM_THREAD: &str = "confirm_thread";
 
 /// The plugin's cold-restore state.
 pub(super) struct Cold {
@@ -118,7 +119,9 @@ impl CodexPlugin {
         let mut open = HashSet::new();
         let duplicated: HashSet<&str> = bound.iter().map(|b| b.thread.as_str()).filter(|t| !open.insert(*t)).collect();
         for b in bound {
-            if !b.recordable || duplicated.contains(b.thread.as_str()) || helpers.as_ref().is_some_and(|h| h.is_helper(b.sid)) {
+            if !b.recordable || duplicated.contains(b.thread.as_str()) || peerbus::thread_claimed_elsewhere(b.sid, &b.thread)
+                || helpers.as_ref().is_some_and(|h| h.is_helper(b.sid))
+            {
                 continue;
             }
             let row = shell(b.sid).and_then(|sh| record::row_of(b.sid, &b.thread, &b.home, b.cwd.clone(), b.model.clone(), sh));
@@ -154,6 +157,7 @@ impl CodexPlugin {
             .iter()
             .filter(|r| obs.session(r.sid).is_some_and(|s| s.live) && !with_codex.contains(&r.sid))
             .filter(|r| !open.contains(r.thread.as_str()) && !self.cold.tried_threads.contains(&r.thread))
+            .filter(|r| !peerbus::thread_claimed_elsewhere(r.sid, &r.thread))
             .filter(|r| !self.cold.pace.claimed(r.sid) && !self.switches.moving(r.sid))
             .collect();
         if waiting.is_empty() {
@@ -221,11 +225,15 @@ impl CodexPlugin {
             self.cold.running.remove(sid);
         }
         let failed: Vec<(u64, pty_op::OpOutcome)> = ended.into_iter().filter(|(_, o)| !o.is_done()).collect();
+        let mut dirty = false;
         for (sid, outcome) in &failed {
             host.log(LogLevel::Warn, "cold_restore.failed", &format!("pane {sid}: {outcome:?}; not tried again"));
-            self.cold.rows.retain(|r| r.sid != *sid);
+            if !matches!(outcome, pty_op::OpOutcome::Failed { label, .. } if *label == CONFIRM_THREAD) {
+                self.cold.rows.retain(|r| r.sid != *sid);
+                dirty = true;
+            }
         }
-        if !failed.is_empty() {
+        if dirty {
             self.persist_last_bound(host);
         }
     }
@@ -245,6 +253,14 @@ pub(super) fn cold_restore_op(row: &LastThread, model: Option<&str>, shell: Proc
     let pid = shell.pid;
     let codex = || pty_op::Step::stop_if_process(pid, looks_like_codex);
     let from = cold::started(shell);
+    let sid = row.sid;
+    let thread = row.thread.clone();
+    let confirm: pty_op::CallFn = Arc::new(move || {
+        if peerbus::thread_claimed_elsewhere(sid, &thread) {
+            return Err("another pane is already using the saved Codex conversation".into());
+        }
+        Ok(())
+    });
     flags.op(
         pty_op::PtyOp::new(OP_NAME)
             .hold_screen(true)
@@ -253,6 +269,7 @@ pub(super) fn cold_restore_op(row: &LastThread, model: Option<&str>, shell: Proc
             .step(pty_op::Step::await_shell(pid).timeout(Duration::from_secs(5)))
             .step(codex())
             .step(pty_op::Step::untouched(from, from + cold::WINDOW))
+            .step(pty_op::Step::call(confirm).named(CONFIRM_THREAD))
             .step(pty_op::Step::send(line).named("resume").at_shell(pid))
             .step(pty_op::Step::await_process(pid, looks_like_codex).timeout(Duration::from_secs(20)))
             .step(pty_op::Step::watch_process(pid, looks_like_codex))
