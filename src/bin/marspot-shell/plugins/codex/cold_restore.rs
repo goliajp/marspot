@@ -28,6 +28,7 @@ const CONFIRM_THREAD: &str = "confirm_thread";
 /// The plugin's cold-restore state.
 pub(super) struct Cold {
     pub(super) rows: Vec<LastThread>,
+    previous: Vec<LastThread>,
     gone_since: IdMap<u64, Instant>,
     /// Threads a restore was started for by this process: once each.
     /// Panes are claimed on the pace, shared with every agent.
@@ -43,6 +44,7 @@ impl Default for Cold {
     fn default() -> Self {
         Cold {
             rows: Vec::new(),
+            previous: Vec::new(),
             gone_since: IdMap::default(),
             tried_threads: HashSet::new(),
             running: IdSet::default(),
@@ -75,12 +77,14 @@ impl CodexPlugin {
         let Ok(dir) = host.state_dir() else { return };
         if let Ok(text) = std::fs::read_to_string(dir.join(FILE)) {
             self.cold.rows = record::decode(&text);
+            self.cold.previous = record::decode_previous(&text);
         }
     }
 
     fn persist_last_bound(&self, host: &dyn PluginHost) {
         let Ok(dir) = host.state_dir() else { return };
-        if let Err(e) = handoff::write_atomic(&dir.join(FILE), record::encode(&self.cold.rows).as_bytes()) {
+        let text = record::encode_with_previous(&self.cold.rows, &self.cold.previous);
+        if let Err(e) = handoff::write_atomic(&dir.join(FILE), text.as_bytes()) {
             host.log(LogLevel::Warn, "cold_restore.persist_failed", &format!("{e}"));
         }
     }
@@ -126,6 +130,7 @@ impl CodexPlugin {
             }
             let row = shell(b.sid).and_then(|sh| record::row_of(b.sid, &b.thread, &b.home, b.cwd.clone(), b.model.clone(), sh));
             if let Some(row) = row {
+                record::preserve_displaced(&self.cold.rows, &mut self.cold.previous, &row);
                 dirty |= record::upsert(&mut self.cold.rows, row);
             }
         }
