@@ -85,14 +85,27 @@ pub unsafe extern "C" fn mr_native_handshake(
                 1 => bridge::start(client, input),
                 2 => bridge::hello(client, input),
                 3 => bridge::finish(client, input),
+                4 => resume_start(client, input),
+                5 => resume_hello(client, input),
                 _ => Err(Error::Malformed),
             };
-            if result.is_err() {
+            if result.is_err() && !matches!(step, 4 | 5) {
                 *client = Client::default();
             }
             result
         })
     }
+}
+
+fn resume_start(client: &mut Client, input: &[u8]) -> Result<Vec<u8>, Error> {
+    let (ephemeral, nonce) = input.split_first_chunk::<32>().ok_or(Error::Malformed)?;
+    let nonce = nonce.try_into().map_err(|_| Error::Malformed)?;
+    client.start_resume(&crate::handshake::Fresh { ephemeral: *ephemeral, nonce })
+}
+
+fn resume_hello(client: &mut Client, input: &[u8]) -> Result<Vec<u8>, Error> {
+    let (secret, msg) = input.split_first_chunk().ok_or(Error::Malformed)?;
+    client.resume_hello(msg, secret)
 }
 
 unsafe fn with_input(

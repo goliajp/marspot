@@ -34,6 +34,7 @@ const BODY2_LEN: usize = 128;
 const MSG2_LEN: usize = MSG2_HEADER_LEN + BODY2_LEN + 16;
 const DEVICE_ID_MAX: usize = 64;
 const KIND_FULL: u8 = 0;
+const KIND_RESUME: u8 = 1;
 const KIND_PAIR: u8 = 2;
 const PROOF_RAW: u8 = 0;
 
@@ -81,14 +82,25 @@ pub struct Hello {
 
 /// Message 2 checked; waiting for the device key's signature.
 pub struct Proof {
+    verified: VerifiedHello,
+    body: Vec<u8>,
+    challenge: [u8; 32],
+    pair_mac: Option<Secret>,
+}
+
+struct VerifiedHello {
+    identity: [u8; 32],
     secret: Secret,
     i2r: Secret,
     fin_i: Secret,
     version: u16,
     transcript: Vec<u8>,
-    body: Vec<u8>,
-    challenge: [u8; 32],
-    pair_mac: Option<Secret>,
+}
+
+pub(crate) struct LaunchTicket {
+    pub(crate) identity: [u8; 32],
+    id: [u8; 16],
+    key: Secret,
 }
 
 /// Begin a handshake with the studio whose identity key is `identity`,
@@ -98,6 +110,14 @@ pub fn start(identity: [u8; 32], device_id: &[u8], versions: (u16, u16), fresh: 
     if device_id.is_empty() || device_id.len() > DEVICE_ID_MAX || versions.0 > versions.1 {
         return Err(Error::Malformed);
     }
+    Ok(make_hello(identity, device_id, versions, fresh, pair))
+}
+
+pub(crate) fn start_resume(identity: [u8; 32], versions: (u16, u16), fresh: &Fresh) -> (Hello, [u8; MSG1_LEN]) {
+    make_hello(identity, &[], versions, fresh, None)
+}
+
+fn make_hello(identity: [u8; 32], device_id: &[u8], versions: (u16, u16), fresh: &Fresh, pair: Option<Pair>) -> (Hello, [u8; MSG1_LEN]) {
     let mut msg1 = [0u8; MSG1_LEN];
     msg1[0] = 1;
     msg1[1..3].copy_from_slice(&versions.0.to_be_bytes());
@@ -105,7 +125,7 @@ pub fn start(identity: [u8; 32], device_id: &[u8], versions: (u16, u16), fresh: 
     msg1[5] = u8::from(pair.is_some());
     msg1[6..38].copy_from_slice(&fresh.ephemeral);
     msg1[38..70].copy_from_slice(&fresh.nonce);
-    Ok((Hello { identity, device_id: device_id.to_vec(), versions, msg1, pair }, msg1))
+    (Hello { identity, device_id: device_id.to_vec(), versions, msg1, pair }, msg1)
 }
 
 fn be16(b: &[u8], at: usize) -> u16 {
@@ -115,6 +135,29 @@ fn be16(b: &[u8], at: usize) -> u16 {
 impl Hello {
     /// `dh` is X25519 of the device's ephemeral key and the studio's.
     pub fn on_hello(self, msg2: &[u8], dh: &[u8; 32]) -> Result<Proof, Error> {
+        let verified = self.verify(msg2, dh)?;
+        let kind = if self.pair.is_some() { KIND_PAIR } else { KIND_FULL };
+        let mut body = vec![kind, self.device_id.len() as u8];
+        body.extend_from_slice(&self.device_id);
+        if let Some(p) = &self.pair {
+            body.extend_from_slice(&p.device_public);
+        }
+        let challenge = sha256(&[&prim::info(b"initiator proof", &sha256(&[&verified.transcript, &body]))]);
+        let pair_mac = self.pair.as_ref().map(|p| expand32(&p.key, b"pair mac", &[]));
+        Ok(Proof { verified, body, challenge, pair_mac })
+    }
+
+    pub(crate) fn resume(self, ticket: &LaunchTicket, msg2: &[u8], dh: &[u8; 32]) -> Result<(Session, Vec<u8>), Error> {
+        let verified = self.verify(msg2, dh)?;
+        let mut body = vec![KIND_RESUME];
+        body.extend_from_slice(&ticket.id);
+        let tag = mac(&ticket.key.0, b"resume", &sha256(&[&verified.transcript, &body]));
+        body.extend_from_slice(&tag);
+        let (session, msg3, _) = verified.finish(body)?;
+        Ok((session, msg3))
+    }
+
+    fn verify(&self, msg2: &[u8], dh: &[u8; 32]) -> Result<VerifiedHello, Error> {
         if msg2.len() != MSG2_LEN || msg2[0] != 2 {
             return Err(Error::Malformed);
         }
@@ -148,22 +191,13 @@ impl Hello {
         let mut transcript = self.msg1.to_vec();
         transcript.extend_from_slice(hdr);
         transcript.extend_from_slice(&body2);
-        let kind = if self.pair.is_some() { KIND_PAIR } else { KIND_FULL };
-        let mut body = vec![kind, self.device_id.len() as u8];
-        body.extend_from_slice(&self.device_id);
-        if let Some(p) = &self.pair {
-            body.extend_from_slice(&p.device_public);
-        }
-        let challenge = sha256(&[&prim::info(b"initiator proof", &sha256(&[&transcript, &body]))]);
-        Ok(Proof {
+        Ok(VerifiedHello {
+            identity: self.identity,
             i2r: expand32(&secret.0, b"hs i2r", &th_hello),
             fin_i: expand32(&secret.0, b"finished i", &th_hello),
             secret,
             version: chosen,
             transcript,
-            body,
-            challenge,
-            pair_mac: self.pair.as_ref().map(|p| expand32(&p.key, b"pair mac", &[])),
         })
     }
 }
@@ -175,22 +209,36 @@ impl Proof {
     }
 
     /// Message 3 and the session, given the device key's `r || s`.
-    pub fn finish(mut self, sig: &[u8; 64]) -> Result<(Session, Vec<u8>), Error> {
+    pub fn finish(self, sig: &[u8; 64]) -> Result<(Session, Vec<u8>), Error> {
+        let (session, message, _) = self.finish_with_launch(sig)?;
+        Ok((session, message))
+    }
+
+    pub(crate) fn finish_with_launch(mut self, sig: &[u8; 64]) -> Result<(Session, Vec<u8>, LaunchTicket), Error> {
         self.body.push(PROOF_RAW);
         self.body.extend_from_slice(sig);
         if let Some(k) = &self.pair_mac {
-            let tag = mac(&k.0, b"pair", &sha256(&[&self.transcript, &self.body]));
+            let tag = mac(&k.0, b"pair", &sha256(&[&self.verified.transcript, &self.body]));
             self.body.extend_from_slice(&tag);
         }
-        let tag = mac(&self.fin_i.0, b"finished", &sha256(&[&self.transcript, &self.body]));
-        self.body.extend_from_slice(&tag);
-        let th_final = sha256(&[&self.transcript, &self.body]);
+        self.verified.finish(self.body)
+    }
+}
+
+impl VerifiedHello {
+    fn finish(self, mut body: Vec<u8>) -> Result<(Session, Vec<u8>, LaunchTicket), Error> {
+        let tag = mac(&self.fin_i.0, b"finished", &sha256(&[&self.transcript, &body]));
+        body.extend_from_slice(&tag);
+        let th_final = sha256(&[&self.transcript, &body]);
         let mut msg3 = vec![3u8];
-        prim::seal(&aead_key(&self.i2r.0), [0u8; 12], &[3], &self.body, &mut msg3)?;
-        prim::zero(&mut self.body);
+        prim::seal(&aead_key(&self.i2r.0), [0u8; 12], &[3], &body, &mut msg3)?;
+        prim::zero(&mut body);
         let master = expand32(&self.secret.0, b"master", &th_final);
         let session = Session::new(self.version, expand32(&master.0, b"traffic i2r", &[]), expand32(&master.0, b"traffic r2i", &[]));
-        Ok((session, msg3))
+        let mut id = [0; 16];
+        prim::expand(&master.0, b"resume id", &[], &mut id);
+        let ticket = LaunchTicket { identity: self.identity, id, key: expand32(&master.0, b"launch", &[]) };
+        Ok((session, msg3, ticket))
     }
 }
 
