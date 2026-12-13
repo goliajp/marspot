@@ -37,6 +37,7 @@ static THREADS: Published<IdMap<u64, ThreadView>> = Published::new();
 static CONFLICTS: Published<IdMap<u64, (ProcId, String)>> = Published::new();
 static CLAIMS: Published<IdMap<u64, Claim>> = Published::new();
 
+#[derive(PartialEq, Eq)]
 pub(super) struct Claim {
     pub(super) codex: ProcId,
     pub(super) thread: String,
