@@ -60,6 +60,17 @@ fn an_unknown_thread_is_never_stopped_by_guessing_its_history() {
 }
 
 #[test]
+fn accepting_an_interrupt_is_not_confirmation_that_the_source_stopped() {
+    let home = home_with_socket_of("note-active-thread", 170);
+    let daemon = Daemon::start(&home);
+    daemon.state.lock().unwrap().turns.push((THREAD.into(), "still-running".into()));
+    let switch = switch_note(&leaving_codex(home));
+    assert!(!switch.stopped, "{switch:?}");
+    assert_eq!(daemon.asked("turn/interrupt"), 1);
+    assert_eq!(daemon.asked("thread/turns/list"), 2);
+}
+
+#[test]
 fn no_daemon_at_the_codex_home_leaves_nothing_carrying_the_thread_on() {
     let home = home_with_socket_of("note-no-daemon", 170);
     let switch = switch_note(&leaving_codex(home));

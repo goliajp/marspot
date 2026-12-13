@@ -80,6 +80,21 @@ fn a_timed_switch_reports_an_interrupted_turn_to_the_same_thread_once() {
 }
 
 #[test]
+fn a_resume_prompt_error_stays_unconfirmed_on_the_bound_thread_without_a_retry() {
+    let mut r = rig();
+    assert!(matches!(r.verdict(), Verdict::Go { .. }));
+    r.daemon.state.lock().unwrap().refused.push("thread/queue/add");
+    moved(&mut r);
+    r.w.publish();
+    let views = super::threads();
+    let view = &views[&SID];
+    assert_eq!((view.codex, view.thread.as_str()), (r.codex, T));
+    assert!(view.resume_unconfirmed_until.is_some());
+    r.w.moved_in(SID, r.codex);
+    assert_eq!(r.daemon.asked("thread/queue/add"), 1, "an error may be a lost acknowledgement");
+}
+
+#[test]
 fn another_thread_in_the_same_pane_never_receives_the_old_task_or_goal() {
     let mut r = rig();
     r.daemon.state.lock().unwrap().goals.push((T.into(), goal("original task", "active")));
