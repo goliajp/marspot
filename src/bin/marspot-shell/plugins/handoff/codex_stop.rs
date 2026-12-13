@@ -34,7 +34,7 @@ pub(super) struct Stopped {
 
 /// Pause `thread`'s goal and interrupt its running turn, through the
 /// daemon of the codex home it belongs to.
-pub(super) fn stop_thread(home: &Path, thread: &str) -> Result<Stopped, String> {
+pub(super) fn stop_thread(home: &Path, thread: Option<&str>) -> Result<Stopped, String> {
     let sock = home.join("app-server-control/app-server-control.sock");
     let mut rpc = match Rpc::connect(&sock, "marspot-handoff", marspot::PRODUCT_VERSION, &[], CALL_TIMEOUT) {
         Ok(rpc) => rpc,
@@ -43,6 +43,7 @@ pub(super) fn stop_thread(home: &Path, thread: &str) -> Result<Stopped, String> 
         }
         Err(e) => return Err(format!("codex daemon: {e}")),
     };
+    let thread = thread.ok_or_else(|| "the pane's codex thread is unconfirmed".to_string())?;
     let id = || ("threadId", Value::from(thread));
     let mut call = |method: &str, params: Value| rpc.call(method, params).map_err(|e| format!("{method}: {e}"));
 

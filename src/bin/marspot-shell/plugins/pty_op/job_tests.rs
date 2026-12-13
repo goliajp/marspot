@@ -69,6 +69,23 @@ fn a_job_s_text_is_pasted_and_no_text_stops_the_run() {
 
 
 #[test]
+fn an_empty_handoff_skips_submit_and_can_restore_the_composer() {
+    let (state, env, host) = setup();
+    let job = Job::new();
+    job.finish(Ok(None));
+    let held = Job::new();
+    held.finish(Ok(Some("unfinished draft".into())));
+    let op = PtyOp::new("test.pj")
+        .step(Step::paste_job(job).skip_if_empty(2))
+        .step(Step::settle(Duration::from_millis(10)))
+        .step(Step::send(b"\r".to_vec()))
+        .step(Step::restore_composer(held));
+    run(&mut OpRunner::new(op, env), &host, &state, 100);
+    assert_eq!(*state.pasted.lock().unwrap(), ["unfinished draft"]);
+    assert!(state.sent.lock().unwrap().is_empty());
+}
+
+#[test]
 fn the_badge_names_a_noted_wait_while_it_lasts() {
     let (state, env, host) = setup();
     let job = Job::noted("waiting for P1");

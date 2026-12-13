@@ -16,13 +16,21 @@ impl CodexPlugin {
         };
         let pid = pane.codex.pid;
         let Some(home) = home_of(pid) else { return };
+        let views = crate::plugins::peerbus::threads();
+        let bound = views.get(&sid).filter(|v| v.codex == pane.codex);
+        let session_id = bound.map(|v| v.thread.clone()).or_else(|| argv_thread_id(pid));
+        let cwd = pidtree::proc_cwd(pid).filter(|cwd| {
+            session_id.is_some() || !self.panes.values().any(|other| {
+                other.codex != pane.codex && pidtree::proc_cwd(other.codex.pid).as_ref() == Some(cwd)
+            })
+        });
         let leaving = handoff::Leaving {
             agent: handoff::Agent::Codex,
             proc: pane.codex,
             shell_pid: pane.shell_pid,
-            home,
-            session_id: argv_thread_id(pid),
-            cwd: pidtree::proc_cwd(pid).map(|c| c.to_string_lossy().into_owned()),
+            home: bound.map_or(home, |v| v.home.clone()),
+            session_id,
+            cwd: cwd.map(|c| c.to_string_lossy().into_owned()),
             // codex panes are not sent the heads-up
             go_on: false,
             asked: true,

@@ -12,7 +12,7 @@ use std::path::Path;
 
 use super::history;
 use super::json::{self, Value};
-use super::transcript::{Agent, Extract, Turn, MARKER};
+use super::transcript::{Agent, Extract, Turn, turn_for_input};
 
 /// The item type of an `item_completed` line, without parsing it.
 fn item_type(line: &str) -> Option<&str> {
@@ -84,9 +84,7 @@ impl Builder {
     fn item(&mut self, item: &Value) {
         if item.str_at("type") == Some("UserMessage") {
             self.close();
-            let text = text_of(item, "\n");
-            let skip = text.starts_with(MARKER);
-            self.cur = Some((Turn { user: text, ..Default::default() }, skip));
+            self.cur = Some(turn_for_input(text_of(item, "\n")));
             return;
         }
         let text = text_of(item, "");
