@@ -35,6 +35,7 @@ pub(crate) struct ThreadView {
 
 static THREADS: Published<IdMap<u64, ThreadView>> = Published::new();
 static CONFLICTS: Published<IdMap<u64, (ProcId, String)>> = Published::new();
+static CLAIMS: Published<IdMap<u64, String>> = Published::new();
 
 /// The current process has a competing thread owner or a mismatched project.
 pub(crate) fn identity_conflict(sid: u64, codex: ProcId) -> bool {
@@ -49,8 +50,17 @@ pub(crate) fn conflicting_thread(sid: u64, codex: ProcId) -> Option<String> {
 
 /// Another pane already owns or has a claim to a proposed resume UUID.
 pub(crate) fn thread_claimed_elsewhere(sid: u64, thread: &str) -> bool {
-    CONFLICTS.get().is_some_and(|panes| panes.iter().any(|(other, (_, id))| *other != sid && id == thread))
+    CLAIMS.get().is_some_and(|panes| claims_thread(&panes, sid, thread))
+        || CONFLICTS.get().is_some_and(|panes| panes.iter().any(|(other, (_, id))| *other != sid && id == thread))
         || threads().iter().any(|(other, view)| *other != sid && view.thread == thread)
+}
+
+pub(super) fn claims_thread(panes: &IdMap<u64, String>, sid: u64, thread: &str) -> bool {
+    panes.iter().any(|(other, claim)| *other != sid && thread.starts_with(claim))
+}
+
+pub(super) fn publish_claims(claims: IdMap<u64, String>) {
+    CLAIMS.publish(claims);
 }
 
 pub(super) fn publish_conflicts(conflicts: IdMap<u64, (ProcId, String)>) {
