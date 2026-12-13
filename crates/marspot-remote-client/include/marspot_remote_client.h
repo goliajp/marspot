@@ -22,6 +22,7 @@ const uint8_t *mr_native_output(const MarspotRemoteClient *client, size_t *len);
 // pairing key (32 bytes), device public key (65 bytes) and device ID.
 // Step 2 takes the X25519 shared secret (32 bytes) and message 2. It gives
 // the challenge to sign. Step 3 takes its P-256 signature (64 bytes, r || s).
+// A failed handshake must restart at step 1.
 uint32_t mr_native_handshake(MarspotRemoteClient *, uint32_t step, const uint8_t *, size_t);
 
 // Send operations return one or more frames, each with a big-endian u32 length.

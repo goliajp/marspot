@@ -32,22 +32,27 @@ pub unsafe extern "C" fn mr_native_free(client: *mut RemoteClient) {
 
 /// # Safety
 ///
-/// A non-null handle must be live, and `len` must be writable. The returned
+/// A non-null handle must be live. A non-null `len` must be writable and
+/// must not alias the handle or its output. The returned
 /// pointer stays valid until the next operation on the handle or its release.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn mr_native_output(client: *const RemoteClient, len: *mut usize) -> *const u8 {
-    // SAFETY: the caller provides a live handle and writable length
-    let (Some(client), Some(len)) = (unsafe { client.as_ref() }, unsafe { len.as_mut() }) else {
-        return ptr::null();
-    };
-    *len = client.output.len();
-    if client.output.is_empty() {
+pub unsafe extern "C" fn mr_native_output(
+    client: *const RemoteClient,
+    len: *mut usize,
+) -> *const u8 {
+    if len.is_null() {
         return ptr::null();
     }
-    client.output.as_ptr()
+    // SAFETY: the caller provides a live handle or null
+    let output = unsafe { client.as_ref() }.map_or(&[][..], |client| client.output.as_slice());
+    // SAFETY: len is writable and does not have to be initialized
+    unsafe { len.write(output.len()) };
+    if output.is_empty() {
+        ptr::null()
+    } else {
+        output.as_ptr()
+    }
 }
-
-type Operation = fn(&mut Client, &[u8]) -> Result<Vec<u8>, Error>;
 
 fn store(client: &mut RemoteClient, result: Result<Vec<u8>, Error>) -> u32 {
     match result {
@@ -68,33 +73,48 @@ fn store(client: &mut RemoteClient, result: Result<Vec<u8>, Error>) -> u32 {
 /// readable input of `len` bytes that does not alias the handle or its output.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mr_native_handshake(
-    client: *mut RemoteClient, step: u32, input: *const u8, len: usize,
+    client: *mut RemoteClient,
+    step: u32,
+    input: *const u8,
+    len: usize,
 ) -> u32 {
-    let operation: Operation = match step {
-        1 => bridge::start,
-        2 => bridge::hello,
-        3 => bridge::finish,
-        _ => return Error::Malformed as u32,
-    };
     // SAFETY: input and the handle follow the caller contract above
-    unsafe { with_input(client, input, len, operation) }
+    unsafe {
+        with_input(client, input, len, |client, input| {
+            let result = match step {
+                1 => bridge::start(client, input),
+                2 => bridge::hello(client, input),
+                3 => bridge::finish(client, input),
+                _ => Err(Error::Malformed),
+            };
+            if result.is_err() {
+                *client = Client::default();
+            }
+            result
+        })
+    }
 }
 
 unsafe fn with_input(
-    client: *mut RemoteClient, input: *const u8, len: usize,
+    client: *mut RemoteClient,
+    input: *const u8,
+    len: usize,
     operation: impl FnOnce(&mut Client, &[u8]) -> Result<Vec<u8>, Error>,
 ) -> u32 {
     // SAFETY: the caller gives exclusive access to the handle
-    let Some(client) = (unsafe { client.as_mut() }) else { return Error::Malformed as u32 };
-    let input = if len == 0 {
-        &[]
+    let Some(client) = (unsafe { client.as_mut() }) else {
+        return Error::Malformed as u32;
+    };
+    let result = if len == 0 {
+        operation(&mut client.client, &[])
     } else if input.is_null() || len > isize::MAX as usize {
-        return store(client, Err(Error::Malformed));
+        client.client = Client::default();
+        Err(Error::Malformed)
     } else {
         // SAFETY: the caller owns len readable, non-aliasing bytes
-        unsafe { slice::from_raw_parts(input, len) }
+        let input = unsafe { slice::from_raw_parts(input, len) };
+        operation(&mut client.client, input)
     };
-    let result = operation(&mut client.client, input);
     store(client, result)
 }
 
@@ -104,9 +124,18 @@ unsafe fn with_input(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mr_native_say_hello(client: *mut RemoteClient, now_ms: f64) -> u32 {
     // SAFETY: only the live handle is accessed, with an empty input
-    unsafe { with_input(client, ptr::null(), 0, |client, _| {
-        bridge::send(client, now_ms, &Msg::Hello { min_compat: proto::MIN_COMPAT, current: proto::CURRENT })
-    }) }
+    unsafe {
+        with_input(client, ptr::null(), 0, |client, _| {
+            bridge::send(
+                client,
+                now_ms,
+                &Msg::Hello {
+                    min_compat: proto::MIN_COMPAT,
+                    current: proto::CURRENT,
+                },
+            )
+        })
+    }
 }
 
 /// # Safety
@@ -115,21 +144,37 @@ pub unsafe extern "C" fn mr_native_say_hello(client: *mut RemoteClient, now_ms: 
 /// readable session name of `len` bytes that does not alias its storage.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mr_native_follow(
-    client: *mut RemoteClient, now_ms: f64, follow: u8, session: *const u8, len: usize,
-    has_cursor: u8, epoch: u64, rev: u64,
+    client: *mut RemoteClient,
+    now_ms: f64,
+    follow: u8,
+    session: *const u8,
+    len: usize,
+    has_cursor: u8,
+    epoch: u64,
+    rev: u64,
 ) -> u32 {
     // SAFETY: the session and handle follow the caller contract above
-    unsafe { with_input(client, session, len, |client, input| {
-        let session = bridge::session(input)?;
-        let coll = if session.is_empty() { Coll::Panes } else { Coll::Convo };
-        let message = if follow != 0 {
-            let cursor = (has_cursor != 0).then_some(Cursor { epoch, rev });
-            Msg::Subscribe { coll, session, cursor }
-        } else {
-            Msg::Unsubscribe { coll, session }
-        };
-        bridge::send(client, now_ms, &message)
-    }) }
+    unsafe {
+        with_input(client, session, len, |client, input| {
+            let session = bridge::session(input)?;
+            let coll = if session.is_empty() {
+                Coll::Panes
+            } else {
+                Coll::Convo
+            };
+            let message = if follow != 0 {
+                let cursor = (has_cursor != 0).then_some(Cursor { epoch, rev });
+                Msg::Subscribe {
+                    coll,
+                    session,
+                    cursor,
+                }
+            } else {
+                Msg::Unsubscribe { coll, session }
+            };
+            bridge::send(client, now_ms, &message)
+        })
+    }
 }
 
 /// # Safety
@@ -138,8 +183,15 @@ pub unsafe extern "C" fn mr_native_follow(
 /// readable input of `len` bytes that does not alias the handle or its output.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mr_native_receive(
-    client: *mut RemoteClient, now_ms: f64, input: *const u8, len: usize,
+    client: *mut RemoteClient,
+    now_ms: f64,
+    input: *const u8,
+    len: usize,
 ) -> u32 {
     // SAFETY: input and the handle follow the caller contract above
-    unsafe { with_input(client, input, len, |client, bytes| bridge::recv(client, now_ms, &mut bytes.to_vec())) }
+    unsafe {
+        with_input(client, input, len, |client, bytes| {
+            bridge::recv(client, now_ms, &mut bytes.to_vec())
+        })
+    }
 }

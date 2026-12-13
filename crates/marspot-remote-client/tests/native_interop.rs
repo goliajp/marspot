@@ -1,0 +1,158 @@
+#![cfg(feature = "native-ffi")]
+
+mod common;
+
+use common::{DEVICE, SEED, Table, config, device_key, dh, fresh, identity, sign};
+use grpcx_crypto::e2e::Responder;
+use marspot_remote_client::{Error, native::*};
+use marspot_remote_proto::{self as proto, Coll, Cursor, Msg};
+use ring::signature::KeyPair;
+use std::mem::MaybeUninit;
+use std::ptr;
+use std::slice;
+
+struct Handle(*mut RemoteClient);
+
+impl Handle {
+    fn new() -> Self {
+        Self(mr_native_new())
+    }
+
+    fn handshake(&self, step: u32, input: &[u8]) -> Result<Vec<u8>, u32> {
+        let result = unsafe { mr_native_handshake(self.0, step, input.as_ptr(), input.len()) };
+        if result == 0 {
+            Ok(self.output())
+        } else {
+            Err(result)
+        }
+    }
+
+    fn output(&self) -> Vec<u8> {
+        let mut len = MaybeUninit::uninit();
+        let bytes = unsafe { mr_native_output(self.0, len.as_mut_ptr()) };
+        let len = unsafe { len.assume_init() };
+        if len == 0 {
+            assert!(bytes.is_null());
+            return Vec::new();
+        }
+        assert!(!bytes.is_null());
+        unsafe { slice::from_raw_parts(bytes, len).to_vec() }
+    }
+}
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        unsafe { mr_native_free(self.0) };
+    }
+}
+
+#[test]
+fn native_client_subscribes_and_receives_a_pane_snapshot() {
+    let device = device_key();
+    let table = Table(
+        DEVICE.to_vec(),
+        device.public_key().as_ref().try_into().unwrap(),
+    );
+    let cfg = config(SEED);
+    let (secret, fresh) = fresh();
+    let handle = Handle::new();
+    let idle = Handle::new();
+    let mut input = identity().to_vec();
+    input.extend(fresh.ephemeral);
+    input.extend(fresh.nonce);
+    input.push(0);
+    input.extend(DEVICE);
+    let msg1 = handle.handshake(1, &input).unwrap();
+
+    let (responder, msg2) = Responder::accept(&cfg, &msg1).unwrap();
+    let mut input = dh(secret, &msg2).to_vec();
+    input.extend(msg2);
+    let challenge = handle.handshake(2, &input).unwrap();
+    let msg3 = handle
+        .handshake(3, &sign(&device, &challenge.try_into().unwrap()))
+        .unwrap();
+    let mut studio = responder.finish(&cfg, &table, &msg3).unwrap().session;
+    assert_eq!(
+        unsafe { mr_native_say_hello(idle.0, 0.0) },
+        Error::State as u32
+    );
+    assert!(idle.output().is_empty());
+
+    assert_eq!(unsafe { mr_native_say_hello(handle.0, 0.0) }, 0);
+    let mut hello = handle.output();
+    let frame_len = u32::from_be_bytes(hello[..4].try_into().unwrap()) as usize;
+    assert_eq!(frame_len + 4, hello.len());
+    let id = u32::from_be_bytes(hello[4..8].try_into().unwrap());
+    let mut opener = studio.opener(id).unwrap();
+    let decoded = proto::decode(opener.open(&mut hello[8..]).unwrap())
+        .unwrap()
+        .unwrap()
+        .0;
+    assert_eq!(
+        decoded,
+        Msg::Hello {
+            min_compat: proto::MIN_COMPAT,
+            current: proto::CURRENT
+        }
+    );
+
+    assert_eq!(
+        unsafe { mr_native_follow(handle.0, 0.0, 1, ptr::null(), 0, 0, 0, 0) },
+        0
+    );
+    let mut subscription = handle.output();
+    let decoded = proto::decode(opener.open(&mut subscription[8..]).unwrap())
+        .unwrap()
+        .unwrap()
+        .0;
+    assert_eq!(
+        decoded,
+        Msg::Subscribe {
+            coll: Coll::Panes,
+            session: String::new(),
+            cursor: None
+        }
+    );
+
+    let (stream, mut sealer) = studio.next_sealer().unwrap();
+    let message = Msg::PanesSnapshot {
+        cursor: Cursor { epoch: 7, rev: 9 },
+        rows: Vec::new(),
+    };
+    let mut payload = Vec::new();
+    proto::encode(&message, &mut payload);
+    let mut frame = stream.to_be_bytes().to_vec();
+    sealer.seal(&payload, &mut frame).unwrap();
+    let receive = || unsafe { mr_native_receive(handle.0, 0.0, frame.as_ptr(), frame.len()) };
+    assert_eq!(receive(), 0);
+    assert_eq!(
+        handle.output(),
+        marspot_remote_client::json::to_json(&message).as_bytes()
+    );
+    assert_eq!(receive(), Error::Replay as u32);
+    assert!(handle.output().is_empty());
+
+    assert_eq!(handle.handshake(1, &[]), Err(Error::Malformed as u32));
+    assert_eq!(
+        unsafe { mr_native_say_hello(handle.0, 0.0) },
+        Error::State as u32
+    );
+}
+
+#[test]
+fn invalid_operation_clears_the_previous_output() {
+    let handle = Handle::new();
+    let mut input = vec![0; 97];
+    input.extend(DEVICE);
+    assert!(!handle.handshake(1, &input).unwrap().is_empty());
+    assert_eq!(handle.handshake(0, &[]), Err(Error::Malformed as u32));
+    assert!(handle.output().is_empty());
+}
+
+#[test]
+fn null_handle_reports_empty_output() {
+    let mut len = MaybeUninit::uninit();
+    let result = unsafe { mr_native_output(ptr::null(), len.as_mut_ptr()) };
+    assert!(result.is_null());
+    assert_eq!(unsafe { len.assume_init() }, 0);
+}
