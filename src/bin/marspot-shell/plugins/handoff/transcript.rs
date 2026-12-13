@@ -231,7 +231,7 @@ mod tests {
         let first = doc.lines().nth(2).unwrap();
         assert!(first.starts_with("The user switched this pane from Claude Code to you at 11/10 18:09."), "{first}");
         assert!(first.contains("it has exited and its goal was paused"), "{first}");
-        assert!(first.contains("you are the only agent in this pane"), "{first}");
+        assert!(first.contains("only agent in this pane") && first.contains("background jobs"), "{first}");
 
         let unsure = Switch { stopped: false, left: "has exited, but its background thread could not be reached (timeout) and may be carrying on".into(), ..switched() };
         let doc = render(&extract(vec![turn("go", "done")]), false, &unsure);
