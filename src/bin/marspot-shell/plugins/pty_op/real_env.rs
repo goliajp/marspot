@@ -109,7 +109,7 @@ impl OpEnv for RealEnv {
         let entry = marspot_term::session_registry::read_session_entry(sid).ok()?;
         let dir = marspot_term::paths::sessions_dir().join(sid.to_string());
         let bytes = marspot_term::bytelog::span(&dir, from, to).ok()?;
-        Some(box_up(&bytes, entry.cols, entry.rows))
+        Some(super::input_box::box_up(&bytes, entry.cols, entry.rows))
     }
 
     fn last_input(&self, sid: u64) -> Option<SystemTime> {
@@ -118,14 +118,6 @@ impl OpEnv for RealEnv {
     fn watch_exit(&self, id: ProcId) -> Option<super::exit_watch::ExitWatch> {
         super::exit_watch::ExitWatch::new(id)
     }
-}
-
-/// Whether `bytes`, drawn on a blank terminal of this size, leave the
-/// cursor in an agent's input box.
-pub(in crate::plugins) fn box_up(bytes: &[u8], cols: u16, rows: u16) -> bool {
-    let mut term = marspot_term::terminal::Terminal::new(cols.max(1), rows.max(1));
-    term.feed(bytes);
-    marspot::pane_read::input_box::box_at(term.grid()).is_some()
 }
 
 /// `bytes` drawn on a blank terminal of this size, as text, one row

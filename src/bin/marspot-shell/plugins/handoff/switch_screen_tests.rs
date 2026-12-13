@@ -56,10 +56,10 @@ fn handoff_screen_the_recorded_question_is_read_as_the_account_question() {
 
 /// A pane that had a claude session on another account, now on kimi,
 /// handed to claude P3 under `$HOME` = `home`.
-struct World {
+pub(super) struct World {
     home: PathBuf,
     to_home: PathBuf,
-    state: StateSandbox,
+    pub(super) state: StateSandbox,
 }
 
 const ACCOUNT: &str = "acct-of-p3";
@@ -69,7 +69,7 @@ fn owner_line(account: &str, session: &str) -> String {
 }
 
 impl World {
-    fn new(tag: &str) -> Self {
+    pub(super) fn new(tag: &str) -> Self {
         let mut state = sandbox_state_dir();
         let home = crate::plugins::handoff::history::tmp(&format!("screen-{tag}"));
         state.env.set("HOME", &home);
@@ -100,8 +100,11 @@ impl World {
         }
     }
 
-    fn run(&self, to: Agent, starts: impl FnOnce() -> Vec<Question>, then: Then) -> DialogRan {
-        let to_home = if to == Agent::Claude { self.to_home.clone() } else { self.home.join(".codex-profile-2") };
+    pub(super) fn run(&self, to: Agent, starts: impl FnOnce() -> Vec<Question>, then: Then) -> DialogRan {
+        let to_home = match to {
+            Agent::Claude => self.to_home.clone(),
+            _ => self.home.join(format!(".{}-profile-2", to.key())),
+        };
         let op = switch_op(SID, self.leaving(), to, 3, to_home).expect("op builds");
         run_dialogs_at(op, CLAUDE, then, ("start_target", "first_frame"), starts)
     }

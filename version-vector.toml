@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1666"  # format the handoff guard and the composer capture
+shell   = "0.7.1667"  # the handoff guard reads gemini's box; the fake pane reads boxes as production does
 core    = "0.12.1000"  # show when a codex conversation is shared or mismatched
 session = "0.11.570"  # marspot-term: an unset sched.credits acts as last (not used by session)

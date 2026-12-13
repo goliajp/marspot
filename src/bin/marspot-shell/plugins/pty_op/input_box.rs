@@ -13,9 +13,12 @@
 //! The box is the one the cursor is in, read off the grid
 //! ([`marspot::pane_read::input_box::box_at`]): a question takes the
 //! cursor to its choices, and a conversation that quotes an input box
-//! does not hold the cursor in the quote.
+//! does not hold the cursor in the quote.  Gemini CLI's box has neither
+//! rules nor sides and is read here (see [`shaded_box_at`]).
 
 use std::time::Duration;
+
+use marspot_term::grid::Grid;
 
 use super::{LogLevel, NoteFn, OpRunner, PaneSessionHost, Step, StepKind};
 
@@ -76,4 +79,41 @@ impl OpRunner {
         );
         self.stop_on_dialog(host, err)
     }
+}
+
+/// Whether `bytes`, drawn on a blank terminal of this size, leave the
+/// cursor in an agent's input box.
+pub(in crate::plugins) fn box_up(bytes: &[u8], cols: u16, rows: u16) -> bool {
+    let mut term = marspot_term::terminal::Terminal::new(cols.max(1), rows.max(1));
+    term.feed(bytes);
+    let grid = term.grid();
+    marspot::pane_read::input_box::box_at(grid).is_some() || shaded_box_at(grid)
+}
+
+/// Whether the cursor is in Gemini CLI's input box: a row of lower half
+/// blocks over its `>` prompt, a row of upper half blocks under its last
+/// line.  Its questions are drawn in boxes of rules with the cursor left
+/// under them.
+fn shaded_box_at(grid: &Grid) -> bool {
+    let text = |r: u16| -> String {
+        let row: String = (0..grid.cols())
+            .map(|c| grid.cell(c, r).ch)
+            .filter(|&ch| ch != '\0')
+            .collect();
+        row.trim().to_string()
+    };
+    let edge = |r: u16, half: char| {
+        let t = text(r);
+        !t.is_empty() && t.chars().all(|ch| ch == half)
+    };
+    // up from the cursor to the prompt; an edge on the way means the
+    // cursor is outside the box
+    let (_, mut row) = grid.cursor();
+    while !text(row).starts_with('>') {
+        if row == 0 || edge(row, '\u{2584}') || edge(row, '\u{2580}') {
+            return false;
+        }
+        row -= 1;
+    }
+    row > 0 && edge(row - 1, '\u{2584}') && (row + 1..grid.rows()).any(|r| edge(r, '\u{2580}'))
 }

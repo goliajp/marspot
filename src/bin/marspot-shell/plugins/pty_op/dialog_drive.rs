@@ -104,6 +104,8 @@ pub(in crate::plugins) enum Then {
     /// Its input box up, it writes a few bytes every tick and never
     /// goes still: a spinner.
     Ticks,
+    /// Draws these bytes, recorded on a pane of this size, and goes still.
+    Shows(&'static [u8], u16, u16),
 }
 
 const WITH_BOX: &str = "conversation\n────────────\n❯ \n────────────\n ✻ Working…\n";
@@ -204,25 +206,33 @@ impl Program {
         n
     }
 
-    /// Draw what is due onto `screen`; the bytes it took.
-    fn draw(&mut self, screen: &Mutex<Option<String>>) -> u64 {
-        match self.asks.first() {
-            Some(q) if self.repaint > 0 => {
+    /// Draw what is due onto the pane's screen; the bytes it took.
+    fn draw(&mut self, state: &FakeState) -> u64 {
+        let screen = &state.replayed;
+        match (self.asks.first(), self.then) {
+            (Some(q), _) if self.repaint > 0 => {
+                state.draws(None);
                 *screen.lock().unwrap() = Some(q.screen(self.cursor));
                 self.repaint = 0;
                 q.bytes
             }
-            Some(_) => 0,
-            None if self.then == Then::Ticks => {
+            (Some(_), _) => 0,
+            (None, Then::Ticks) => {
                 *screen.lock().unwrap() = Some(WITH_BOX.into());
                 40
             }
-            None if self.repaint < 100 => {
+            (None, Then::Shows(bytes, cols, rows)) if self.repaint > 0 => {
+                state.draws(Some((bytes, cols, rows)));
+                self.repaint = 0;
+                bytes.len() as u64
+            }
+            (None, Then::Shows(..)) => 0,
+            (None, _) if self.repaint < 100 => {
                 *screen.lock().unwrap() = Some("conversation\n".into());
                 self.repaint += 1;
                 400
             }
-            None => 0,
+            (None, _) => 0,
         }
     }
 }
@@ -307,7 +317,7 @@ pub(in crate::plugins) fn run_dialogs_at(
         // takes longer than the ticks before that
         if starts.is_none() && !p.refused && r.at >= drawing_from {
             grow += match ms >= p.shows_at {
-                true => p.draw(&state.replayed) + p.status(ms),
+                true => p.draw(&state) + p.status(ms),
                 false => std::mem::take(&mut p.setup),
             };
         }

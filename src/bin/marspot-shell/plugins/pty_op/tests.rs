@@ -216,6 +216,8 @@ pub(in crate::plugins) struct FakeState {
     /// What the output since the line draws, when it differs from
     /// `screen`: a held pane.
     replayed: Mutex<Option<String>>,
+    /// The bytes it was drawn from, when recorded: see [`fake_screen`].
+    drawn: Mutex<Option<(&'static [u8], u16, u16)>>,
     /// What this pane's agent reports, if it reports at all.
     ///
     /// `None` -- the default -- is a pane with no receipt channel,
@@ -238,14 +240,9 @@ pub(in crate::plugins) struct FakeState {
     pub(in crate::plugins) isig: Mutex<Option<bool>>,
 }
 
-pub(super) struct FakeIo(pub(super) Arc<FakeState>);
-impl PtyIo for FakeIo {
-    fn send(&self, _sid: u64, bytes: &[u8]) -> std::io::Result<()> { self.0.sent.lock().unwrap().push(bytes.to_vec()); Ok(()) }
-    fn hold(&self, _sid: u64, on: bool) -> std::io::Result<()> { self.0.holds.lock().unwrap().push(on); Ok(()) }
-    fn paste(&self, _sid: u64, text: &str) -> std::io::Result<()> { self.0.pasted.lock().unwrap().push(text.to_string()); Ok(()) }
-    fn program_input(&self, _sid: u64, what: Typed<'_>) -> std::io::Result<()> { self.0.programs.lock().unwrap().push(format!("{what:?}")); Ok(()) }
-    fn reset_mouse_reporting(&self, sid: u64) -> std::io::Result<()> { self.0.mouse_resets.lock().unwrap().push(sid); Ok(()) }
-}
+#[path = "fake_screen.rs"]
+mod fake_screen;
+pub(super) use fake_screen::FakeIo;
 
 impl OpEnv for FakeEnv {
     fn submit_receipt(&self, _sid: u64, _text: &str) -> Option<bool> {
@@ -288,6 +285,7 @@ impl OpEnv for FakeEnv {
     fn pane_unsent(&self, sid: u64) -> Option<String> {
         self.pane_screen(sid).as_deref().and_then(crate::plugins::autorun::unsent_line)
     }
+    fn input_box_up(&self, sid: u64, span: Option<(u64, u64)>) -> Option<bool> { fake_screen::box_up(self, sid, span) }
     fn pane_modes(&self, _sid: u64) -> Option<(u64, u32)> {
         *self.state.modes.lock().unwrap()
     }

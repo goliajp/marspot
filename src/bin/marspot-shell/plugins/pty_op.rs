@@ -89,15 +89,11 @@ pub trait OpEnv: Send {
     /// the grid so the program's own suggestion and the messages
     /// already sent are not taken for it.
     fn pane_unsent(&self, sid: u64) -> Option<String>;
-    /// Whether an agent's input box is up on the screen the output
-    /// `span` draws (a held pane), or on the live screen; `None`: could
-    /// not tell.  See [`input_box`].
-    fn input_box_up(&self, sid: u64, span: Option<(u64, u64)>) -> Option<bool> {
-        let screen = match span {
-            Some((from, to)) => self.pane_screen_of_span(sid, from, to),
-            None => self.pane_screen(sid),
-        };
-        screen.map(|s| composer_on_screen(&s))
+    /// Whether the cursor is in an agent's input box on the screen the
+    /// output `span` draws (a held pane), or on the live screen; `None`:
+    /// could not tell, which stops the run.  See [`input_box`].
+    fn input_box_up(&self, _sid: u64, _span: Option<(u64, u64)>) -> Option<bool> {
+        None
     }
 
     /// Did this pane's own agent report submitting this text?
@@ -1443,7 +1439,7 @@ mod wake;
 pub use typing::{Origin, PtyIo, Typed};
 pub use real_env::RealEnv;
 #[cfg(test)]
-pub(in crate::plugins) use real_env::{box_up, screen_of};
+pub(in crate::plugins) use {input_box::box_up, real_env::screen_of};
 mod after_typed;
 mod composer_line;
 use composer_line::{contains, delivered_not_typed, line_is_still_in_the_composer, submit_needle};

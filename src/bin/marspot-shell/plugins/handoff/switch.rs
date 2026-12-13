@@ -271,3 +271,7 @@ mod tests;
 #[cfg(test)]
 #[path = "switch_screen_tests.rs"]
 mod screen_tests;
+
+#[cfg(test)]
+#[path = "switch_screen_agents_tests.rs"]
+mod screen_agents_tests;
