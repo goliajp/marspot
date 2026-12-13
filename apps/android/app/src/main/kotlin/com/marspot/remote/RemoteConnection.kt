@@ -3,6 +3,7 @@ package com.marspot.remote
 import java.io.IOException
 import java.security.SecureRandom
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
@@ -53,6 +54,8 @@ internal class RemoteConnection private constructor(
         try {
             for (frame in frames) transport.send(frame)
         } catch (error: IOException) {
+            endWith(error)
+        } catch (error: CancellationException) {
             endWith(error)
         }
     }

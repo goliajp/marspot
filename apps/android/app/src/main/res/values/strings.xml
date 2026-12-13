@@ -10,5 +10,6 @@
     <string name="connection_failed">Could not connect to Studio</string>
     <string name="device_key_unavailable">Pair this device again from Studio</string>
     <string name="biometric_unavailable">Strong biometrics unavailable</string>
+    <string name="biometric_locked">Biometrics are locked by Android</string>
     <string name="biometric_failed">Biometric authentication failed</string>
 </resources>

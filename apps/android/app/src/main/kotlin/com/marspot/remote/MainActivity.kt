@@ -91,7 +91,7 @@ class MainActivity : ComponentActivity() {
             } catch (error: BiometricAuthenticationException) {
                 status = when {
                     error.wasCancelled -> UnlockStatus.Locked
-                    error.isLockedOut -> UnlockStatus.Repair
+                    error.isLockedOut -> UnlockStatus.BiometricsLocked
                     else -> UnlockStatus.AuthenticationFailed
                 }
             } catch (error: BiometricUnavailableException) {
@@ -117,6 +117,7 @@ private enum class UnlockStatus(val message: Int) {
     Locked(R.string.connection_locked),
     Repair(R.string.device_key_unavailable),
     BiometricsUnavailable(R.string.biometric_unavailable),
+    BiometricsLocked(R.string.biometric_locked),
     AuthenticationFailed(R.string.biometric_failed),
     ConnectionFailed(R.string.connection_failed);
 

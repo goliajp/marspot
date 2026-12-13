@@ -34,12 +34,7 @@ internal class BiometricSigner(private val activity: Activity, private val keys:
         val availability = manager?.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG)
             ?: BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE
         if (availability != BiometricManager.BIOMETRIC_SUCCESS) throw BiometricUnavailableException(availability)
-        return try {
-            authenticate(keys.prepareSignature(alias), challenge)
-        } catch (error: BiometricAuthenticationException) {
-            if (error.isLockedOut) keys.forget(alias)
-            throw error
-        }
+        return authenticate(keys.prepareSignature(alias), challenge)
     }
 
     private suspend fun authenticate(signature: Signature, challenge: ByteArray): ByteArray =

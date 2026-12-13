@@ -121,7 +121,7 @@ public final class RemoteSession {
             do {
                 try await link.send(Data(frames.prefix(count)))
             } catch {
-                if !(error is CancellationError) { end(error) }
+                end(error is CancellationError ? nil : error)
                 throw error
             }
             frames = frames.dropFirst(count)
