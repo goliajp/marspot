@@ -113,10 +113,10 @@ class Daemon:
 
     def _answer(self, c, m):
         method, p = m["method"], m.get("params") or {}
-        fault_dir = os.environ.get("CODEX_STANDIN_FAULT_DIR")
-        if fault_dir and method == "thread/start" and os.path.isfile(os.path.join(fault_dir, "hold-start")):
+        fault_dir = os.path.join(self.home, ".standin-faults")
+        if method == "thread/start" and os.path.isfile(os.path.join(fault_dir, "hold-start")):
             self._hold_fault(os.path.join(fault_dir, "hold-start"))
-        if fault_dir and method == "thread/queue/add":
+        if method == "thread/queue/add":
             pause = os.path.join(fault_dir, "hold-first-task")
             client = p.get("clientUserMessageId", "")
             text = [i.get("text", "") for i in p["input"] if i.get("type") == "text"]

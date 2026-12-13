@@ -52,7 +52,7 @@ export CODEX_STANDIN_VERSION=0.171.0
 # A scratch directory of this run's own, removed when the run passes:
 # the fixed name was shared by every run of the suite on the machine.
 SB="$(dev_tmp marspot-peerbus)"
-export CODEX_STANDIN_FAULT_DIR="$SB/faults"
+CODEX_STANDIN_FAULT_DIR="$SB/home/.codex/.standin-faults"
 RUNLOG=$SB/run.log
 # the Claude Code registry, under this test's HOME
 REGISTRY="$SB/home/.claude"/sessions
