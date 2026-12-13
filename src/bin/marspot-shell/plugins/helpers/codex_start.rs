@@ -4,59 +4,88 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use marspot_proc::{ProcId, proc_id};
+
 use super::super::{Shared, table::Event};
 use crate::plugins::peerbus::{Conversation, conversation_of};
 
+pub(super) fn track_launch(script: &str) -> String {
+    script.replacen('\n', "\nprintf '%s\\n' \"$$\" > \"${0%/*}/launch.pid\" || exit\n", 1)
+}
+
 pub(super) fn bind(shared: &Arc<Shared>, sid: u64, home: &Path, effort: Option<&str>) -> Result<(String, Result<(), String>), String> {
-    if let Some(binding) = wait_for_inbox(sid, Duration::from_secs(20), None) {
-        return Ok(deliver(shared, sid, binding, home, effort));
+    let mut launch = Launch { sid, epoch: shared.epoch(), process: Process::Waiting };
+    if let Some(binding) = launch.wait(shared, Duration::from_secs(20)) {
+        return Ok(launch.deliver(shared, binding, home, effort));
     }
-    let look = crate::observe::shared().fresh(crate::observe::NOW);
-    if let Some(process) = look.session(sid).and_then(|pane| pane.agent(|p| p.name() == "codex")) {
-        let agent = process.row.id();
-        let (shared, home, effort) = (Arc::clone(shared), home.to_path_buf(), effort.map(str::to_string));
-        marspot_term::threads::Builder::new().name("helpers-bind".into()).spawn(move || {
-            if let Some(binding) = wait_for_inbox(sid, Duration::from_secs(60), Some(agent))
-                && shared.table().map.contains_key(&sid)
-            {
-                let (_, result) = deliver(&shared, sid, binding, &home, effort.as_deref());
-                if let Err(error) = result {
-                    marspot::lx_warn!("helpers.late_delivery", &error, sid = sid);
-                }
+    let (shared, home, effort) = (Arc::clone(shared), home.to_path_buf(), effort.map(str::to_string));
+    marspot_term::threads::Builder::new().name("helpers-bind".into()).spawn(move || {
+        if let Some(binding) = launch.wait(&shared, Duration::from_secs(60)) {
+            let (_, result) = launch.deliver(&shared, binding, &home, effort.as_deref());
+            if let Err(error) = result {
+                marspot::lx_warn!("helpers.late_delivery", &error, sid = sid);
             }
-        }).map_err(|e| format!("timed out waiting for its verified inbox: {e}"))?;
-    }
+        }
+    }).map_err(|e| format!("timed out waiting for its verified inbox: {e}"))?;
     Err("timed out waiting for its verified inbox".into())
 }
 
-fn deliver(shared: &Shared, sid: u64, binding: Conversation, home: &Path, effort: Option<&str>) -> (String, Result<(), String>) {
-    let thread = binding.id.clone();
-    shared.record(sid, Event::OwnConv(thread.clone()));
-    let delivery = effort.map_or(Ok(()), |effort| {
-        let task = std::fs::read_to_string(shared.dir_of(sid).join("task.md")).map_err(|e| e.to_string())?;
-        crate::plugins::peerbus::submit(sid, binding, home, effort, task)
-    });
-    (thread, delivery)
+enum Process {
+    Waiting,
+    Running(ProcId),
+    Gone,
 }
 
-fn wait_for_inbox(sid: u64, within: Duration, agent: Option<marspot_proc::ProcId>) -> Option<Conversation> {
-    let until = Instant::now() + within;
-    loop {
-        if let Some(binding) = conversation_of(sid) {
-            return agent.is_none_or(|id| id == binding.agent).then_some(binding);
+struct Launch {
+    sid: u64,
+    epoch: u64,
+    process: Process,
+}
+
+impl Launch {
+    fn wait(&mut self, shared: &Shared, within: Duration) -> Option<Conversation> {
+        let until = Instant::now() + within;
+        let path = shared.dir_of(self.sid).join("launch.pid");
+        while Instant::now() < until && shared.runs(self.epoch) && shared.table().map.contains_key(&self.sid) {
+            if matches!(self.process, Process::Waiting)
+                && let Ok(encoded) = std::fs::read_to_string(&path)
+                && let Ok(pid) = encoded.trim().parse()
+            {
+                self.process = proc_id(pid).map_or(Process::Gone, Process::Running);
+            }
+            match self.process {
+                Process::Running(process) if proc_id(process.pid) == Some(process) => {
+                    if let Some(binding) = conversation_of(self.sid).filter(|b| b.agent == process) {
+                        return Some(binding);
+                    }
+                },
+                Process::Waiting => {}
+                _ => return None,
+            }
+            std::thread::sleep(Duration::from_millis(250));
         }
-        if Instant::now() >= until || agent.is_some_and(|id| marspot_proc::proc_id(id.pid) != Some(id)) {
-            return None;
+        None
+    }
+
+    fn deliver(&self, shared: &Shared, binding: Conversation, home: &Path, effort: Option<&str>) -> (String, Result<(), String>) {
+        let thread = binding.id.clone();
+        if !shared.runs(self.epoch) {
+            return (thread, Err("the helper service restarted during launch".into()));
         }
-        std::thread::sleep(Duration::from_millis(250));
+        shared.record(self.sid, Event::OwnConv(thread.clone()));
+        let delivery = effort.map_or(Ok(()), |effort| {
+            let task = std::fs::read_to_string(shared.dir_of(self.sid).join("task.md")).map_err(|e| e.to_string())?;
+            crate::plugins::peerbus::submit(self.sid, binding, home, effort, task, self.epoch)
+        });
+        (thread, delivery)
     }
 }
 
 /// Persist the destination before enqueue. A shell restart in the acknowledgement
 /// window must keep the helper alive until its turn receipt can be read.
-pub(in crate::plugins) fn record_submission(sid: u64, thread: &str) -> Result<(), String> {
+pub(in crate::plugins) fn record_submission(sid: u64, thread: &str, epoch: u64) -> Result<(), String> {
     let shared = super::super::shared();
-    if !shared.table().map.get(&sid).is_some_and(|h| h.own_conv.as_deref() == Some(thread)) {
+    if !shared.runs(epoch) || !shared.table().map.get(&sid).is_some_and(|h| h.own_conv.as_deref() == Some(thread)) {
         return Err("the helper no longer owns this thread".into());
     }
     std::fs::write(shared.dir_of(sid).join("task-submission"), thread).map_err(|e| e.to_string())

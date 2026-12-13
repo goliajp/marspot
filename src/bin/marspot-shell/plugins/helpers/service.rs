@@ -63,8 +63,9 @@ impl Service {
             flags.extend(role::write(r, &dir)?);
         }
         let script = launch::run_script(a.agent, account, a.model.as_deref(), &flags, resume, (!deferred).then_some(task_file.as_path()))?;
+        let tracked = (a.agent == AgentKind::Codex).then(|| codex_start::track_launch(&script));
         std::fs::write(&task_file, launch::task_text(parent, cwd, a.budget_minutes, &result, &a.task, by_result)).map_err(internal)?;
-        std::fs::write(dir.join("run.sh"), &script).map_err(internal)?;
+        std::fs::write(dir.join("run.sh"), tracked.as_ref().unwrap_or(&script)).map_err(internal)?;
         if let Some(l) = script.lines().nth(1).and_then(|line| crate::plugins::launches::Launch::of_line("helper", sid, line)) {
             crate::plugins::launches::announce(&l);
         }
