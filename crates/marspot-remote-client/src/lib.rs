@@ -14,8 +14,11 @@ mod streams;
 #[cfg(target_arch = "wasm32")]
 mod abi;
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native-ffi"))]
 mod bridge;
+
+#[cfg(all(not(target_arch = "wasm32"), feature = "native-ffi"))]
+pub mod native;
 
 pub use client::Client;
 

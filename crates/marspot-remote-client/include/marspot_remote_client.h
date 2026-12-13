@@ -1,0 +1,43 @@
+#ifndef MARSPOT_REMOTE_CLIENT_H
+#define MARSPOT_REMOTE_CLIENT_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct RemoteClient MarspotRemoteClient;
+
+MarspotRemoteClient *mr_native_new(void);
+void mr_native_free(MarspotRemoteClient *client);
+
+// One operation at a time per handle. Inputs cannot alias the handle's output.
+// Operations return zero on success. Copy output before the next operation.
+const uint8_t *mr_native_output(const MarspotRemoteClient *client, size_t *len);
+
+// Step 1 takes the host identity, device ephemeral public key, and nonce
+// (32 bytes each), followed by mode 0 and the device ID, or mode 1, the
+// pairing key (32 bytes), device public key (65 bytes) and device ID.
+// Step 2 takes the X25519 shared secret (32 bytes) and message 2. It gives
+// the challenge to sign. Step 3 takes its P-256 signature (64 bytes, r || s).
+uint32_t mr_native_handshake(MarspotRemoteClient *, uint32_t step, const uint8_t *, size_t);
+
+// Send operations return one or more frames, each with a big-endian u32 length.
+// The clock is monotonic, elapsed milliseconds including time spent asleep.
+uint32_t mr_native_say_hello(MarspotRemoteClient *, double now_ms);
+
+// Use an empty session for the pane list and a nonempty ID for a conversation.
+uint32_t mr_native_follow(MarspotRemoteClient *, double now_ms, uint8_t follow,
+                          const uint8_t *session, size_t len, uint8_t has_cursor,
+                          uint64_t epoch, uint64_t rev);
+
+// Input is one frame without the length prefix. Output is UTF-8 JSON, or empty
+// at the end of a stream.
+uint32_t mr_native_receive(MarspotRemoteClient *, double now_ms, const uint8_t *, size_t);
+
+#ifdef __cplusplus
+}
+#endif
+#endif
