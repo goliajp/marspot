@@ -79,18 +79,26 @@ pub fn notice(socket: &str, id: &str, text: &str) -> String {
 
 /// `line`, a message frame, with the record's `id` and `note` said
 /// before its text; None when it is not a message frame.
-pub fn stamped(line: &str, id: &str, note: Option<&str>) -> Option<String> {
+pub fn stamped(line: &str, id: &str, note: Option<&str>, expect_reply: bool) -> Option<String> {
     let mut v = json::parse(line.trim_end()).ok()?;
     if v.str_at("type") != Some("user") {
         return None;
     }
     v.set("msg_id", Value::from(id));
+    if !expect_reply {
+        v.set("expect_reply", Value::Bool(false));
+    }
     if let Some(note) = note {
-        let content = v.at(&["message", "content"]).and_then(Value::str)?.to_string();
+        let content = v.at(&["message", "content"]).and_then(Value::str)?;
         let said = envelope::escape_body(&format!("(marspot: {note})\n\n"));
-        // the body is kept exactly as carried: escaped once already
-        let with = match (envelope::parse(&content), content.find(">\n")) {
-            (Some(_), Some(i)) => format!("{}{said}{}", &content[..i + 2], &content[i + 2..]),
+        // Keep protocol lines ahead of hand-over notes for older readers.
+        let with = match (envelope::parse(content), content.find(">\n")) {
+            (Some(env), Some(i)) => {
+                let (_, _, len) = header(&env.body);
+                let (head, rest) = content.split_at(i + 2 + len);
+                let sep = if head.ends_with('\n') { "" } else { "\n" };
+                format!("{head}{sep}{said}{rest}")
+            }
             _ => format!("{said}{content}"),
         };
         let mut message = v.get("message")?.clone();
@@ -105,10 +113,16 @@ pub fn stamped(line: &str, id: &str, note: Option<&str>) -> Option<String> {
 /// What a message body says of itself in its first lines: the id it
 /// answers, and whether it asks for an answer.
 pub fn marks(body: &str) -> (Option<String>, bool) {
+    let (id, expect, _) = header(body);
+    (id, expect)
+}
+
+fn header(body: &str) -> (Option<String>, bool, usize) {
+    let mut len = 0;
     let mut in_reply_to = None;
     let mut expect = true;
-    for line in body.lines().take(2) {
-        let line = line.trim();
+    for raw in body.split_inclusive('\n').take(2) {
+        let line = raw.trim();
         if let Some(id) = line.strip_prefix(IN_REPLY_TO).map(str::trim).filter(|id| super::event::valid_id(id)) {
             in_reply_to = Some(id.to_string());
         } else if line == NO_REPLY {
@@ -116,8 +130,9 @@ pub fn marks(body: &str) -> (Option<String>, bool) {
         } else {
             break;
         }
+        len += raw.len();
     }
-    (in_reply_to, expect)
+    (in_reply_to, expect, len)
 }
 
 #[cfg(test)]
@@ -157,14 +172,27 @@ mod tests {
     fn a_stamped_message_keeps_its_envelope_and_gets_the_note_first() {
         let h = Header { from: "uds:/tmp/cc-socks/mp-a-1.sock".into(), from_name: Some("a#1".into()), from_mode: Some(Mode::Prompting) };
         let line = frame::user_line(&envelope::encode(&h, "a <b> question"), "uds:/tmp/cc-socks/mp-a-1.sock", Priority::Now, "old");
-        let out = stamped(&line, "new-id", Some("handed again")).unwrap();
+        let out = stamped(&line, "new-id", Some("handed again"), true).unwrap();
         let v = json::parse(out.trim_end()).unwrap();
         assert_eq!((v.str_at("msg_id"), v.str_at("priority")), (Some("new-id"), Some("now")));
         let p = content(&out);
         assert_eq!((p.from_name.as_deref(), p.from_mode), (Some("a#1"), Some(Mode::Prompting)));
         assert_eq!(p.body, "(marspot: handed again)\n\na <b> question");
-        assert_eq!(stamped(&line, "x", None).map(|l| content(&l).body), Some(envelope::parse(&envelope::encode(&h, "a <b> question")).unwrap().body));
-        assert_eq!(stamped(r#"{"type":"control"}"#, "x", None), None);
+        assert_eq!(stamped(&line, "x", None, true).map(|l| content(&l).body), Some(envelope::parse(&envelope::encode(&h, "a <b> question")).unwrap().body));
+        assert_eq!(stamped(r#"{"type":"control"}"#, "x", None, true), None);
+    }
+
+    #[test]
+    fn the_record_can_suppress_a_reply_without_editing_the_envelope() {
+        let h = Header { from: "uds:/x.sock".into(), from_name: None, from_mode: None };
+        let text = envelope::encode(&h, "here it is");
+        let line = frame::user_line(&text, &h.from, Priority::Next, "m");
+        for asks in [true, false] {
+            let out = stamped(&line, "m", None, asks).unwrap();
+            let Ok(Inbound::User(f)) = frame::parse_line(out.trim_end()) else { panic!("{out}") };
+            assert_eq!(f.content, text);
+            assert_eq!(f.expect_reply, asks);
+        }
     }
 
     #[test]

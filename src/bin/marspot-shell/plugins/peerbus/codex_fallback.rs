@@ -149,7 +149,7 @@ impl Fallback {
 pub(in crate::plugins::peerbus) fn asker_pane(f: &UserFrame) -> Option<Pane> {
     let env = envelope::parse(&f.content)?;
     let from = env.from.as_deref()?.strip_prefix("uds:")?;
-    if marspot_peer::panes::is_address(from) || env.from_plugin.as_deref() == Some(RELAY_PLUGIN) || env.from_name.as_deref().is_some_and(marspot_peer::external::starts_external) {
+    if !crate::plugins::peerbus::deliver::expects_reply(f, &env) || marspot_peer::panes::is_address(from) || env.from_plugin.as_deref() == Some(RELAY_PLUGIN) || env.from_name.as_deref().is_some_and(marspot_peer::external::starts_external) {
         return None;
     }
     let entries = marspot_peer::peers::live_entries();

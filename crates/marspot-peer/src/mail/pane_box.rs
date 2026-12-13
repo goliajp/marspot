@@ -120,8 +120,9 @@ pub fn submission(line: &str, to: &str) -> Option<Submit> {
         _ => "external:unknown".to_string(),
     };
     let (in_reply_to, expect_reply) = env.as_ref().map_or((None, true), |e| letter::marks(&e.body));
+    let expect_reply = expect_reply && f.expect_reply;
     let id = f.msg_id.clone().filter(|i| valid_id(i)).unwrap_or_else(crate::rand::uuid_v4);
-    let body = letter::stamped(line, &id, None)?;
+    let body = letter::stamped(line, &id, None, expect_reply)?;
     Some(Submit { id, from, to: to.to_string(), body, in_reply_to, expect_reply, name, refuse: None })
 }
 

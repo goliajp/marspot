@@ -422,7 +422,7 @@ impl Worker {
         let (home, thread) = (b.home.clone(), b.thread.clone());
         let steer_turn = b.active_turn.clone().filter(|_| frame.priority == Priority::Now && b.subscribed);
         let id = frame.msg_id.clone().unwrap_or_else(marspot_peer::rand::uuid_v4);
-        let text = deliver::question_text(a.text, super::codex_mail::answer_pane(&frame).as_deref());
+        let text = deliver::question_text(a, super::codex_mail::answer_pane(&frame).as_deref());
         let (result, via) = self.hand_over(&home, &thread, text, steer_turn.clone(), id.clone());
         match &result {
             Ok(_) => {

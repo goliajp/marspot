@@ -124,7 +124,7 @@ impl Daemon {
                     let letter = if m.from == MARSPOT {
                         Letter::Notice(body)
                     } else {
-                        Letter::Frame(letter::stamped(&body, id, note.as_deref()).unwrap_or(body))
+                        Letter::Frame(letter::stamped(&body, id, note.as_deref(), m.expect_reply).unwrap_or(body))
                     };
                     Job::Deliver { id: id.clone(), to: pane.clone(), letter, held: m.held_until.is_some() }
                 }

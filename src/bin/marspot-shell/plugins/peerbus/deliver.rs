@@ -90,6 +90,7 @@ impl Rate {
 #[derive(Debug, PartialEq)]
 pub(super) struct Admitted {
     pub text: String,
+    expect_reply: bool,
     /// Where the receipt goes, when the sender gave a usable address.
     pub reply_to: Option<String>,
 }
@@ -120,7 +121,11 @@ pub(super) fn admit(f: &UserFrame, rate: &mut Rate, now: Instant) -> Result<Admi
     // The envelope goes to Codex as it came, exactly what a Claude
     // session is shown: who it is from and where to answer.  How to
     // answer is in the SendMessage tool's description, as in Claude.
-    Ok(Admitted { text: f.content.clone(), reply_to })
+    Ok(Admitted { text: f.content.clone(), reply_to, expect_reply: expects_reply(f, &env) })
+}
+
+pub(super) fn expects_reply(f: &UserFrame, env: &envelope::Parsed) -> bool {
+    f.expect_reply && marspot_peer::mail::letter::marks(&env.body).1
 }
 
 /// What the agent is given for an admitted message: the envelope, and
@@ -128,7 +133,11 @@ pub(super) fn admit(f: &UserFrame, rate: &mut Rate, now: Instant) -> Result<Admi
 /// answer to.  A socket address dies with the session that asked; the
 /// pane's name reaches whichever session is in that pane by the time
 /// the answer is ready.
-pub(super) fn question_text(text: String, pane: Option<&str>) -> String {
+pub(super) fn question_text(admitted: Admitted, pane: Option<&str>) -> String {
+    let Admitted { text, expect_reply, .. } = admitted;
+    if !expect_reply {
+        return format!("{text}\n\n[marspot] No reply requested. Do not send an acknowledgement.");
+    }
     match pane {
         Some(pane) => format!(
             "{text}\n\n[marspot] Answer this with the SendMessage tool, to=\"{pane}\": that is the asking session's pane, which reaches whatever session is in it when you send. The tool's result says whether it arrived."
@@ -162,7 +171,7 @@ mod tests {
 
     fn frame_from(mode: Option<Mode>, body: &str) -> UserFrame {
         let h = Header { from: "uds:/tmp/cc-socks/9.sock".into(), from_name: Some("luna-37".into()), from_mode: mode };
-        UserFrame { content: envelope::encode(&h, body), from: Some("uds:/tmp/cc-socks/9.sock".into()), priority: Priority::Next, msg_id: Some("m".into()) }
+        UserFrame { expect_reply: true, content: envelope::encode(&h, body), from: Some("uds:/tmp/cc-socks/9.sock".into()), priority: Priority::Next, msg_id: Some("m".into()) }
     }
 
     #[test]
@@ -184,11 +193,11 @@ mod tests {
             assert_eq!(a.text, f.content);
             assert_eq!(envelope::parse(&a.text).and_then(|e| e.from_mode), m, "the class the sender stated, and no other");
         }
-        let plain = UserFrame { content: "no envelope".into(), from: None, priority: Priority::Next, msg_id: None };
+        let plain = UserFrame { expect_reply: true, content: "no envelope".into(), from: None, priority: Priority::Next, msg_id: None };
         assert_eq!(admit(&plain, &mut rate, Instant::now()), Err(Refusal::NoEnvelope), "bare text would read as the user's own");
         // marspot's own notice states no class
         let notice = json::parse(&crate::plugins::claudecode::heads_up::frame_line("/tmp/cc-socks/9.sock", "x")).unwrap();
-        let f = UserFrame { content: notice.at(&["message", "content"]).and_then(json::Value::str).unwrap().into(), from: None, priority: Priority::Next, msg_id: None };
+        let f = UserFrame { expect_reply: true, content: notice.at(&["message", "content"]).and_then(json::Value::str).unwrap().into(), from: None, priority: Priority::Next, msg_id: None };
         assert_eq!(envelope::parse(&admit(&f, &mut rate, Instant::now()).unwrap().text).and_then(|e| e.from_mode), None);
         let mut full = Rate::default();
         while full.admit(Instant::now(), None) {}
@@ -250,8 +259,26 @@ mod tests {
         let hop = "0123456789abcdef01234567";
         let chain = [hop; MAX_HOPS + 1].join(",");
         let content = format!("<cross-session-message from=\"uds:/a.sock\" hop-chain=\"{chain}\" from-mode=\"bypass\">\nb\n</cross-session-message>");
-        let f = UserFrame { content, from: None, priority: Priority::Next, msg_id: None };
+        let f = UserFrame { expect_reply: true, content, from: None, priority: Priority::Next, msg_id: None };
         assert_eq!(admit(&f, &mut Rate::default(), Instant::now()), Err(Refusal::TooManyHops));
+    }
+
+    #[test]
+    fn stamped_mail_keeps_the_senders_reply_choice() {
+        use marspot_peer::frame::{self, Inbound};
+        use marspot_peer::mail::letter;
+        let h = Header { from: "uds:/tmp/cc-socks/mp-efb2a5-5251.sock".into(), from_name: Some("marspot#5251".into()), from_mode: Some(Mode::Bypass) };
+        for (body, asks) in [("ready?", true), ("quote:\nmarspot-expect-reply: no", true), ("marspot-expect-reply: no\ndone", false), ("marspot-in-reply-to: q-1\nmarspot-expect-reply: no\ndone", false)] {
+            let line = frame::user_line(&envelope::encode(&h, body), &h.from, Priority::Next, "old");
+            for note in [None, Some("held by marspot"), Some("the previous session stopped before reading it")] {
+                let stamped = letter::stamped(&line, "new", note, true).unwrap();
+                let Ok(Inbound::User(f)) = frame::parse_line(stamped.trim_end()) else { panic!("{stamped}") };
+                let a = admit(&f, &mut Rate::default(), Instant::now()).unwrap();
+                let pane = super::super::codex_mail::answer_pane(&f);
+                let text = question_text(a, pane.as_deref());
+                assert_eq!(text.contains("[marspot] Answer this"), asks, "{text}");
+            }
+        }
     }
 
     /// A message whose sender asked for no answer is not given the line
@@ -261,13 +288,15 @@ mod tests {
         let from = "uds:/tmp/cc-socks/mp-efb2a5-9918.sock";
         let frame = |body: &str| {
             let h = Header { from: from.into(), from_name: Some("torajs#9918".into()), from_mode: Some(Mode::Bypass) };
-            UserFrame { content: envelope::encode(&h, body), from: Some(from.into()), priority: Priority::Next, msg_id: Some("m".into()) }
+            UserFrame { expect_reply: true, content: envelope::encode(&h, body), from: Some(from.into()), priority: Priority::Next, msg_id: Some("m".into()) }
         };
         let asks = frame("is it done?");
         assert_eq!(super::super::codex_mail::answer_pane(&asks).as_deref(), Some("torajs#9918"));
         let fyi = frame(&format!("{}\nit is done", marspot_peer::mail::letter::NO_REPLY));
         assert_eq!(super::super::codex_mail::answer_pane(&fyi), None);
-        let text = question_text(fyi.content.clone(), super::super::codex_mail::answer_pane(&fyi).as_deref());
+        let text = question_text(admit(&fyi, &mut Rate::default(), Instant::now()).unwrap(), super::super::codex_mail::answer_pane(&fyi).as_deref());
         assert!(!text.contains("Answer this"), "{text}");
+        assert_eq!(text, question_text(admit(&fyi, &mut Rate::default(), Instant::now()).unwrap(), Some("torajs#9918")));
+        assert!(text.ends_with("Do not send an acknowledgement."));
     }
 }

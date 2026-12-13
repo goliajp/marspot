@@ -162,7 +162,7 @@ fn a_full_stash_keeps_notices_subscriptions_and_the_end() {
     let from = format!("uds:{}", asker.socket.display());
     let h = Header { from: from.clone(), from_name: Some("asker".into()), from_mode: Some(Mode::Bypass) };
     for i in 0..MAX_STASH {
-        let frame = UserFrame { content: envelope::encode(&h, "held"), from: Some(from.clone()), priority: Priority::Next, msg_id: Some(format!("held-{i}")) };
+        let frame = UserFrame { expect_reply: true, content: envelope::encode(&h, "held"), from: Some(from.clone()), priority: Priority::Next, msg_id: Some(format!("held-{i}")) };
         w.stash.push_back(Event::Inbound { key, frame, peer_pid: None });
     }
     w.set_aside(Event::Subscribe { key, from: from.clone(), msg_id: "sub-1".into() });

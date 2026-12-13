@@ -102,7 +102,7 @@ pub(super) fn class_of(argv: &[String]) -> Mode {
 /// be told instead.  `pane`: the asker's pane, to answer to.
 fn keep(frame: &UserFrame, rate: &mut Rate, spool: &Path, cap: usize, pane: Option<&str>) -> Result<(), (Receipt, String)> {
     let admitted = deliver::admit(frame, rate, Instant::now()).map_err(|why| (why.receipt(), why.reason()))?;
-    match spool::append_with_id(spool, &deliver::question_text(admitted.text, pane), frame.msg_id.as_deref(), cap) {
+    match spool::append_with_id(spool, &deliver::question_text(admitted, pane), frame.msg_id.as_deref(), cap) {
         Ok(true) => Ok(()),
         // the words the full channel in front of the inbox uses
         Ok(false) => Err((Receipt::Dropped(DropReason::QueueFull), "recipient inbox is full".to_string())),
@@ -313,7 +313,7 @@ mod tests {
 
     fn frame(mode: Mode, body: &str) -> UserFrame {
         let h = Header { from: "uds:/tmp/cc-socks/9.sock".into(), from_name: Some("luna".into()), from_mode: Some(mode) };
-        UserFrame { content: envelope::encode(&h, body), from: Some("uds:/tmp/cc-socks/9.sock".into()), priority: Priority::Next, msg_id: Some("m".into()) }
+        UserFrame { expect_reply: true, content: envelope::encode(&h, body), from: Some("uds:/tmp/cc-socks/9.sock".into()), priority: Priority::Next, msg_id: Some("m".into()) }
     }
 
     /// The record a Gemini pane is listed by: found by other sessions

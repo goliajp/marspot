@@ -54,6 +54,8 @@ pub struct UserFrame {
     pub from: Option<String>,
     pub priority: Priority,
     pub msg_id: Option<String>,
+    /// The mail record can suppress a reply without editing the envelope.
+    pub expect_reply: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -77,6 +79,7 @@ pub fn parse_line(line: &str) -> Result<Inbound, String> {
                 from: v.str_at("from").map(str::to_string),
                 priority: v.str_at("priority").and_then(Priority::parse).unwrap_or(Priority::Next),
                 msg_id: v.str_at("msg_id").map(str::to_string),
+                expect_reply: v.get("expect_reply").and_then(Value::bool).unwrap_or(true),
             }))
         }
         Some("control") => {
