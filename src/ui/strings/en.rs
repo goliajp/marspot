@@ -220,7 +220,7 @@ fn text(m: Msg) -> &'static str {
         Msg::BadgeCodexOnCredits => "on credits",
         Msg::BadgeCodexNotTracked => "⚠ session not tracked yet, not switched",
         Msg::BadgeCodexThreadUnknown => "⚠ conversation id not known, not switched (no new conversation started)",
-        Msg::BadgeCodexWaitingRelease => "waiting for the old account to let go",
+        Msg::BadgeCodexWaitingRelease => "waiting for the old account to release the session (usually about a minute)",
         Msg::BadgeCodexStillLoaded => "⚠ old account kept the session, not switched",
 
         Msg::Language => "Language",

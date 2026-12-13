@@ -20,7 +20,7 @@ fn reading(at: i64, used_percent: f64) -> String {
 }
 
 fn on_two(rollout: &std::path::Path, sid: u64, started_at: i64, now: i64) -> Snapshot {
-    let pane = PaneIn { sid, profile: 2, started_at, rollout: Some(rollout.to_path_buf()), idle: false, helper: false, restricted: false, peer: Default::default() };
+    let pane = PaneIn { sid, profile: 2, started_at, rollout: Some(rollout.to_path_buf()), idle: false, helper: false, restricted: false, bound: true, peer: Default::default() };
     Snapshot { now, feed_at: Some(now), accounts: accounts(now), panes: vec![pane] }
 }
 

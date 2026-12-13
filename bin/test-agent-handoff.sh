@@ -185,6 +185,37 @@ int main(int argc, char **argv) {
         line[strcspn(line, "\\r\\n")] = 0;
         if (!*line) { n--; continue; }
         fprintf(log, "input agent=%s pid=%d text=%s\\n", name, getpid(), line); fflush(log);
+        const char *reply = line;
+        if (strstr(line, "[marspot handoff] Continue from the handoff.") == line) {
+            reply = "the handoff has no unfinished work";
+            const char *start = strstr(line, " is in ");
+            const char *end = start ? strstr(start, ". Read it, ") : NULL;
+            if (end && end - (start + 7) < 4096 && strstr(line, "continue the task now") &&
+                    strstr(line, "do not launch it again")) {
+                char path[4096];
+                snprintf(path, sizeof path, "%.*s", (int)(end - (start + 7)), start + 7);
+                FILE *doc = fopen(path, "r");
+                if (doc) {
+                    char row[4096];
+                    while (fgets(row, sizeof row, doc)) {
+                        if (strstr(row, "first ask about the parser") && !claude) {
+                            FILE *prior = fopen("$SB/background.out", "r");
+                            char output[80];
+                            if (prior && fgets(output, sizeof output, prior) && strstr(output, "original-job-complete")) {
+                                reply = "continued parser work after reading original-job-complete";
+                                fprintf(log, "continued agent=%s pid=%d job=original-job-complete\\n", name, getpid());
+                            }
+                            if (prior) fclose(prior);
+                        } else if (strstr(row, "second ask about the tests") && claude) {
+                            reply = "continued work on the tests";
+                            fprintf(log, "continued agent=%s pid=%d task=tests\\n", name, getpid());
+                        }
+                    }
+                    fclose(doc);
+                }
+            }
+            fflush(log);
+        }
         FILE *h = fopen(hist, "a");
         if (claude) {
             fprintf(h, "{\\"uuid\\":\\"%d-%da\\",\\"parentUuid\\":", getpid(), n);
@@ -192,14 +223,14 @@ int main(int argc, char **argv) {
             fprintf(h, ",\\"isSidechain\\":false,\\"type\\":\\"user\\",\\"message\\":{\\"role\\":\\"user\\",\\"content\\":\\"");
             esc(h, line);
             fprintf(h, "\\"}}\\n{\\"uuid\\":\\"%d-%db\\",\\"parentUuid\\":\\"%d-%da\\",\\"isSidechain\\":false,\\"type\\":\\"assistant\\",\\"message\\":{\\"role\\":\\"assistant\\",\\"model\\":\\"claude-opus-5\\",\\"content\\":[{\\"type\\":\\"text\\",\\"text\\":\\"claude answered: ", getpid(), n, getpid(), n);
-            esc(h, line);
+            esc(h, reply);
             fprintf(h, "\\"}]}}\\n");
             snprintf(prev, sizeof prev, "%d-%db", getpid(), n);
         } else {
             fprintf(h, "{\\"type\\":\\"event_msg\\",\\"payload\\":{\\"type\\":\\"item_completed\\",\\"item\\":{\\"type\\":\\"UserMessage\\",\\"content\\":[{\\"type\\":\\"text\\",\\"text\\":\\"");
             esc(h, line);
             fprintf(h, "\\"}]}}}\\n{\\"type\\":\\"event_msg\\",\\"payload\\":{\\"type\\":\\"item_completed\\",\\"item\\":{\\"type\\":\\"AgentMessage\\",\\"phase\\":\\"final_answer\\",\\"content\\":[{\\"type\\":\\"Text\\",\\"text\\":\\"codex answered: ");
-            esc(h, line);
+            esc(h, reply);
             fprintf(h, "\\"}]}}}\\n{\\"type\\":\\"turn_context\\",\\"payload\\":{\\"cwd\\":\\"%s\\",\\"model\\":\\"stub\\"}}\\n", cwd);
         }
         fclose(h);
@@ -289,6 +320,8 @@ wait_for "claudecode\.badge\.changed.*sid=$SID .*uuid=\"$C_ID\"" 30 \
   || fail "the claude plugin never bound the pane to session $C_ID"
 ok "claude is pane $SID's agent, bound to session $C_ID"
 
+printf 'original-job-complete\n' > "$SB/background.out"
+
 # ── 2. → codex (fresh) ────────────────────────────────────────────
 echo "==> hand off to codex P1"
 switch_to codex "$TAG_TO_CODEX_P1"
@@ -304,7 +337,8 @@ grep -q "$HANDOFF/$SID.md" <<<"$MSG" || fail "the message does not name the pane
 DOC="$(cat "$HANDOFF/$SID.md")"
 grep -q "first ask about the parser" <<<"$DOC" || fail "the document lacks claude's exchange"
 grep -q "claude answered: first ask" <<<"$DOC" || fail "the document lacks claude's reply"
-ok "codex got the marked message; the document carries claude's exchange"
+wait_file "continued agent=codex pid=$X1_PID job=original-job-complete" 15 || fail "codex did not use the existing job output"
+ok "codex read the handoff and continued from the original background job output"
 
 send "second ask about the tests"
 wait_file "input agent=codex pid=$X1_PID text=second ask" 10 || fail "codex never got the second ask"
@@ -327,6 +361,8 @@ wait_file "input agent=claude pid=$C2_PID text=\[marspot handoff\]" 30 || fail "
 grep -q "since you left" <<<"$(handoff_input claude "$C2_PID")" || fail "a resumed agent should be told what it missed"
 DOC="$(cat "$HANDOFF/$SID.md")"
 grep -q "second ask about the tests" <<<"$DOC" || fail "the document lacks codex's exchange"
+grep -q "continued parser work" <<<"$DOC" || fail "codex's completed handoff work was not carried back"
+wait_file "continued agent=claude pid=$C2_PID task=tests" 15 || fail "claude did not continue the tests"
 grep -q "first ask" <<<"$DOC" && fail "the document repeats what claude already had"
 grep -q "marspot handoff" <<<"$DOC" && fail "codex's own handoff was handed back"
 ok "the document holds only codex's side since claude left"
@@ -352,6 +388,7 @@ ok "back to codex: it resumed the same session $X_ID"
 wait_file "input agent=codex pid=$X2_PID text=\[marspot handoff\]" 30 || fail "codex was never handed the message"
 DOC="$(cat "$HANDOFF/$SID.md")"
 grep -q "third ask about the docs" <<<"$DOC" || fail "the document lacks claude's new exchange"
+grep -q "continued work on the tests" <<<"$DOC" || fail "claude's completed handoff work was not carried back"
 grep -qE "first ask|second ask|marspot handoff" <<<"$DOC" && fail "the document repeats earlier content: $DOC"
 ok "the document holds only claude's side since codex left"
 

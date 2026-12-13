@@ -11,7 +11,7 @@ use std::path::Path;
 
 use super::history;
 use super::json::{self, Value};
-use super::transcript::{Agent, Extract, Turn, MARKER};
+use super::transcript::{Agent, Extract, Turn, turn_for_input};
 
 /// What one record contributes to a turn.  The parsed JSON is dropped
 /// as soon as this is taken from it — a record can be megabytes of
@@ -158,8 +158,7 @@ fn build_turns(pieces: impl Iterator<Item = Piece>) -> Vec<Turn> {
         match p {
             Piece::Ask(text) => {
                 close(&mut cur, &mut after_tool);
-                let skip = text.starts_with(MARKER);
-                cur = Some((Turn { user: text, ..Default::default() }, skip));
+                cur = Some(turn_for_input(text));
             }
             Piece::Text(t) => {
                 cur.get_or_insert_with(continued);

@@ -71,6 +71,15 @@ pub struct Extract {
 /// with it is left out when that side is read again, which is what
 /// keeps A→B→A from handing B's copy of A back to A.
 pub const MARKER: &str = "[marspot handoff]";
+pub(super) const CONTINUE_MARKER: &str = "[marspot handoff] Continue from the handoff.";
+
+pub(super) fn turn_for_input(text: String) -> (Turn, bool) {
+    if text.starts_with(CONTINUE_MARKER) {
+        return (Turn { user: "(continuing work after the previous handoff)".into(), ..Default::default() }, false);
+    }
+    let skip = text.starts_with(MARKER);
+    (Turn { user: text, ..Default::default() }, skip)
+}
 
 /// Exchanges carried.  The latest few are what the conversation is
 /// about NOW; anything older the repository answers better.
@@ -122,9 +131,9 @@ impl Switch {
     fn paragraph(&self, from: Agent) -> String {
         let src = from.display();
         let state = if self.stopped {
-            format!("{src} was stopped as part of the switch: it {}. Nothing is still working on its behalf, and you are the only agent in this pane.", self.left)
+            format!("{src} was stopped as part of the switch: it {}. You are the only agent in this pane. Commands or background jobs it already launched may still be running.", self.left)
         } else {
-            format!("{src} could not be confirmed stopped: it {}. Find out whether it is still working before you change anything it may be changing.", self.left)
+            format!("{src} could not be confirmed stopped: it {}. Ask the user to confirm it stopped before resuming work.", self.left)
         };
         format!("The user switched this pane from {src} to you at {}. {state}\n\n", self.at)
     }
@@ -165,22 +174,27 @@ pub fn render(x: &Extract, continuing: bool, switch: &Switch) -> String {
 /// The message typed into the receiving agent: one line, the substance
 /// is in the document.
 ///
-/// `go_on`: the pane was told its account was nearly out and to keep
-/// working until the switch, so the receiver takes the task up again
-/// instead of waiting; a task that was done, or was waiting for an
-/// answer, still waits.
-pub fn message(from: Agent, doc: &std::path::Path, continuing: bool, switch: &Switch, go_on: bool) -> String {
+#[derive(Clone, Copy)]
+pub(super) enum Next {
+    Wait,
+    Quota,
+    Manual,
+}
+
+pub(super) fn message(from: Agent, doc: &std::path::Path, continuing: bool, switch: &Switch, next: Next) -> String {
     let src = from.display();
-    let then = if go_on {
-        "then go on with the task that was in progress before the switch; the pane was moved because its \
-         account ran low, not to stop the work. If that task was finished or was waiting for my answer, \
-         tell me in a few sentences where things stand and wait for me."
-    } else {
-        "tell me in a few sentences where things stand, then wait for my next instruction. \
-         Do not run commands or change files until I ask."
+    let marker = match (switch.stopped, next) {
+        (true, Next::Manual) => CONTINUE_MARKER,
+        _ => MARKER,
+    };
+    let then = match (switch.stopped, next) {
+        (false, _) => "summarize where things stand, then ask me to confirm the previous agent stopped. Wait for my answer before running commands or changing files.",
+        (true, Next::Quota) => "then go on with the task that was in progress before the switch. The pane moved because its account ran low. If that task was finished or was waiting for my answer, tell me where things stand and wait for me. If I paused it, keep it paused. Check any existing background job and its output before continuing. Use the original job and do not launch it again.",
+        (true, Next::Manual) => "find the last user request and the state of the work. If there is a clear unfinished next step, continue the task now. Check the saved next step and any existing background job or output before acting. Use the original job and do not launch it again. If the task is complete, was waiting for my answer, or I explicitly paused it, tell me where things stand and wait for me. Ask me if you cannot tell whether the task should continue.",
+        (true, Next::Wait) => "tell me in a few sentences where things stand, then wait for my next instruction. Do not run commands or change files until I ask.",
     };
     format!(
-        "{MARKER} I just switched this pane from {src} to you; {src} {}. {} is in {}. Read it, {then}",
+        "{marker} I just switched this pane from {src} to you; {src} {}. {} is in {}. Read it, {then}",
         if switch.stopped { "has been stopped" } else { "may still be running, the file says why" },
         if continuing { "What happened there since you left" } else { "The conversation so far" },
         doc.display()
@@ -190,6 +204,16 @@ pub fn message(from: Agent, doc: &std::path::Path, continuing: bool, switch: &Sw
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_intentional_handoff_keeps_task_and_background_job_boundaries() {
+        let m = message(Agent::Claude, std::path::Path::new("/d.md"), true, &switched(), Next::Manual);
+        assert!(m.starts_with(CONTINUE_MARKER) && m.contains("continue the task now"), "{m}");
+        assert!(m.contains("do not launch it again") && m.contains("explicitly paused") && m.contains("waiting for my answer"), "{m}");
+        let (turn, skip) = turn_for_input(m);
+        assert!(!skip);
+        assert!(turn.user.contains("continuing work"));
+    }
 
     fn turn(user: &str, reply: &str) -> Turn {
         Turn { user: user.into(), reply: reply.into() }
@@ -213,8 +237,9 @@ mod tests {
         let doc = render(&extract(vec![turn("go", "done")]), false, &unsure);
         assert!(doc.contains("could not be confirmed stopped"), "{doc}");
         assert!(!doc.contains("only agent in this pane"), "{doc}");
-        let m = message(Agent::Codex, std::path::Path::new("/d.md"), false, &unsure, false);
-        assert!(m.contains("may still be running"), "{m}");
+        let m = message(Agent::Codex, std::path::Path::new("/d.md"), false, &unsure, Next::Manual);
+        assert!(m.contains("may still be running") && m.contains("Wait for my answer"), "{m}");
+        assert!(!m.starts_with(CONTINUE_MARKER), "{m}");
     }
 
     fn extract(turns: Vec<Turn>) -> Extract {
@@ -261,7 +286,7 @@ mod tests {
 
     #[test]
     fn the_message_is_marked_and_says_to_wait() {
-        let m = message(Agent::Codex, std::path::Path::new("/s/handoff/7.md"), true, &switched(), false);
+        let m = message(Agent::Codex, std::path::Path::new("/s/handoff/7.md"), true, &switched(), Next::Wait);
         assert!(m.starts_with(MARKER));
         assert!(m.contains("/s/handoff/7.md") && m.contains("codex") && m.contains("wait"));
         assert!(!m.contains('\n'), "one line: it is typed into a TUI's input box");
@@ -272,7 +297,7 @@ mod tests {
     /// an answer.
     #[test]
     fn a_pane_told_to_keep_working_is_asked_to_go_on_after_the_switch() {
-        let m = message(Agent::Kimi, std::path::Path::new("/s/handoff/7.md"), false, &switched(), true);
+        let m = message(Agent::Kimi, std::path::Path::new("/s/handoff/7.md"), false, &switched(), Next::Quota);
         assert!(m.starts_with(MARKER) && m.contains("/s/handoff/7.md"), "{m}");
         assert!(m.contains("go on with the task that was in progress before the switch"), "{m}");
         assert!(m.contains("waiting for my answer") && m.contains("wait for me"), "{m}");

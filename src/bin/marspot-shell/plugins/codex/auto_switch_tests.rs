@@ -2,7 +2,7 @@ use super::*;
 use marspot_term::test_env::TempDir;
 
 const FREE: Checks = Checks { thread: true, argv: true, switching: false, cool_down: false, told: false, locks: true, peer: Peer::Free };
-const W: Want = Want { sid: 487, from: 2, to: 1, why: "out" };
+const W: Want = Want { sid: 487, from: 2, to: 1, why: "out", refused_at: None };
 
 #[test]
 fn codex_auto_switch_refuses_for_each_reason_and_says_which() {

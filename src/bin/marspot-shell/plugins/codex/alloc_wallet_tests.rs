@@ -17,7 +17,7 @@ const RENEWS: i64 = 1_796_051_701;
 const AFTER: i64 = 1_795_820_063;
 
 fn pane(rollout: &std::path::Path, started_at: i64) -> PaneIn {
-    PaneIn { sid: 487, profile: 2, started_at, rollout: Some(rollout.to_path_buf()), idle: false, helper: false, restricted: false, peer: Default::default() }
+    PaneIn { sid: 487, profile: 2, started_at, rollout: Some(rollout.to_path_buf()), idle: false, helper: false, restricted: false, bound: true, peer: Default::default() }
 }
 
 fn snap(rollout: &std::path::Path, now: i64, started_at: i64) -> Snapshot {

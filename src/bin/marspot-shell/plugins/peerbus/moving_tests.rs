@@ -213,6 +213,27 @@ fn a_session_at_work_does_not_move() {
 }
 
 #[test]
+fn a_confirmed_system_error_still_checks_for_pending_work() {
+    let mut r = rig();
+    let child = "01a133f4-0000-7331-9630-9c40ff4b467f";
+    r.daemon.state.lock().unwrap().threads[0].1 = thread(&r.cwd, None, "systemError");
+    assert_eq!(r.verdict(), Verdict::Held(Held::Unknown));
+    let refused = marspot_peer::json::parse(r#"{"id":"last","status":"failed","error":{"codexErrorInfo":"usageLimitExceeded"}}"#).unwrap();
+    {
+        let mut d = r.daemon.state.lock().unwrap();
+        d.read_turns.push((T.into(), marspot_peer::json::Value::Arr(vec![refused])));
+        d.threads.push((child.into(), thread(&r.cwd, Some(T), "active")));
+    }
+    assert_eq!(r.verdict(), Verdict::Held(Held::ChildRunning));
+    r.daemon.state.lock().unwrap().threads.retain(|(id, _)| id != child);
+    r.queue(&format!("create table queued_items (thread_id text); insert into queued_items values ('{T}');"));
+    assert_eq!(r.verdict(), Verdict::Held(Held::Queued));
+    r.queue("delete from queued_items;");
+    assert!(matches!(r.verdict(), Verdict::Go { .. }));
+    assert_eq!(r.daemon.asked("turn/interrupt"), 0);
+}
+
+#[test]
 fn a_timed_move_goes_over_a_turn_and_interrupts_it() {
     let mut r = rig();
     r.daemon.state.lock().unwrap().threads[0].1 = thread(&r.cwd, None, "active");

@@ -3,9 +3,8 @@
 //! The order is the design (RFC-009): the document is written BEFORE
 //! anything is killed, on a thread, so a history that cannot be read
 //! costs a failed switch and not the user's running agent; and the
-//! ledger is committed only once the new agent is up, so a switch that
-//! fails part-way hands the same turns over again next time instead of
-//! losing them.
+//! ledger records the sessions once the target is up. It advances the
+//! history position after the handoff message is sent.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -111,7 +110,7 @@ fn prepare(sid: u64, dir: &Path, leaving: &Leaving, to: Agent, resume: Option<&s
     let live: Vec<u64> = obs.sessions.iter().map(|s| s.entry.id).chain(std::iter::once(sid)).collect();
     ledger::prune(dir, &live);
     let history = history_of(leaving);
-    let switch = switch_note(leaving, history.as_deref());
+    let switch = switch_note(leaving);
     prepare_in(sid, dir, leaving, to, resume, ledger, history, &switch)
 }
 
@@ -162,7 +161,14 @@ fn prepare_in(
     let doc = ledger::doc_path(dir, sid);
     ledger::write_atomic(&doc, transcript::render(&x, continuing, switch).as_bytes())
         .map_err(|e| format!("{}: {e}", doc.display()))?;
-    Ok(Outcome { message: Some(transcript::message(leaving.agent, &doc, continuing, switch, leaving.go_on)), next })
+    let next_step = if leaving.go_on {
+        transcript::Next::Quota
+    } else if leaving.asked && matches!((leaving.agent, to), (Agent::Claude, Agent::Codex) | (Agent::Codex, Agent::Claude)) {
+        transcript::Next::Manual
+    } else {
+        transcript::Next::Wait
+    };
+    Ok(Outcome { message: Some(transcript::message(leaving.agent, &doc, continuing, switch, next_step)), next })
 }
 
 /// How long reading the history may take.  A 1.1 GB rollout is real;
@@ -188,10 +194,10 @@ pub fn switch_op(sid: u64, leaving: Leaving, to: Agent, to_profile: u8, to_home:
     let held = pty_op::Job::new();
 
     let job = pty_op::Job::new();
-    let pending: Arc<Mutex<Option<(Ledger, helpers::Moved)>>> = Arc::new(Mutex::new(None));
+    let pending = Arc::new(Mutex::new(None));
     {
-        let (j, pending, dir, leaving, resume) =
-            (Arc::clone(&job), Arc::clone(&pending), dir.clone(), leaving.clone(), resume.clone());
+        let (j, pending, dir, leaving, resume, ledger) =
+            (Arc::clone(&job), Arc::clone(&pending), dir.clone(), leaving.clone(), resume.clone(), ledger.clone());
         let spawned = marspot_term::threads::Builder::new().name("handoff".into()).spawn(move || {
             let from = helpers::leaving(sid).or_else(|| leaving.session_id.clone());
             let moved = helpers::Moved { pane: sid, from, left: leaving.proc, resumed: resume.clone() };
@@ -212,18 +218,32 @@ pub fn switch_op(sid: u64, leaving: Leaving, to: Agent, to_profile: u8, to_home:
         Agent::Kimi => kimi::looks_like_kimi,
     };
     let by_hand = (leaving.asked && to != leaving.agent).then_some(to_profile);
-    let commit: pty_op::CallFn = Arc::new(move || {
-        // the new agent is up, whatever becomes of the ledger
-        if let Some(profile) = by_hand {
-            super::handed::handed(super::handed::Handed { sid, to, profile, at: claudecode::rooms::unix_now() });
-        }
-        match pending.lock().unwrap().take() {
-            Some((l, moved)) => {
-                helpers::moved(moved, leaving.shell_pid, predicate);
-                l.save(&dir, sid).map_err(|e| format!("ledger: {e}"))
+    let shell_pid = leaving.shell_pid;
+    let source = leaving.agent;
+    let submitted = Arc::new(Mutex::new(None::<Ledger>));
+    let record_target: pty_op::CallFn = {
+        let (dir, job, submitted) = (dir.clone(), Arc::clone(&job), Arc::clone(&submitted));
+        Arc::new(move || {
+            if let Some(profile) = by_hand {
+                super::handed::handed(super::handed::Handed { sid, to, profile, at: claudecode::rooms::unix_now() });
             }
-            None => Ok(()),
+            let Some((next, moved)) = pending.lock().unwrap().take() else { return Ok(()) };
+            helpers::moved(moved, shell_pid, predicate);
+            let mut started: Ledger = next.clone();
+            if job.text().is_some() {
+                if let Some(side) = started.side(source).cloned() {
+                    started.set(source, Some(Side { offset: ledger.watermark(source, &side.id), ..side }));
+                }
+                *submitted.lock().unwrap() = Some(next);
+            }
+            started.save(&dir, sid).map_err(|e| format!("ledger: {e}"))
+        })
+    };
+    let commit: pty_op::CallFn = Arc::new(move || {
+        if let Some(next) = submitted.lock().unwrap().take() {
+            next.save(&dir, sid).map_err(|e| format!("ledger: {e}"))?;
         }
+        Ok(())
     });
     flags.op(
         PtyOp::new("handoff.switch")
@@ -266,10 +286,11 @@ pub fn switch_op(sid: u64, leaving: Leaving, to: Agent, to_profile: u8, to_home:
             )
             // Then make sure what drew is the agent, before typing at it.
             .step(Step::await_process(leaving.shell_pid, predicate).timeout(Duration::from_secs(5)))
-            .step(Step::call(commit).named("commit_ledger"))
-            .step(Step::paste_job(job).named("hand_over"))
+            .step(Step::call(record_target).named("record_target"))
+            .step(Step::paste_job(job).skip_if_empty(2).named("hand_over"))
             .step(Step::settle(Duration::from_millis(300)).named("paste_settle"))
             .step(Step::send(b"\r".to_vec()).named("submit"))
+            .step(Step::call(commit).named("commit_ledger"))
             // The handover has gone; their half-written line comes
             // back to the new agent's composer, unsent.
             .step(Step::restore_composer(held)),

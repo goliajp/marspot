@@ -220,10 +220,9 @@ pub enum StepKind {
     /// program and replace it can find out it has nothing to replace
     /// it with while the program is still there.
     AwaitJob(Arc<Job>),
-    /// Paste the text an earlier job produced.  A job that produced
-    /// none ends the run here, successfully: there was nothing to say,
-    /// so the steps that would have said it are skipped.
-    PasteJob(Arc<Job>),
+    /// Paste the text an earlier job produced. Empty text ends the run,
+    /// unless the script names how many following steps to skip.
+    PasteJob { job: Arc<Job>, skip_empty: Option<usize> },
     /// Put back what the person was typing, and stop there if there
     /// was anything.
     ///
@@ -465,8 +464,14 @@ impl Step {
     }
 
     pub fn paste_job(job: Arc<Job>) -> Self {
-        Self { kind: StepKind::PasteJob(job), timeout: Some(Duration::from_secs(5)), proceed_on_timeout: false, at_shell: None,
+        Self { kind: StepKind::PasteJob { job, skip_empty: None }, timeout: Some(Duration::from_secs(5)), proceed_on_timeout: false, at_shell: None,
             label: "paste_job" }
+    }
+    pub fn skip_if_empty(mut self, steps: usize) -> Self {
+        if let StepKind::PasteJob { skip_empty, .. } = &mut self.kind {
+            *skip_empty = Some(steps);
+        }
+        self
     }
     pub fn call(f: CallFn) -> Self {
         Self { kind: StepKind::Call(f), timeout: Some(Duration::from_secs(5)), proceed_on_timeout: false, at_shell: None,
@@ -966,8 +971,12 @@ impl OpRunner {
                 job.finish(Ok(unsent));
                 true
             }
-            StepKind::PasteJob(job) => {
+            StepKind::PasteJob { job, skip_empty } => {
                 let Some(text) = job.text() else {
+                    if let Some(steps) = skip_empty {
+                        self.at += steps;
+                        return true;
+                    }
                     host.log(
                         LogLevel::Info,
                         &format!("{}.nothing_to_paste", self.op.name),

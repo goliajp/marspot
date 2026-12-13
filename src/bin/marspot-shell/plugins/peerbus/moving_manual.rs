@@ -23,7 +23,9 @@ impl Worker {
             self.check_empty_queue(home, id)?;
             let status = loaded.iter().find(|t| t.id == id).and_then(|t| t.status.as_deref());
             match status {
-                Some("idle") if id == parent.id && observed.is_none() => {}
+                Some("idle") if id == parent.id && observed.is_none() => {
+                    refused = self.latest_failed_for_usage(home, id);
+                }
                 Some("idle" | "active") => {
                     let turn = self.read_running_turn(home, id).map_err(|e| {
                         lx_warn!("peerbus.move.interrupt_failed", &e.to_string(), sid = sid, thread = id.to_string());
@@ -36,10 +38,7 @@ impl Worker {
                     }
                 }
                 Some("systemError") if id == thread => {
-                    let page = self.latest_turn_page(home, id).map_err(|_| Held::Unknown)?;
-                    refused = page.get("data").and_then(|data| data.arr().first()).is_some_and(|turn| {
-                        turn.str_at("status") == Some("failed") && super::super::refusal::usage_refused(turn)
-                    });
+                    refused = self.latest_failed_for_usage(home, id);
                     if !refused {
                         return Err(Held::Unknown);
                     }

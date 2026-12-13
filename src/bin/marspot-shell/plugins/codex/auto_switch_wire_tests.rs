@@ -22,7 +22,7 @@ const THREAD: &str = "01a133f4-8e7b-7331-9630-9c40ff4b467f";
 const SID: u64 = 487;
 const CODEX: ProcId = ProcId { pid: i32::MAX, start_us: 1 };
 const NOW: i64 = 1_795_900_000;
-const WANT: Want = Want { sid: SID, from: 2, to: 1, why: "out" };
+const WANT: Want = Want { sid: SID, from: 2, to: 1, why: "out", refused_at: None };
 
 #[derive(Default)]
 struct Host {

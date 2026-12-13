@@ -212,7 +212,7 @@ fn text(m: Msg) -> &'static str {
         Msg::BadgeCodexOnCredits => "credits使用中",
         Msg::BadgeCodexNotTracked => "⚠ セッション未追跡のため切り替えなし",
         Msg::BadgeCodexThreadUnknown => "⚠ 会話のIDが不明のため切り替えなし（新しい会話も始めません）",
-        Msg::BadgeCodexWaitingRelease => "旧アカウントの解放待ち",
+        Msg::BadgeCodexWaitingRelease => "旧アカウントがセッションを解放するまで待機中（通常約1分）",
         Msg::BadgeCodexStillLoaded => "⚠ 旧アカウントがセッションを保持中のため切り替えなし",
 
         Msg::Language => "言語",

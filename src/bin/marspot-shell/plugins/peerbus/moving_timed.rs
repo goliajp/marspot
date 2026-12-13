@@ -61,6 +61,13 @@ impl Worker {
         self.latest_turn_page(home, thread).map(|r| running_turn(&r))
     }
 
+    pub(in crate::plugins::peerbus) fn latest_failed_for_usage(&mut self, home: &Path, thread: &str) -> bool {
+        let Ok(page) = self.latest_turn_page(home, thread) else { return false };
+        page.get("data").and_then(|data| data.arr().first()).is_some_and(|turn| {
+            turn.str_at("status") == Some("failed") && super::super::refusal::usage_refused(turn)
+        })
+    }
+
     pub(super) fn latest_turn_page(&mut self, home: &Path, thread: &str) -> Result<Value, RpcError> {
         let params = obj([("threadId", Value::from(thread)), ("limit", Value::from(1i64)), ("itemsView", Value::from("notLoaded"))]);
         self.call(home, "thread/turns/list", params)

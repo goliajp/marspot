@@ -40,6 +40,7 @@ impl Worker {
         };
         match loaded.iter().find(|t| t.id == thread).map(|t| t.status.as_deref()) {
             Some(Some("idle")) => {}
+            Some(Some("systemError")) if self.latest_failed_for_usage(home, thread) => {}
             Some(Some("active")) => return Some(Held::Busy),
             _ => return Some(Held::Unknown),
         }

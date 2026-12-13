@@ -59,6 +59,8 @@ pub(super) struct PaneIn {
     /// When its codex process started, unix seconds.
     pub started_at: i64,
     pub rollout: Option<PathBuf>,
+    /// The current process is bound to this rollout by thread id.
+    pub bound: bool,
     /// The daemon says its thread is idle.
     pub idle: bool,
     pub helper: bool,
@@ -95,6 +97,7 @@ pub(super) struct Last {
     pub resting: Option<bool>,
     /// The last turn that ended without a usage refusal.
     pub done_at: Option<i64>,
+    pub confirmed_refused_at: Option<i64>,
     pub would: Option<u8>,
     pub rest_moves: VecDeque<i64>,
     /// The session its rollout is of, as last written.
@@ -267,6 +270,10 @@ impl CodexAlloc {
     /// its turn's id when this report and the last refusal both carry
     /// one, else by time; one older than the last is an old one.
     fn refusal(&mut self, p: &PaneIn, at: i64, turn: Option<&str>, how: &str, now: i64, log: &mut Log) {
+        if how == "peerbus" || (how == "turn" && p.bound) {
+            let l = self.last.entry(p.sid).or_default();
+            l.confirmed_refused_at = l.confirmed_refused_at.max(Some(at));
+        }
         let seen = self.refusals.get(&p.sid).is_some_and(|r| {
             at < r.at
                 || match turn {
