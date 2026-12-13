@@ -19,6 +19,23 @@ fn question(from: &Claude, id: &str) -> String {
     frame::user_line(&envelope::encode(&h, "what is nine?"), &f, Priority::Next, id)
 }
 
+#[test]
+fn a_direct_notice_neither_prompts_nor_owes_a_fallback_answer() {
+    let w0 = world();
+    let asker = Claude::start(&w0, "asker-1");
+    let mut w = w0.worker();
+    w0.panes(&mut w, &asker);
+    let inbox = w.bindings[&SID].inbox.path.display().to_string();
+    let notice = question(&asker, "notice").replace("what is nine?", r"marspot-expect-reply: no\ndone");
+    send(&inbox, &notice);
+    pump(&mut w, 1);
+    let handed = w0.daemon.state.lock().unwrap().inputs.last().cloned().unwrap();
+    assert!(!handed.contains("[marspot] Answer this"), "{handed}");
+    let fallback = &mut w.bindings.get_mut(&SID).unwrap().turns.fallback;
+    fallback.started("notice", "t");
+    assert!(fallback.ended("t", |_, _| false).is_empty());
+}
+
 /// A sender from before pane addresses writes the question straight to
 /// the Codex session's inbox.  The record never has it; the shell sees
 /// that in the hand-over's answer, points Codex at the asker's pane, and

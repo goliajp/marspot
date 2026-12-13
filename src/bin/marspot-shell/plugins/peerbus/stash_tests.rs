@@ -13,7 +13,7 @@ use super::super::worker::{Event, MAX_STASH};
 
 fn message(from: &str, id: Option<&str>) -> UserFrame {
     let h = Header { from: from.into(), from_name: Some("asker".into()), from_mode: Some(Mode::Bypass) };
-    UserFrame { content: envelope::encode(&h, "hello"), from: Some(from.into()), priority: Priority::Next, msg_id: id.map(str::to_string) }
+    UserFrame { expect_reply: true, content: envelope::encode(&h, "hello"), from: Some(from.into()), priority: Priority::Next, msg_id: id.map(str::to_string) }
 }
 
 /// A Codex note goes before a message, and the threads of its home are

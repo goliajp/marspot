@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1646"  # read the original helper's inbox directly from peerbus
+shell   = "0.7.1647"  # preserve no-reply markers through mail delivery and hand-over
 core    = "0.12.998"  # a right click on an agent's styled label opens the menu its answer calls for, or the pane menu after 300 ms
 session = "0.11.570"  # marspot-term: an unset sched.credits acts as last (not used by session)
