@@ -178,6 +178,66 @@ pub unsafe extern "C" fn mr_native_follow(
 }
 
 /// # Safety
+/// Non-null pointers must refer to a live, exclusively used handle and a
+/// readable session name of `len` bytes that does not alias its storage.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mr_native_read_before(
+    client: *mut RemoteClient,
+    now_ms: f64,
+    session: *const u8,
+    len: usize,
+    request: u64,
+    before: u64,
+    limit: u32,
+) -> u32 {
+    // SAFETY: the session and handle follow the caller contract above
+    unsafe {
+        with_input(client, session, len, |client, input| {
+            convo_read(client, now_ms, input, request, Some(before), limit, None)
+        })
+    }
+}
+
+/// # Safety
+/// Non-null pointers must refer to a live, exclusively used handle and a
+/// readable session name of `len` bytes that does not alias its storage.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mr_native_expand(
+    client: *mut RemoteClient,
+    now_ms: f64,
+    session: *const u8,
+    len: usize,
+    request: u64,
+    sequence: u64,
+) -> u32 {
+    // SAFETY: the session and handle follow the caller contract above
+    unsafe {
+        with_input(client, session, len, |client, input| {
+            convo_read(client, now_ms, input, request, None, 1, Some(sequence))
+        })
+    }
+}
+
+fn convo_read(
+    client: &mut Client,
+    now_ms: f64,
+    input: &[u8],
+    req: u64,
+    before: Option<u64>,
+    limit: u32,
+    expand: Option<u64>,
+) -> Result<Vec<u8>, Error> {
+    if input.is_empty() {
+        return Err(Error::Malformed);
+    }
+    bridge::send(
+        client,
+        now_ms,
+        &Msg::ConvoRead { req, session: bridge::session(input)?, before, limit, expand },
+    )
+}
+
+/// # Safety
 ///
 /// Non-null pointers must refer to a live, exclusively used handle and a
 /// readable input of `len` bytes that does not alias the handle or its output.
