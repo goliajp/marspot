@@ -11,6 +11,13 @@ public protocol RemoteLink: AnyObject {
     func close()
 }
 
+/// Public routing and identity information to retain after pairing succeeds.
+public struct RemoteStudio: Sendable {
+    public let relay: String
+    public let route: Data
+    public let identity: Data
+}
+
 public enum RemoteFeed: Sendable {
     case panes
     case conversation(sessionID: String)
@@ -61,12 +68,48 @@ public final class RemoteSession {
         device: DeviceKey,
         pairingKey: Data? = nil
     ) async throws -> RemoteSession {
+        try await connect(over: link, device: device) { core, ephemeral in
+            var input = try handshakeInput(studioIdentity, ephemeral, device, pairingKey)
+            defer { input.resetBytes(in: input.indices) }
+            return try core.begin(input)
+        }
+    }
+
+    /// Pair using a code from Studio and a device key created for enrollment.
+    /// The host opens the relay call using the supplied route and relay address.
+    public static func pair(
+        code: String,
+        device: DeviceKey,
+        openLink: (RemoteStudio) async throws -> any RemoteLink
+    ) async throws -> (studio: RemoteStudio, session: RemoteSession) {
+        let core = try NativeCore()
+        let studio = try core.pairingOffer(code)
+        let link = try await openLink(studio)
+        let session = try await connect(over: link, device: device, preparedCore: core) { core, ephemeral in
+            var input = ephemeral.publicKey.rawRepresentation + (try nonce()) + device.publicKey
+            input.append(deviceID(device))
+            return try core.beginPairing(input)
+        }
+        return (studio, session)
+    }
+
+    private static func connect(
+        over link: any RemoteLink,
+        device: DeviceKey,
+        preparedCore: NativeCore? = nil,
+        begin: (NativeCore, Curve25519.KeyAgreement.PrivateKey) throws -> Data
+    ) async throws -> RemoteSession {
         var ownedSession: RemoteSession?
         do {
-            let core = try NativeCore()
-            let challenge = try await authenticatedChallenge(
-                core, over: link, studioIdentity: studioIdentity, device: device, pairingKey: pairingKey
-            )
+            let core = try preparedCore ?? NativeCore()
+            let ephemeral = Curve25519.KeyAgreement.PrivateKey()
+            try await link.send(begin(core, ephemeral))
+            let challenge: Data
+            do {
+                var input = try agreementInput(ephemeral, reply: await link.next())
+                defer { input.resetBytes(in: input.indices) }
+                challenge = try core.challenge(input)
+            }
             let signature = try await device.sign(challenge)
             try Task.checkCancellation()
             try await link.send(core.finish(signature))
@@ -168,27 +211,6 @@ public final class RemoteSession {
         }
     }
 
-    private static func authenticatedChallenge(
-        _ core: NativeCore,
-        over link: any RemoteLink,
-        studioIdentity: Data,
-        device: DeviceKey,
-        pairingKey: Data?
-    ) async throws -> Data {
-        let ephemeral = Curve25519.KeyAgreement.PrivateKey()
-        let message: Data
-        do {
-            var input = try handshakeInput(studioIdentity, ephemeral, device, pairingKey)
-            defer { input.resetBytes(in: input.indices) }
-            message = try core.begin(input)
-        }
-        try await link.send(message)
-        let reply = try await link.next()
-        var input = try agreementInput(ephemeral, reply: reply)
-        defer { input.resetBytes(in: input.indices) }
-        return try core.challenge(input)
-    }
-
     private static func handshakeInput(
         _ studio: Data,
         _ ephemeral: Curve25519.KeyAgreement.PrivateKey,
@@ -207,9 +229,12 @@ public final class RemoteSession {
         } else {
             input.append(0)
         }
-        let id = device.id.uuid
-        input.append(withUnsafeBytes(of: id) { Data($0) })
+        input.append(deviceID(device))
         return input
+    }
+
+    private static func deviceID(_ device: DeviceKey) -> Data {
+        withUnsafeBytes(of: device.id.uuid) { Data($0) }
     }
 
     private static func agreementInput(

@@ -20,6 +20,26 @@ final class NativeCore {
         try handshake(.begin, input)
     }
 
+    func pairingOffer(_ code: String) throws -> RemoteStudio {
+        var input = Data(code.utf8)
+        defer { input.resetBytes(in: input.indices) }
+        let status = withBytes(input) {
+            mr_native_pairing_offer(handle, Date().timeIntervalSince1970 * 1_000, $0, $1)
+        }
+        if status == 1 { throw RemoteError.invalidPairingCode }
+        if status == 14 { throw RemoteError.pairingExpired }
+        let bytes = try output(status: status)
+        return RemoteStudio(
+            relay: String(decoding: bytes.dropFirst(48), as: UTF8.self),
+            route: Data(bytes.prefix(16)),
+            identity: Data(bytes.dropFirst(16).prefix(32))
+        )
+    }
+
+    func beginPairing(_ input: Data) throws -> Data {
+        try handshake(.beginPairing, input)
+    }
+
     func challenge(_ input: Data) throws -> Data {
         try handshake(.challenge, input)
     }
@@ -91,6 +111,7 @@ final class NativeCore {
         case finish = 3
         case beginResume = 4
         case finishResume = 5
+        case beginPairing = 6
     }
 
     private enum Action: UInt8 {
@@ -102,6 +123,8 @@ final class NativeCore {
 enum RemoteError: LocalizedError {
     case invalidStudioIdentity
     case invalidPairingKey
+    case invalidPairingCode
+    case pairingExpired
     case malformedStudioHello
     case emptySessionID
     case malformedCoreOutput
@@ -117,6 +140,10 @@ enum RemoteError: LocalizedError {
             "The studio identity must be 32 bytes"
         case .invalidPairingKey:
             "The pairing key must be 32 bytes"
+        case .invalidPairingCode:
+            "The pairing code is invalid"
+        case .pairingExpired:
+            "The pairing code has expired"
         case .malformedStudioHello:
             "The studio sent an invalid handshake reply"
         case .emptySessionID:
