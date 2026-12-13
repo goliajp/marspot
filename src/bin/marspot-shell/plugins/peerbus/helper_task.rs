@@ -17,14 +17,15 @@ pub(super) struct Task {
     home: PathBuf,
     effort: String,
     text: String,
+    epoch: u64,
     deadline: Instant,
     answer: SyncSender<Result<(), String>>,
 }
 
-pub(in crate::plugins) fn submit(sid: u64, binding: Conversation, home: &Path, effort: &str, text: String) -> Result<(), String> {
+pub(in crate::plugins) fn submit(sid: u64, binding: Conversation, home: &Path, effort: &str, text: String, epoch: u64) -> Result<(), String> {
     let (answer, response) = sync_channel(1);
     let wait = Duration::from_secs(23);
-    let task = Task { sid, binding, home: home.canonicalize().map_err(|e| e.to_string())?, effort: effort.into(), text, deadline: Instant::now() + wait, answer };
+    let task = Task { sid, binding, home: home.canonicalize().map_err(|e| e.to_string())?, effort: effort.into(), text, epoch, deadline: Instant::now() + wait, answer };
     let sender = SENDER.lock().unwrap().clone().ok_or("peerbus is stopped")?;
     sender.try_send(Event::HelperTask(Box::new(task))).map_err(|_| "peerbus is unavailable")?;
     response.recv_timeout(wait).map_err(|_| "task delivery unconfirmed")?
@@ -58,7 +59,7 @@ impl Task {
         if !self.current(worker) {
             return Err("helper inbox expired or moved before task delivery".into());
         }
-        crate::plugins::helpers::record_submission(self.sid, thread)?;
+        crate::plugins::helpers::record_submission(self.sid, thread, self.epoch)?;
         let client = submission_id(self.sid, thread);
         let (queued, _) = worker.hand_over(&self.home, thread, self.text.clone(), None, client.clone());
         let queued = queued.map_err(|e| format!("task delivery unconfirmed: {e}"))?;
