@@ -216,6 +216,7 @@ fn text(m: Msg) -> &'static str {
         Msg::BadgeCodexStillLoaded => "⚠ 旧アカウントがセッションを保持中のため切り替えなし",
         Msg::BadgeCodexSwitchFailed => "⚠ アカウント切り替え未完了",
         Msg::BadgeCodexContinuationUnconfirmed => "⚠ セッションを開きましたが、作業の再開は未確認",
+        Msg::BadgeCodexIdentityConflict => "⚠ 会話が競合しているため、自動切り替えと配信を停止中",
 
         Msg::Language => "言語",
         Msg::CostLanguage => "Marspotのパネルとメニューにすぐ反映されます",

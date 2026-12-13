@@ -1,5 +1,6 @@
 //! What other plugins may read of the worker's bindings.
 
+use marspot_proc::ProcId;
 use marspot_term::id_hash::IdMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -33,6 +34,16 @@ pub(crate) struct ThreadView {
 }
 
 static THREADS: Published<IdMap<u64, ThreadView>> = Published::new();
+static CONFLICTS: Published<IdMap<u64, ProcId>> = Published::new();
+
+/// The current process has a competing thread owner or a mismatched project.
+pub(crate) fn identity_conflict(sid: u64, codex: ProcId) -> bool {
+    CONFLICTS.get().is_some_and(|panes| panes.get(&sid) == Some(&codex))
+}
+
+pub(super) fn publish_conflicts(conflicts: IdMap<u64, ProcId>) {
+    CONFLICTS.publish(conflicts);
+}
 
 /// Every bound codex pane's thread, by session id.
 pub(crate) fn threads() -> Arc<IdMap<u64, ThreadView>> {
@@ -68,6 +79,11 @@ impl super::worker::Binding {
 impl Worker {
     /// What other plugins may read of the bindings: see `ThreadView`.
     pub(super) fn publish(&self) {
+        let conflicts = self.wants.iter().filter_map(|want| {
+            self.unbound.get(&want.sid).is_some_and(super::bind::Unbound::identity_conflict)
+                .then_some((want.sid, want.codex))
+        }).collect();
+        publish_conflicts(conflicts);
         let views = self
             .bindings
             .iter()

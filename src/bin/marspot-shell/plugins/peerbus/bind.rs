@@ -59,6 +59,16 @@ pub(super) enum Unbound {
     /// The title is where this pane's thread will be named, and it has
     /// not named one this process is known to have written.
     AwaitingTitle,
+    /// More than one Codex client is showing this conversation.
+    SharedThread,
+    /// A title points outside the pane's current working directory.
+    OtherDirectory,
+}
+
+impl Unbound {
+    pub(super) fn identity_conflict(&self) -> bool {
+        matches!(self, Self::SharedThread | Self::OtherDirectory)
+    }
 }
 
 /// A process this old whose title names nothing has its thread told
@@ -228,7 +238,43 @@ pub(super) fn assign(
         }
         out.insert(p.sid, r);
     }
+    confirm_ownership(panes, threads, &by_title, &mut out);
     out
+}
+
+/// Resolve competing claims before any inbox or move can use a thread.
+/// An explicitly resumed thread can be shared before its title updates.
+fn confirm_ownership(
+    panes: &[Pane],
+    threads: &HashMap<PathBuf, Vec<(String, String)>>,
+    by_title: &[u64],
+    out: &mut BTreeMap<u64, Result<String, Unbound>>,
+) {
+    let mut claims: HashMap<String, Vec<u64>> = HashMap::new();
+    for p in panes {
+        let thread = out[&p.sid].as_ref().ok().or_else(|| {
+            p.argv_thread.as_ref().filter(|id| {
+                !by_title.contains(&p.sid)
+                    && threads.get(&p.home).is_some_and(|ts| ts.iter().any(|(t, cwd)| t == *id && cwd == &p.cwd))
+            })
+        });
+        if let Some(thread) = thread {
+            claims.entry(thread.clone()).or_default().push(p.sid);
+        }
+    }
+    for sids in claims.values().filter(|sids| sids.len() > 1) {
+        for sid in sids {
+            out.insert(*sid, Err(Unbound::SharedThread));
+        }
+    }
+    for p in panes {
+        let Ok(thread) = &out[&p.sid] else { continue };
+        if p.argv_thread.as_ref() != Some(thread)
+            && threads.get(&p.home).is_some_and(|ts| ts.iter().any(|(id, cwd)| id == thread && cwd != &p.cwd))
+        {
+            out.insert(p.sid, Err(Unbound::OtherDirectory));
+        }
+    }
 }
 
 /// Whether `thread`, the only one in the directory of the only Codex
@@ -478,13 +524,14 @@ mod tests {
         assert_eq!(one(&Pane { alone: false, ..p.clone() }, &ts), Ok(old.into()));
         let first = born(1_795_008_855_013, 1);
         assert_eq!(one(&p, &loaded(&[(old, "/p"), (first.as_str(), "/p")])), Ok(old.into()));
-        assert_eq!(one(&p, &loaded(&[(old, "/q")])), Ok(old.into()));
+        assert_eq!(one(&p, &loaded(&[(old, "/q")])), Err(Unbound::OtherDirectory));
         // what it names is not loaded: nothing is guessed
         assert_eq!(one(&p, &loaded(&[(first.as_str(), "/p")])), Err(Unbound::NoThread));
-        // another pane has it by a title that process wrote
+        // A title written by another process does not let its project
+        // use the older conversation.
         let other = Pane { sid: 2, cwd: "/q".into(), title_moved: true, ..p.clone() };
         let r = assign(&[p.clone(), other], &ts, &Default::default());
-        assert_eq!((&r[&1], &r[&2]), (&Err(Unbound::AwaitingTitle), &Ok(old.to_string())));
+        assert_eq!((&r[&1], &r[&2]), (&Err(Unbound::AwaitingTitle), &Err(Unbound::OtherDirectory)));
         // a second pane in its directory, its title saying nothing yet
         let beside = Pane { sid: 2, title_thread: None, up_ms: 0, ..p.clone() };
         assert_eq!(assign(&[p, beside], &ts, &Default::default())[&1], Ok(old.into()));
@@ -680,7 +727,9 @@ mod tests {
         let ts = loaded(&[(T1, "/p"), (T2, "/q")]);
         let cur = marspot_term::id_hash::IdMap::from_iter([(1, T1.to_string())]);
         let moved = titled(1, "/p", &format!("p | {T2}"));
-        assert_eq!(assign(&[moved], &ts, &cur)[&1], Ok(T2.into()), "another directory is fine");
+        let explicit = Pane { argv_thread: Some(T2.into()), ..moved.clone() };
+        assert_eq!(assign(&[moved], &ts, &cur)[&1], Err(Unbound::OtherDirectory));
+        assert_eq!(assign(&[explicit], &ts, &cur)[&1], Ok(T2.into()), "an explicit resume can name another directory");
         let gone = titled(1, "/p", "p | 01a19999-0000-7000-8000-0000...");
         assert_eq!(assign(&[gone], &ts, &cur)[&1], Err(Unbound::NoThread));
         let short = Pane { title_thread: Some("01a161ee-50e9-7b50-8ad6-".into()), ..pane(1, "/p", None) };
@@ -693,8 +742,35 @@ mod tests {
         let ts = loaded(&[(T1, "/p")]);
         let cur = marspot_term::id_hash::IdMap::from_iter([(2, T1.to_string())]);
         let r = assign(&[titled(1, "/p", &format!("p | {T1}")), pane(2, "/p", Some(T1))], &ts, &cur);
+        assert_eq!(r[&1], Err(Unbound::SharedThread));
+        assert_eq!(r[&2], Err(Unbound::SharedThread));
+    }
+
+    #[test]
+    fn both_live_panes_lose_routing_until_the_shared_thread_returns_to_one_pane() {
+        let ts = loaded(&[(T1, "/cl"), (T2, "/devops")]);
+        let cl = titled(1, "/cl", &format!("cl | {T1}"));
+        let devops = titled(2, "/devops", &format!("devops | {T1}"));
+        for current in [Default::default(), marspot_term::id_hash::IdMap::from_iter([(1, T1.into()), (2, T2.into())])] {
+            let r = assign(&[cl.clone(), devops.clone()], &ts, &current);
+            assert_eq!(r[&1], Err(Unbound::SharedThread));
+            assert_eq!(r[&2], Err(Unbound::SharedThread));
+        }
+        let changed = titled(2, "/devops", &format!("devops | {T2}"));
+        let r = assign(&[changed, cl], &ts, &Default::default());
         assert_eq!(r[&1], Ok(T1.into()));
-        assert_eq!(r[&2], Err(Unbound::NoThread));
+        assert_eq!(r[&2], Ok(T2.into()));
+    }
+
+    #[test]
+    fn two_account_homes_do_not_make_a_shared_thread_safe_to_route() {
+        let first = titled(1, "/cl", &format!("cl | {T1}"));
+        let second = Pane { home: "/second-home".into(), ..titled(2, "/cl", &format!("cl | {T1}")) };
+        let mut ts = loaded(&[(T1, "/cl")]);
+        ts.insert(second.home.clone(), vec![(T1.into(), "/cl".into())]);
+        let out = assign(&[first, second], &ts, &Default::default());
+        assert_eq!(out[&1], Err(Unbound::SharedThread));
+        assert_eq!(out[&2], Err(Unbound::SharedThread));
     }
 
     /// Field values from Codex 0.163.0's own threads in one directory.

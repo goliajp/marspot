@@ -45,6 +45,7 @@ DEFAULT_SUITES=(
   test-codex-auto-switch.sh
   test-agent-handoff.sh
   test-peerbus.sh
+  test-codex-pane-identity.sh
   test-remote-convo.sh
   test-kimi.sh
   test-zombie-watch.sh

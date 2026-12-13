@@ -185,6 +185,7 @@ pub const ALL: &[Msg] = &[
     Msg::BadgeCodexStillLoaded,
     Msg::BadgeCodexSwitchFailed,
     Msg::BadgeCodexContinuationUnconfirmed,
+    Msg::BadgeCodexIdentityConflict,
     Msg::Language,
     Msg::CostLanguage,
     Msg::FontFamily,

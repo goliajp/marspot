@@ -203,8 +203,12 @@ impl Worker {
     }
 
     fn end_move(&mut self, sid: u64, codex: ProcId) {
-        self.moves.go_on.remove(&sid);
-        if let Some(r) = self.moves.releases.remove(&sid) {
+        if self.moves.go_on.get(&sid).is_some_and(|p| p.old == codex) {
+            self.moves.go_on.remove(&sid);
+        }
+        if self.moves.releases.get(&sid).is_some_and(|r| r.codex == codex)
+            && let Some(r) = self.moves.releases.remove(&sid)
+        {
             r.job.finish(Err("the switch ended".into()));
         }
         // a process already gone leaves its binding to the next
@@ -330,7 +334,7 @@ impl Worker {
             };
             pending.at.elapsed() < time
         });
-        let Some(b) = self.bindings.get(&sid) else { return };
+        let Some(b) = self.bindings.get(&sid).filter(|b| b.codex == codex) else { return };
         if !self.moves.go_on.get(&sid).is_some_and(|pending| pending.old != codex && pending.thread == b.thread && match &pending.kind {
             MoveKind::Manual { target } => pending.ready && *target == b.home,
             MoveKind::Allocation | MoveKind::Quota => true,

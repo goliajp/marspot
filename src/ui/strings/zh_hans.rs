@@ -205,6 +205,7 @@ fn text(m: Msg) -> &'static str {
         Msg::BadgeCodexStillLoaded => "⚠ 旧账户没放下会话，没换账户",
         Msg::BadgeCodexSwitchFailed => "⚠ 账号切换未完成",
         Msg::BadgeCodexContinuationUnconfirmed => "⚠ 已打开会话，任务续接未确认",
+        Msg::BadgeCodexIdentityConflict => "⚠ 会话身份冲突，已暂停自动换号和投递",
 
         Msg::Language => "语言",
         Msg::CostLanguage => "立即应用于 Marspot 的面板和菜单",
