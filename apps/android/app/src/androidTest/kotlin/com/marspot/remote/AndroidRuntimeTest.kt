@@ -4,10 +4,13 @@ import android.util.Base64
 import android.view.WindowManager
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.io.IOException
 import java.nio.ByteBuffer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -69,6 +72,54 @@ class AndroidRuntimeTest {
             val error = assertThrows(RemoteClientException::class.java) { client.pairingOffer(offer(0)) }
             assertEquals(14, error.status)
             assertEquals(12, assertThrows(RemoteClientException::class.java) { client.startPairing(start) }.status)
+        }
+    }
+
+    @Test
+    fun disconnectedClientCanBeTransferredOnlyOnce() {
+        RemoteClient().use { client ->
+            lateinit var lifetime: ConnectionLifetime
+            var closed = 0
+            var notified = 0
+            lifetime = ConnectionLifetime(client, {
+                closed++
+                assertNull(lifetime.takeForResume())
+                assertThrows(IOException::class.java) { lifetime.withActive { assertSame(client, it) } }
+            }) { notified++ }
+
+            lifetime.use {
+                assertNull(it.takeForResume())
+                it.disconnect()
+                val transferred = it.takeForResume()
+                assertSame(client, transferred)
+                assertNull(it.takeForResume())
+            }
+
+            assertEquals(1, closed)
+            assertEquals(1, notified)
+            val start = assertThrows(RemoteClientException::class.java) { client.startResume(ByteArray(64)) }
+            val finish = assertThrows(RemoteClientException::class.java) { client.finishResume(ByteArray(32)) }
+            assertEquals(12, start.status)
+            assertEquals(12, finish.status)
+        }
+    }
+
+    @Test
+    fun explicitCloseDuringDisconnectDiscardsTheTicket() {
+        RemoteClient().use { client ->
+            lateinit var lifetime: ConnectionLifetime
+            var closed = 0
+            var notified = 0
+            lifetime = ConnectionLifetime(client, {
+                closed++
+                lifetime.close()
+            }) { notified++ }
+
+            lifetime.disconnect()
+            assertNull(lifetime.takeForResume())
+            assertThrows(IllegalStateException::class.java) { client.startResume(ByteArray(64)) }
+            assertEquals(1, closed)
+            assertEquals(1, notified)
         }
     }
 

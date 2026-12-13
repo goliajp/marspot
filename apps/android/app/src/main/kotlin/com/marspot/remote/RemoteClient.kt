@@ -9,7 +9,7 @@ internal class StudioEndpoint(val relay: String, val route: ByteArray, val ident
 
 internal data class CollectionCursor(val epoch: ULong, val revision: ULong)
 
-/** Owns a connection's native state. Close it when its transport closes. */
+/** Owns a native connection and its in-process resume ticket. */
 internal class RemoteClient : AutoCloseable {
     private var handle = RemoteJni.create()
 
@@ -39,6 +39,12 @@ internal class RemoteClient : AutoCloseable {
 
     @Synchronized
     fun finish(signature: ByteArray): ByteArray = RemoteJni.handshake(openHandle(), 3, signature)
+
+    @Synchronized
+    fun startResume(input: ByteArray): ByteArray = RemoteJni.handshake(openHandle(), 4, input)
+
+    @Synchronized
+    fun finishResume(input: ByteArray): ByteArray = RemoteJni.handshake(openHandle(), 5, input)
 
     @Synchronized
     fun sayHello(): List<ByteArray> = frames(RemoteJni.sayHello(openHandle(), nowMs()))
