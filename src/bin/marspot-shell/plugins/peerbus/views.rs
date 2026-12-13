@@ -35,7 +35,7 @@ pub(crate) struct ThreadView {
 
 static THREADS: Published<IdMap<u64, ThreadView>> = Published::new();
 static CONFLICTS: Published<IdMap<u64, (ProcId, String)>> = Published::new();
-static CLAIMS: Published<IdMap<u64, String>> = Published::new();
+static CLAIMS: Published<IdMap<u64, (ProcId, String)>> = Published::new();
 
 /// The current process has a competing thread owner or a mismatched project.
 pub(crate) fn identity_conflict(sid: u64, codex: ProcId) -> bool {
@@ -55,12 +55,21 @@ pub(crate) fn thread_claimed_elsewhere(sid: u64, thread: &str) -> bool {
         || threads().iter().any(|(other, view)| *other != sid && view.thread == thread)
 }
 
-pub(super) fn claims_thread(panes: &IdMap<u64, String>, sid: u64, thread: &str) -> bool {
-    panes.iter().any(|(other, claim)| *other != sid && thread.starts_with(claim))
+pub(super) fn claims_thread(panes: &IdMap<u64, (ProcId, String)>, sid: u64, thread: &str) -> bool {
+    panes.iter().any(|(other, (_, claim))| *other != sid && thread.starts_with(claim))
 }
 
-pub(super) fn publish_claims(claims: IdMap<u64, String>) {
+pub(super) fn publish_claims(claims: IdMap<u64, (ProcId, String)>) {
     CLAIMS.publish(claims);
+}
+
+/// A client's claim can change before the worker finishes resolving its new binding.
+pub(crate) fn claim_agrees(sid: u64, codex: ProcId, thread: &str) -> bool {
+    CLAIMS.get().is_none_or(|claims| agrees_with_claim(&claims, sid, codex, thread))
+}
+
+fn agrees_with_claim(claims: &IdMap<u64, (ProcId, String)>, sid: u64, codex: ProcId, thread: &str) -> bool {
+    claims.get(&sid).is_none_or(|(owner, claim)| *owner != codex || thread.starts_with(claim))
 }
 
 pub(super) fn publish_conflicts(conflicts: IdMap<u64, (ProcId, String)>) {
@@ -115,5 +124,23 @@ impl Worker {
             })
             .collect();
         publish_threads(views);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_current_process_claim_can_veto_a_stale_conversation() {
+        let codex = ProcId { pid: 12, start_us: 4 };
+        let old = ProcId { start_us: 3, ..codex };
+        let claims = IdMap::from_iter([(7, (codex, "01a133f4-8e7b-7331-9630-01234".into()))]);
+        let shown = "01a133f4-8e7b-7331-9630-0123456789ab";
+        let stale = "01a133f4-8e7b-7331-9630-000000000001";
+        assert!(agrees_with_claim(&claims, 7, codex, shown));
+        assert!(!agrees_with_claim(&claims, 7, codex, stale));
+        assert!(agrees_with_claim(&claims, 7, old, stale));
+        assert!(agrees_with_claim(&claims, 8, codex, stale));
     }
 }
