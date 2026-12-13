@@ -129,7 +129,7 @@ pub(super) fn accounts(now: i64) -> Vec<AccountIn> {
 }
 
 pub(super) fn snap(w: &World, now: i64, idle: bool) -> Snapshot {
-    let pane = PaneIn { sid: 7, profile: 1, started_at: START, rollout: Some(w.rollout.clone()), idle, helper: false, restricted: false, peer: Default::default() };
+    let pane = PaneIn { sid: 7, profile: 1, started_at: START, rollout: Some(w.rollout.clone()), idle, helper: false, restricted: false, bound: true, peer: Default::default() };
     Snapshot { now, feed_at: Some(now), accounts: accounts(now), panes: vec![pane] }
 }
 
@@ -157,6 +157,33 @@ fn codex_alloc_refusals_before_the_tui_started_are_ignored() {
     assert_eq!(got.len(), 1, "{got:?}");
     assert_eq!((got[0][1].as_str(), got[0][2].as_str(), got[0][4].as_str()), ("codex", "7", "1"));
     assert_eq!(got[0][6], format!("at={} how=turn turn={}", NOW + 5, turn(3)));
+}
+
+#[test]
+fn only_a_bound_root_refusal_follows_the_default_live_policy() {
+    let w = world("codex-alloc-confirmed-refusal");
+    append(&w.rollout, &[refused_line(NOW - 20, 1)]);
+    let mut a = CodexAlloc::new(w.dir.clone());
+    let mut s = snap(&w, NOW, false);
+    s.panes[0].bound = false;
+    a.observe(&s);
+    assert_eq!(a.wanting.take().unwrap()[0].refused_at, None);
+
+    s.panes[0].bound = true;
+    append(&w.rollout, &[agent_refused_line(NOW + 2, 2)]);
+    s.now += 5;
+    a.observe(&s);
+    assert!(a.wanting.take().is_none(), "a child refusing does not change the move");
+
+    append(&w.rollout, &[refused_line(NOW + 6, 2)]);
+    s.now += 5;
+    a.observe(&s);
+    assert_eq!(a.wanting.take().unwrap()[0].refused_at, Some(NOW + 6));
+
+    append(&w.rollout, &[done_line(NOW + 12)]);
+    s.now += 20;
+    a.observe(&s);
+    assert!(a.wanting.take().unwrap().is_empty());
 }
 
 /// A refusal is one row however often it is seen: read again, heard

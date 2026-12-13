@@ -1,6 +1,6 @@
 //! The shared allocation's codex moves, put through the badge menu's
-//! switch: under `codex.allocation = dryrun` (the default) each is only
-//! recorded as `would_switch` with what decided it; under `live` the
+//! switch: dry-run moves are recorded as `would_switch`. By default only
+//! a confirmed root-turn refusal is live. For live moves the
 //! switch is asked for and peerbus's answer recorded as `auto_switch`.
 //!
 //! A move is looked at when the allocation first wants it, and again a
@@ -74,12 +74,14 @@ impl AutoSwitch {
     /// The allocation's moves as it last decided them: a move it no
     /// longer wants is dropped, a new one is due now.
     fn wants(&mut self, list: &[Want], codex_of: impl Fn(u64) -> Option<ProcId>, now: i64) {
-        self.pending.retain(|sid, p| list.iter().any(|w| w.sid == *sid && w.to == p.want.to));
+        self.pending.retain(|sid, p| list.iter().any(|w| w.sid == *sid && w.to == p.want.to) && codex_of(*sid) == Some(p.codex));
         for w in list {
-            if self.pending.contains_key(&w.sid) {
-                continue;
-            }
-            if let Some(codex) = codex_of(w.sid) {
+            if let Some(p) = self.pending.get_mut(&w.sid) {
+                if w.refused_at.is_some() != p.want.refused_at.is_some() && !matches!(p.stage, Stage::Begun(_)) {
+                    p.stage = Stage::Due(now);
+                }
+                p.want = *w;
+            } else if let Some(codex) = codex_of(w.sid) {
                 self.pending.insert(w.sid, Pending { want: *w, codex, stage: Stage::Due(now), checks: None, said: None, failures: 0 });
             }
         }
@@ -113,9 +115,10 @@ impl CodexPlugin {
     /// One pass over the moves the allocation wants, with `wants` the
     /// moves it decided this tick, if it decided.
     pub(super) fn auto_switch(&mut self, host: &dyn PluginHost, wants: Option<Vec<Want>>, now: i64) {
-        let mode = marspot::settings::get().sched.codex;
+        let settings = marspot::settings::get();
+        let sched = &settings.sched;
         self.auto.last_now = now;
-        if mode == AgentAllocation::Off {
+        if sched.codex == AgentAllocation::Off {
             self.auto.pending.clear();
             return;
         }
@@ -132,6 +135,7 @@ impl CodexPlugin {
             said.extend(settle(p, AgentAllocation::DryRun, c, now));
         }
         for sid in self.auto.due(now) {
+            let mode = sched.codex_move_mode(self.auto.pending[&sid].want.refused_at.is_some());
             said.extend(self.look(host, sid, mode, now));
         }
         self.say_auto(host, said, now);
@@ -158,6 +162,11 @@ impl CodexPlugin {
         };
         if local(&c).is_some() {
             return settle(self.auto.pending.get_mut(&sid)?, mode, c, now);
+        }
+        if mode == AgentAllocation::Live
+            && let Some(at) = w.refused_at
+        {
+            self.guard.refused(host, sid, at);
         }
         let Some(permit) = self.permit(host, sid, plan_row(w.why), w.from) else {
             self.auto.pending.get_mut(&sid)?.stage = Stage::Due(now + RECHECK_S);

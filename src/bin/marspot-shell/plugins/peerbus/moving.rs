@@ -342,7 +342,6 @@ impl Worker {
         if let Some(effort) = pending.effort
             && let Err(e) = self.set_effort(&home, &thread, &effort) {
             lx_warn!("peerbus.move.effort_failed", &e, sid = sid);
-            return;
         }
         // before the go-on: the goal does not follow the session to a new home
         if let Some(objective) = pending.goal {

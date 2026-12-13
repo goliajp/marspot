@@ -11,7 +11,7 @@
 /// into finding something to continue.
 pub(crate) fn resume_word() -> String {
     std::env::var("MARSPOT_CC_RESUME_WORD").unwrap_or_else(|_| {
-        "额度恢复了，如果有刚被打断的工作请继续，如果是 idle 状态请保持".to_string()
+        "账号切换已完成。如果切换或额度拒绝打断了正在做的任务，请先核对已保存的下一步，以及已经启动的后台作业和它们的输出，再继续未完成的工作。不要重复启动原作业。如果任务已经完成、在等用户答复，或用户明确要求暂停，请继续等待。".to_string()
     })
 }
 

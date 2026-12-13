@@ -27,6 +27,7 @@ pub(super) struct Want {
     pub from: u8,
     pub to: u8,
     pub why: &'static str,
+    pub refused_at: Option<i64>,
 }
 
 /// What peerbus said of the session.

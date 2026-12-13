@@ -167,13 +167,23 @@ class Thread:
         inputs = self._history()
         for text in texts:
             self._user(turn, text, client_id, inputs)
-        last = self._run(turn, inputs)
-        self.rollout.write("event_msg", {"type": "task_complete", "turn_id": turn["id"], "last_agent_message": last})
+        refusal = self.cfg.get("marspot_test_usage_refusal")
+        error = None
+        if refusal and refusal in texts:
+            last = None
+            error = {"message": "You've hit your usage limit.", "codexErrorInfo": "usageLimitExceeded"}
+        else:
+            last = self._run(turn, inputs)
+        complete = {"type": "task_complete", "turn_id": turn["id"], "last_agent_message": last}
+        if error:
+            complete["error"] = {"message": error["message"], "codex_error_info": "usage_limit_exceeded"}
+        self.rollout.write("event_msg", complete)
+        status = "failed" if error else "completed"
         with self.d.mu:
-            turn["status"], turn["completedAt"] = "completed", int(time.time())
+            turn["status"], turn["completedAt"], turn["error"] = status, int(time.time()), error
             self.active = None
-        self._note("turn/completed", {"turn": {"id": turn["id"], "status": "completed", "items": [], "error": None}})
-        self._set_status("idle")
+        self._note("turn/completed", {"turn": {"id": turn["id"], "status": status, "items": [], "error": error}})
+        self._set_status("systemError" if error else "idle")
 
     def _history(self):
         out = []

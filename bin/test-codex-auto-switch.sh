@@ -2,15 +2,13 @@
 #
 # The shared allocation moves a codex pane off a refused account by
 # itself, end to end: two account homes laid out as marspot lays them
-# out (sessions and thread-writer-locks shared), a codex pane on P2, a
-# usage feed in which P2 refuses and P1 has room, and
-# `codex.allocation = live`.  The pane is switched through the badge
-# menu's own switch, and afterwards:
-#   - it runs the same thread, now in P1's home (P1's daemon has it
-#     loaded and peerbus bound the pane to it again);
-#   - P2's daemon no longer has the thread loaded and holds no mail
-#     queued for it;
-#   - the goal set on the thread in P2's home is set in P1's (a goal
+# out (sessions and thread-writer-locks shared), a codex pane on P1, and
+# a feed in which P1 has exhausted its week and P2 has room. The default
+# first simulates the move. A structured root-turn refusal makes it live.
+# Afterwards:
+#   - it runs the same thread, now loaded in P2's daemon and bound again;
+#   - P1's daemon has released the thread and has no mail queued for it;
+#   - the goal set on the thread in P1's home is set in P2's (a goal
 #     stays with the home's daemon and would be lost otherwise);
 #   - the session is told to go on, through its inbox.
 #
@@ -35,6 +33,7 @@ SESSION_BIN="$ROOT/target/release/marspot-session"
 PEER_BIN="$ROOT/target/release/marspot-peer"
 GOAL="AUTO-SWITCH-GOAL keep the parser green"
 GO_ON="AUTO-SWITCH-GO-ON carry on"
+REFUSAL="AUTO-SWITCH-REFUSE finish the parser"
 
 fail() {
   echo "FAIL: $*"
@@ -109,6 +108,7 @@ model_provider = "mock"
 approval_policy = "never"
 sandbox_mode = "danger-full-access"
 check_for_update_on_startup = false
+marspot_test_usage_refusal = "$REFUSAL"
 
 [model_providers.mock]
 name = "mock"
@@ -174,7 +174,7 @@ field() { # json on stdin, python expression over `r`
 echo "==> launching"
 dev_kill_shell_core
 rm -rf "$MARSPOT_STATE_DIR"; mkdir -p "$MARSPOT_STATE_DIR/logs"
-printf 'codex.allocation = live\n' > "$MARSPOT_STATE_DIR/settings.toml"
+# Leave allocation unset so this exercises the default policy.
 MARSPOT_SESSION_BIN="$SESSION_BIN" MARSPOT_CORE_BIN="$CORE_BIN" MARSPOT_CC_RESUME_WORD="$GO_ON" \
   nohup "$SHELL_BIN" >>"$RUNLOG" 2>&1 < /dev/null & dev_record_pid $!
 disown
@@ -207,14 +207,14 @@ send_once() { # text: retried only while refused, which queues nothing
 }
 seen() { "$SHELL_BIN" --read "$P" -n 200 2>/dev/null | grep -cF "$1"; }
 
-send_once "cd $SB/proj && CODEX_HOME=$H2 codex"
+send_once "cd $SB/proj && CODEX_HOME=$H1 codex"
 wait_for "peerbus\.bind.*sid=$P[[:space:]]" 60 || fail "the pane's codex never bound to a thread"
 T="$(grep -aE "peerbus\.bind.*sid=$P[[:space:]]" "$APPLOG" | head -1 | grep -oE 'thread=[0-9a-f-]{36}' | cut -d= -f2)"
 [[ -n "$T" ]] || fail "no thread in the bind line"
-ok "the pane runs codex on P2, bound to thread $T"
+ok "the pane runs codex on P1, bound to thread $T"
 
 # a turn, so the thread is on disk and can be resumed in another home
-send_once "AUTO-SWITCH-MARK say something"
+send_once "AUTO-SWITCH-MARK quote the words You've hit your usage limit"
 # the pasted draft shows the mark too, until enter clears it; only once the
 # model has the turn is the draft gone, so a sighting after that is the transcript
 for (( i = 0; i < 60; i++ )); do grep -qF AUTO-SWITCH-MARK "$SB/model-requests.log" 2>/dev/null && break; sleep 0.5; done
@@ -222,14 +222,14 @@ grep -qF AUTO-SWITCH-MARK "$SB/model-requests.log" || fail "the prompt never rea
 shown=0
 for (( i = 0; i < 60; i++ )); do (( $(seen AUTO-SWITCH-MARK) > 0 )) && { shown=1; break; }; sleep 0.5; done
 (( shown )) || fail "the prompt never showed"
-out="$(rpc "$H2" thread/goal/set "{\"threadId\":\"$T\",\"objective\":\"$GOAL\"}")" || fail "no goal set in P2's home: $out"
-got="$(rpc "$H2" thread/goal/get "{\"threadId\":\"$T\"}" | field 'r["result"]["goal"]["objective"]')"
-[[ "$got" == "$GOAL" ]] || fail "P2's home reads the goal as $got"
-ok "the thread ran a turn and has a goal in P2's home"
+out="$(rpc "$H1" thread/goal/set "{\"threadId\":\"$T\",\"objective\":\"$GOAL\"}")" || fail "no goal set in P1's home: $out"
+got="$(rpc "$H1" thread/goal/get "{\"threadId\":\"$T\"}" | field 'r["result"]["goal"]["objective"]')"
+[[ "$got" == "$GOAL" ]] || fail "P1's home reads the goal as $got"
+ok "the thread ran a turn and has a goal in P1's home"
 # the codex was started by hand, and stays where it was until a turn
 # typed into it ended: here its first one, which the shell does not hear
-wait_for "svc\.switch\.person.*sid=$P col=P1 on=1 why=started_by_hand" 20 || fail "the codex was not taken as started by hand"
-wait_for "svc\.switch\.person.*sid=$P col=P1 on=0 why=turn_done" 20 || fail "the end of the first turn did not end the hold of the start by hand"
+wait_for "svc\.switch\.person.*sid=$P col=P2 on=1 why=started_by_hand" 20 || fail "the codex was not taken as started by hand"
+wait_for "svc\.switch\.person.*sid=$P col=P2 on=0 why=turn_done" 20 || fail "the end of the first turn did not end the hold of the start by hand"
 ok "the start by hand held the pane until its first turn ended"
 
 # only now the feed: before the turn there was no rollout to resume
@@ -240,34 +240,43 @@ row() { # n, status, used, optional simulated credit balance
   printf '{"name":"Codex %s","email":"cx%s@example.invalid","status":"%s","utilization_5h":null,"utilization_7d":%s,"reset_5h":null,"reset_7d":%s,"model_limits":[],"credits":{"enabled":true,"balance":%s,"spend":"auto"}}' \
     "$1" "$1" "$2" "$3" "$(( NOW + 40 * 3600 ))" "${4:-0}"
 }
-printf '{"generated_at":"%s","accounts":[%s,%s]}\n' "$GEN" "$(row 1 allowed 0.2)" "$(row 2 rejected 1.0)" \
+printf '{"generated_at":"%s","accounts":[%s,%s]}\n' "$GEN" "$(row 1 rejected 1.0)" "$(row 2 allowed 0.2)" \
   > "$MARSPOT_STATE_DIR/usage/codex-usage.json"
-ok "the feed says P2 refuses and P1 has room"
+ok "the feed says P1 refuses and P2 has room"
 
-echo "==> waiting for the allocation to move the pane"
-wait_for "codex\.auto_switch.*sid=$P from=P2 to=P1 .*mode=live .*decision=switch" 180 \
+wait_for "codex\.auto_switch.*sid=$P from=P1 to=P2 .*mode=dryrun .*decision=switch" 120 \
+  || fail "the forecast was not simulated"
+if grep -aqE "switch\.start.*pane $P:" "$APPLOG"; then
+  fail "the exhausted feed or a quoted refusal started a switch"
+fi
+ok "a forecast and a quoted screen message did not move the pane"
+
+send_once "$REFUSAL"
+wait_for "codex\.alloc\.refused.*sid=$P P1 .*how=(turn|peerbus)" 30 || fail "the root turn refusal was not seen"
+echo "==> waiting for the confirmed refusal to move the pane"
+wait_for "codex\.auto_switch.*sid=$P from=P1 to=P2 .*mode=live .*decision=switch" 180 \
   || fail "the allocation never switched the pane"
-ok "the allocation's move went through the switch: $(grep -aE "codex\.auto_switch.*sid=$P " "$APPLOG" | tail -1 | grep -oE 'to=P1.*')"
-wait_for "switch\.start.*pane $P: thread $T .*codex-profile-2 → .*codex-profile-1" 30 \
-  || fail "the switch did not start from P2's home to P1's on thread $T"
+ok "the allocation's move went through the switch: $(grep -aE "codex\.auto_switch.*sid=$P " "$APPLOG" | tail -1 | grep -oE 'to=P2.*')"
+wait_for "switch\.start.*pane $P: thread $T .*codex-profile-1 → .*codex-profile-2" 30 \
+  || fail "the switch did not start from P1's home to P2's on thread $T"
 binds() { grep -acE "peerbus\.bind.*sid=$P[[:space:]].*thread=$T" "$APPLOG"; }
 for (( i = 0; i < 240; i++ )); do (( $(binds) >= 2 )) && break; sleep 0.5; done
 (( $(binds) >= 2 )) || fail "the pane did not come back on thread $T"
 ok "the pane came back on the same thread $T"
 
 loaded() { rpc "$1" thread/loaded/list '{}' | field "'$T' in r['result']['data']"; }
-[[ "$(loaded "$H1")" == True ]] || fail "P1's daemon does not have thread $T loaded"
-[[ "$(loaded "$H2")" == False ]] || fail "P2's daemon still has thread $T loaded"
-if [[ -f "$H2/queue_1.sqlite" ]]; then
-  q="$(/usr/bin/sqlite3 -readonly "$H2/queue_1.sqlite" "select count(*) from queued_items where thread_id = '$T';")"
-  [[ "$q" == 0 ]] || fail "P2's home holds $q queued items for thread $T"
+[[ "$(loaded "$H2")" == True ]] || fail "P2's daemon does not have thread $T loaded"
+[[ "$(loaded "$H1")" == False ]] || fail "P1's daemon still has thread $T loaded"
+if [[ -f "$H1/queue_1.sqlite" ]]; then
+  q="$(/usr/bin/sqlite3 -readonly "$H1/queue_1.sqlite" "select count(*) from queued_items where thread_id = '$T';")"
+  [[ "$q" == 0 ]] || fail "P1's home holds $q queued items for thread $T"
 fi
-ok "the thread is loaded in P1's home, and P2's has neither it nor mail queued for it"
+ok "the thread is loaded in P2's home, and P1's has neither it nor mail queued for it"
 
-wait_for "peerbus\.move\.goal_set.*sid=$P([[:space:]]|$)" 60 || fail "the goal was not set in P1's home"
-got="$(rpc "$H1" thread/goal/get "{\"threadId\":\"$T\"}" | field 'r["result"]["goal"]["objective"]')"
-[[ "$got" == "$GOAL" ]] || fail "P1's home reads the goal as $got"
-ok "P1's home has the same goal"
+wait_for "peerbus\.move\.goal_set.*sid=$P([[:space:]]|$)" 60 || fail "the goal was not set in P2's home"
+got="$(rpc "$H2" thread/goal/get "{\"threadId\":\"$T\"}" | field 'r["result"]["goal"]["objective"]')"
+[[ "$got" == "$GOAL" ]] || fail "P2's home reads the goal as $got"
+ok "P2's home has the same goal"
 
 wait_for "peerbus\.move\.go_on.*sid=$P([[:space:]]|$)" 60 || fail "the session was not told to go on"
 for (( i = 0; i < 60; i++ )); do grep -qF AUTO-SWITCH-GO-ON "$SB/model-requests.log" 2>/dev/null && break; sleep 0.5; done

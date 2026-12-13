@@ -108,6 +108,7 @@ impl AllocPass {
                 profile,
                 started_at: (s.codex.start_us / 1_000_000) as i64,
                 rollout,
+                bound: view.is_some(),
                 idle: view.is_some_and(|v| v.idle),
                 helper: roles.is_helper(s.sid),
                 restricted: s.model.as_deref().is_some_and(|m| m.to_ascii_lowercase().contains("spark")),

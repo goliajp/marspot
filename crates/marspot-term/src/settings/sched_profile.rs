@@ -128,8 +128,10 @@ pub struct SchedSettings {
     pub credits: SchedCredits,
     /// `codex.allocation`: whether a codex pane the shared allocation
     /// would move is switched (`live`), only recorded as it would be
-    /// (`dryrun`, the default) or neither (`off`).
+    /// (`dryrun`) or neither (`off`). The default simulates forecast
+    /// moves and acts on confirmed refusals.
     pub codex: AgentAllocation,
+    codex_explicit: bool,
     /// `sched.value_moves`, see the module note.
     pub value_moves: AgentAllocation,
     pub overrides: Vec<(String, f64)>,
@@ -141,7 +143,17 @@ pub struct SchedSettings {
 
 impl Default for SchedSettings {
     fn default() -> Self {
-        Self { profile: SchedProfile::default(), credits: SchedCredits::default(), codex: AgentAllocation::DryRun, value_moves: AgentAllocation::DryRun, overrides: Vec::new(), ladder_max: None, gate_rollback: None }
+        Self { profile: SchedProfile::default(), credits: SchedCredits::default(), codex: AgentAllocation::DryRun, codex_explicit: false, value_moves: AgentAllocation::DryRun, overrides: Vec::new(), ladder_max: None, gate_rollback: None }
+    }
+}
+
+impl SchedSettings {
+    pub fn codex_move_mode(&self, refused: bool) -> AgentAllocation {
+        if !self.codex_explicit && self.codex == AgentAllocation::DryRun && refused {
+            AgentAllocation::Live
+        } else {
+            self.codex
+        }
     }
 }
 
@@ -168,6 +180,7 @@ pub(super) fn parse_key(s: &mut Settings, key: &str, v: &str) -> bool {
     }
     if key == "codex.allocation" {
         s.sched.codex = AgentAllocation::parse(v);
+        s.sched.codex_explicit = true;
         return true;
     }
     if key == "sched.value_moves" {
@@ -264,17 +277,23 @@ mod tests {
         assert_eq!(acts, [SchedCredits::Last, SchedCredits::Hold, SchedCredits::Last, SchedCredits::Free], "a written choice is kept");
     }
 
-    /// Codex's automatic switch is rehearsed unless the file says
-    /// `live` or `off`, and a rewrite keeps the word.
+    /// Defaults act on a confirmed refusal, while an explicit choice
+    /// applies to every planned move and survives a settings rewrite.
     #[test]
     fn codex_allocation_is_a_dry_run_unless_written_live_or_off() {
-        assert_eq!(Settings::default().sched.codex, AgentAllocation::DryRun);
+        let body = render(&Settings::default(), "");
+        assert!(!body.contains("codex.allocation"));
+        let defaults = parse(&body).sched;
+        assert_eq!(defaults.codex_move_mode(false), AgentAllocation::DryRun);
+        assert_eq!(defaults.codex_move_mode(true), AgentAllocation::Live);
         for (word, want) in [("live", AgentAllocation::Live), ("DryRun", AgentAllocation::DryRun), ("off", AgentAllocation::Off), ("on", AgentAllocation::Off)] {
             let body = format!("codex.allocation = {word}\n");
             let s = parse(&body);
             assert_eq!(s.sched.codex, want, "{word}");
             assert!(s.sched.overrides.is_empty(), "not a numeric override");
-            assert_eq!(parse(&render(&s, &body)).sched.codex, want, "{word} after a rewrite");
+            let rewritten = parse(&render(&s, &body));
+            assert_eq!(rewritten.sched.codex_move_mode(false), want, "{word} after a rewrite");
+            assert_eq!(rewritten.sched.codex_move_mode(true), want, "{word} after a refusal");
         }
         assert_eq!(value_of(&parse("codex.allocation = live\n"), "codex.allocation"), "live");
     }

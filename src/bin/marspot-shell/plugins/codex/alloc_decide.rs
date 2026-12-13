@@ -45,6 +45,7 @@ struct Pane<'a> {
     known: bool,
     /// Refused since its last good turn, after its codex started.
     refused: bool,
+    confirmed_refused_at: Option<i64>,
     /// Its account's week is used up and its use is paid from credits;
     /// read for the plan line and the notice only, its load still counts.
     on_credits: bool,
@@ -116,7 +117,8 @@ pub(super) fn decide(a: &mut CodexAlloc, snap: &Snapshot, log: &mut Log) -> Vec<
             a.sched.decide("codex", s.panes[i].p.sid, x, Rule::Bands, to, s.now);
         }
         if let Some((t, why)) = to {
-            wanting.push(Want { sid: s.panes[i].p.sid, from: s.panes[i].p.profile, to: t, why: why.word() });
+            let pane = &s.panes[i];
+            wanting.push(Want { sid: pane.p.sid, from: pane.p.profile, to: t, why: why.word(), refused_at: pane.confirmed_refused_at });
         }
         moves.push(to.map(|(t, why)| format!("{}→P{t}({})", s.panes[i].p.sid, why.word())));
         if s.panes[i].on_credits {
@@ -145,8 +147,11 @@ fn panes_of<'a>(a: &CodexAlloc, snap: &'a Snapshot) -> Vec<Pane<'a>> {
             let (f, n, known) = a.used.get(&p.sid).map_or(default_rate(class), |u| u.rate_or_default(now, class));
             let l = a.last.get(&p.sid);
             let refused = a.refusals.get(&p.sid).is_some_and(|r| r.at >= p.started_at && l.and_then(|l| l.done_at).is_none_or(|d| d < r.at));
+            let confirmed_refused_at = l.and_then(|l| {
+                l.confirmed_refused_at.filter(|at| *at >= p.started_at && l.done_at.is_none_or(|d| d < *at))
+            });
             let on_credits = accts.iter().any(|c| c.profile == p.profile && c.leave_reason(now).is_some());
-            Pane { p, f, n, known, refused, on_credits }
+            Pane { p, f, n, known, refused: refused || confirmed_refused_at.is_some(), confirmed_refused_at, on_credits }
         })
         .collect()
 }
@@ -161,7 +166,7 @@ fn key_of(a: &CodexAlloc, snap: &Snapshot, panes: &[Pane]) -> u64 {
         a.limits.get(&ac.profile).map(|(at, used, renews)| (*at, used.to_bits(), *renews)).hash(&mut h);
     }
     for x in panes {
-        (x.p.sid, x.p.profile, x.p.idle, x.p.helper, x.p.restricted, x.refused, x.f.to_bits(), x.n.to_bits(), x.known, x.on_credits).hash(&mut h);
+        (x.p.sid, x.p.profile, x.p.idle, x.p.helper, x.p.restricted, x.refused, x.confirmed_refused_at, x.f.to_bits(), x.n.to_bits(), x.known, x.on_credits).hash(&mut h);
     }
     h.finish()
 }
