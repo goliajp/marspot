@@ -34,6 +34,13 @@ uint32_t mr_native_follow(MarspotRemoteClient *, double now_ms, uint8_t follow,
                           const uint8_t *session, size_t len, uint8_t has_cursor,
                           uint64_t epoch, uint64_t rev);
 
+// Read a page before a message sequence or expand one message in full.
+// Pass a nonempty conversation ID. The reply carries the request ID back.
+uint32_t mr_native_read_before(MarspotRemoteClient *, double now_ms, const uint8_t *session,
+                               size_t len, uint64_t request, uint64_t before, uint32_t limit);
+uint32_t mr_native_expand(MarspotRemoteClient *, double now_ms, const uint8_t *session,
+                          size_t len, uint64_t request, uint64_t sequence);
+
 // Input is one frame without the length prefix. Output is UTF-8 JSON, or empty
 // at the end of a stream.
 uint32_t mr_native_receive(MarspotRemoteClient *, double now_ms, const uint8_t *, size_t);

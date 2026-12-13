@@ -412,7 +412,9 @@ dependencies = [
  "grpcx-wt",
  "libc",
  "marspot-remote",
+ "marspot-remote-client",
  "marspot-remote-proto",
+ "ring",
 ]
 
 [[package]]

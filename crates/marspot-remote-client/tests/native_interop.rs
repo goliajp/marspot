@@ -114,6 +114,28 @@ fn native_client_subscribes_and_receives_a_pane_snapshot() {
         }
     );
 
+    let name = b"session-123";
+    assert_eq!(
+        unsafe { mr_native_read_before(handle.0, 0.0, name.as_ptr(), name.len(), 7, 0, 25) },
+        0
+    );
+    let mut page = handle.output();
+    assert_eq!(
+        proto::decode(opener.open(&mut page[8..]).unwrap()).unwrap().unwrap().0,
+        Msg::ConvoRead { req: 7, session: "session-123".into(), before: Some(0), limit: 25, expand: None }
+    );
+    assert_eq!(unsafe { mr_native_expand(handle.0, 0.0, name.as_ptr(), name.len(), 8, 19) }, 0);
+    let mut expand = handle.output();
+    assert_eq!(
+        proto::decode(opener.open(&mut expand[8..]).unwrap()).unwrap().unwrap().0,
+        Msg::ConvoRead { req: 8, session: "session-123".into(), before: None, limit: 1, expand: Some(19) }
+    );
+    assert_eq!(
+        unsafe { mr_native_expand(handle.0, 0.0, ptr::null(), 0, 8, 19) },
+        Error::Malformed as u32
+    );
+    assert!(handle.output().is_empty());
+
     let (stream, mut sealer) = studio.next_sealer().unwrap();
     let message = Msg::PanesSnapshot {
         cursor: Cursor { epoch: 7, rev: 9 },

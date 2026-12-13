@@ -1,0 +1,115 @@
+import CryptoKit
+import Foundation
+import LocalAuthentication
+import Security
+
+/// A paired device's stable ID and its Secure Enclave signing key.
+public struct DeviceKey: Sendable {
+    public let id: UUID
+    public let publicKey: Data
+    private let sealedKey: Data
+
+    /// Call during pairing. A new ID always gets its own Keychain entry.
+    public static func create() throws -> Self {
+        var error: Unmanaged<CFError>?
+        guard let access = SecAccessControlCreateWithFlags(
+            nil, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,
+            [.privateKeyUsage, .biometryCurrentSet], &error
+        ) else {
+            if let error { throw error.takeRetainedValue() }
+            throw DeviceKeyError.accessControl
+        }
+
+        let key = try SecureEnclave.P256.Signing.PrivateKey(
+            compactRepresentable: false, accessControl: access
+        )
+        let device = Self(id: UUID(), key: key)
+        var item = query(id: device.id)
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly
+        item[kSecValueData as String] = device.sealedKey
+        let status = SecItemAdd(item as CFDictionary, nil)
+        guard status == errSecSuccess else { throw DeviceKeyError.keychain(status) }
+        return device
+    }
+
+    /// Load the key previously registered with the studio under this ID.
+    public static func load(id: UUID) throws -> Self {
+        var item = query(id: id)
+        item[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(item as CFDictionary, &result)
+        guard status == errSecSuccess else { throw DeviceKeyError.keychain(status) }
+        guard let sealedKey = result as? Data else { throw DeviceKeyError.keychainData }
+
+        let context = LAContext()
+        context.interactionNotAllowed = true
+        defer { context.invalidate() }
+        let key = try SecureEnclave.P256.Signing.PrivateKey(
+            dataRepresentation: sealedKey, authenticationContext: context
+        )
+        return Self(id: id, key: key)
+    }
+
+    /// Remove this key after unpairing or abandoning enrollment.
+    public static func remove(id: UUID) throws {
+        let status = SecItemDelete(query(id: id) as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw DeviceKeyError.keychain(status)
+        }
+    }
+
+    func sign(_ challenge: Data) async throws -> Data {
+        // the Secure Enclave can block on the biometric prompt
+        let signing = Task.detached {
+            try Task.checkCancellation()
+            let context = LAContext()
+            context.localizedReason = String(localized: "Unlock Marspot")
+            context.localizedFallbackTitle = ""
+            context.touchIDAuthenticationAllowableReuseDuration = 0
+            defer { context.invalidate() }
+            let key = try SecureEnclave.P256.Signing.PrivateKey(
+                dataRepresentation: sealedKey, authenticationContext: context
+            )
+            // the message overload hashes the challenge with SHA-256 and
+            // rawRepresentation encodes the required fixed-width r || s
+            return try key.signature(for: challenge).rawRepresentation
+        }
+        return try await withTaskCancellationHandler {
+            try await signing.value
+        } onCancel: {
+            signing.cancel()
+        }
+    }
+
+    private init(id: UUID, key: SecureEnclave.P256.Signing.PrivateKey) {
+        self.id = id
+        // the Secure Enclave wraps the key and binds it to this device
+        sealedKey = key.dataRepresentation
+        publicKey = key.publicKey.x963Representation
+    }
+
+    private static func query(id: UUID) -> [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "com.marspot.remote-device",
+            kSecAttrAccount as String: id.uuidString,
+        ]
+    }
+}
+
+private enum DeviceKeyError: LocalizedError {
+    case accessControl
+    case keychain(OSStatus)
+    case keychainData
+
+    var errorDescription: String? {
+        switch self {
+        case .accessControl:
+            "Marspot could not configure biometric access to the device key"
+        case .keychain(let status):
+            "Marspot could not access the device key in Keychain (\(status))"
+        case .keychainData:
+            "Keychain returned an invalid Marspot device key"
+        }
+    }
+}
