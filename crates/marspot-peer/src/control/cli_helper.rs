@@ -146,6 +146,7 @@ fn start_lines(v: &Value) -> Vec<String> {
     )];
     out.extend(v.get("stop_at").and_then(Value::i64).map(|p| format!("stops at {p}% of its model on that account")));
     out.extend(v.str_at("thread_id").map(|id| format!("thread {id}")));
+    out.extend(v.str_at("startup_warning").map(str::to_string));
     out.extend(v.str_at("resumed").map(|c| format!("goes on with conversation {c}")));
     out.extend(v.get("launched").and_then(|l| Some(format!("effort {} ({})", l.str_at("effort")?, l.str_at("effort_from").unwrap_or("-")))));
     out.extend(v.str_at("role").map(|r| format!("role: {r}")));

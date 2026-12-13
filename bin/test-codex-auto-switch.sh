@@ -23,6 +23,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/bin/_dev-sandbox.sh"
 source "$ROOT/bin/_codex-standin.sh"
+source "$ROOT/bin/_e2e-standin-login.sh"
 
 # short: codex puts unix sockets under its home
 SB="$(dev_tmp marspot-cxa)"
@@ -99,6 +100,7 @@ mkdir -p "$SHARED/sessions" "$SHARED/thread-writer-locks"
 for n in 1 2; do
   H="$HOME/.codex-profile-$n"
   mkdir -p "$H"
+  standin_login codex "$H" || fail "P$n did not register its sandbox login"
   ln -s "$SHARED/sessions" "$H/sessions"
   ln -s "$SHARED/thread-writer-locks" "$H/thread-writer-locks"
   cat > "$H/config.toml" <<EOF
@@ -234,9 +236,9 @@ ok "the start by hand held the pane until its first turn ended"
 mkdir -p "$MARSPOT_STATE_DIR/usage"
 NOW="$(date +%s)"
 GEN="$(date -u +%Y-%m-%dT%H:%M:%S+00:00)"
-row() { # n, status, used
-  printf '{"name":"Codex %s","email":"cx%s@example.invalid","status":"%s","utilization_5h":null,"utilization_7d":%s,"reset_5h":null,"reset_7d":%s,"model_limits":[]}' \
-    "$1" "$1" "$2" "$3" "$(( NOW + 40 * 3600 ))"
+row() { # n, status, used, optional simulated credit balance
+  printf '{"name":"Codex %s","email":"cx%s@example.invalid","status":"%s","utilization_5h":null,"utilization_7d":%s,"reset_5h":null,"reset_7d":%s,"model_limits":[],"credits":{"enabled":true,"balance":%s,"spend":"auto"}}' \
+    "$1" "$1" "$2" "$3" "$(( NOW + 40 * 3600 ))" "${4:-0}"
 }
 printf '{"generated_at":"%s","accounts":[%s,%s]}\n' "$GEN" "$(row 1 allowed 0.2)" "$(row 2 rejected 1.0)" \
   > "$MARSPOT_STATE_DIR/usage/codex-usage.json"
@@ -272,4 +274,19 @@ for (( i = 0; i < 60; i++ )); do grep -qF AUTO-SWITCH-GO-ON "$SB/model-requests.
 grep -qF AUTO-SWITCH-GO-ON "$SB/model-requests.log" || fail "the go-on never reached the session's next turn"
 ok "the session was told to go on through its inbox, and ran a turn on it"
 
-echo "PASS — the allocation moved a codex pane off a refused account onto the same thread in another home, goal and all"
+GEN="$(date -u +%Y-%m-%dT%H:%M:%S+00:00)"
+printf '{"generated_at":"%s","accounts":[%s,%s]}\n' "$GEN" "$(row 1 rejected 1.0)" "$(row 2 rejected 1.0 12)" \
+  > "$MARSPOT_STATE_DIR/usage/codex-usage.json"
+HELPER="$("$PEER_BIN" helper start --json --agent codex --parent "$P" --cwd "$SB/proj" --effort medium "Say HELPER-CREDIT-FALLBACK")" \
+  || fail "the helper could not use the stand-in credit balance: $HELPER"
+read -r helper_sid helper_thread < <(python3 -c '
+import json, sys
+row = json.load(sys.stdin)["result"]
+assert row["account"] == "P2" and "credits" in row["placement"], row
+print(row["id"], row["thread_id"])
+' <<<"$HELPER")
+[[ -n "$helper_sid" && -n "$helper_thread" ]] || fail "the helper did not launch in the stand-in credit wallet: $HELPER"
+"$PEER_BIN" helper stop "$helper_sid" >/dev/null || fail "could not stop the helper started on the simulated credits"
+ok "the helper went to P2's simulated credits after both weekly plans were exhausted"
+
+echo "PASS — the allocation moved a codex pane onto the same thread in another home and placed a helper on credits"

@@ -22,7 +22,10 @@ const uint8_t *mr_native_output(const MarspotRemoteClient *client, size_t *len);
 // pairing key (32 bytes), device public key (65 bytes) and device ID.
 // Step 2 takes the X25519 shared secret (32 bytes) and message 2. It gives
 // the challenge to sign. Step 3 takes its P-256 signature (64 bytes, r || s).
-// A failed handshake must restart at step 1.
+// To reconnect after receiving the authenticated protocol hello, keep the
+// same handle and begin on a fresh transport at step 4, which takes a fresh
+// ephemeral public key and nonce (32 bytes each). Step 5 has the same input
+// as step 2 and returns message 3 directly. The resume ticket stays in memory.
 uint32_t mr_native_handshake(MarspotRemoteClient *, uint32_t step, const uint8_t *, size_t);
 
 // Send operations return one or more frames, each with a big-endian u32 length.

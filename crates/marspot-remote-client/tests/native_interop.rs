@@ -3,7 +3,7 @@
 mod common;
 
 use common::{DEVICE, SEED, Table, config, device_key, dh, fresh, identity, sign};
-use grpcx_crypto::e2e::Responder;
+use grpcx_crypto::e2e::{DeviceKey, Devices, LaunchRecord, Responder, Secret32, Session, Verified};
 use marspot_remote_client::{Error, native::*};
 use marspot_remote_proto::{self as proto, Coll, Cursor, Msg};
 use ring::signature::KeyPair;
@@ -177,4 +177,66 @@ fn null_handle_reports_empty_output() {
     let result = unsafe { mr_native_output(ptr::null(), len.as_mut_ptr()) };
     assert!(result.is_null());
     assert_eq!(unsafe { len.assume_init() }, 0);
+}
+
+struct KnownLaunch(LaunchRecord);
+
+impl Devices for KnownLaunch {
+    fn device(&self, _: &[u8]) -> Option<DeviceKey> {
+        None
+    }
+
+    fn launch(&self, id: &[u8; 16]) -> Option<LaunchRecord> {
+        (id == &self.0.resume_id).then(|| LaunchRecord {
+            device_id: self.0.device_id.clone(),
+            resume_id: self.0.resume_id,
+            key: Secret32::from_bytes(*self.0.key.expose()),
+        })
+    }
+}
+
+fn studio_hello(studio: &mut Session) -> Vec<u8> {
+    let (id, mut sealer) = studio.next_sealer().unwrap();
+    let mut plain = Vec::new();
+    proto::encode(&Msg::Hello { min_compat: proto::MIN_COMPAT, current: proto::CURRENT }, &mut plain);
+    let mut frame = id.to_be_bytes().to_vec();
+    sealer.seal(&plain, &mut frame).unwrap();
+    frame
+}
+
+#[test]
+fn native_client_resumes_a_confirmed_launch_twice_with_fresh_channel_keys() {
+    let device = device_key();
+    let table = Table(DEVICE.to_vec(), device.public_key().as_ref().try_into().unwrap());
+    let cfg = config(SEED);
+    let handle = Handle::new();
+    let (secret, nonce) = fresh();
+    let full = [identity().as_slice(), &nonce.ephemeral, &nonce.nonce, &[0], &DEVICE].concat();
+    let msg1 = handle.handshake(1, &full).unwrap();
+    let (responder, msg2) = Responder::accept(&cfg, &msg1).unwrap();
+    let challenge = handle.handshake(2, &[dh(secret, &msg2).as_slice(), &msg2].concat()).unwrap();
+    let msg3 = handle.handshake(3, &sign(&device, &challenge.try_into().unwrap())).unwrap();
+    let mut done = responder.finish(&cfg, &table, &msg3).unwrap();
+    let record = KnownLaunch(done.launch);
+    let receive = |frame: &[u8]| unsafe { mr_native_receive(handle.0, 0.0, frame.as_ptr(), frame.len()) };
+    let mut previous = studio_hello(&mut done.session);
+    assert_eq!(receive(&previous), 0);
+    assert_eq!(handle.handshake(4, &[]), Err(Error::Malformed as u32));
+    assert_eq!(unsafe { mr_native_say_hello(handle.0, 0.0) }, Error::State as u32);
+
+    for _ in 0..2 {
+        let (secret, nonce) = fresh();
+        let resume = [nonce.ephemeral, nonce.nonce].concat();
+        assert_eq!(Handle::new().handshake(4, &resume), Err(Error::State as u32));
+        let msg1 = handle.handshake(4, &resume).unwrap();
+        let (responder, msg2) = Responder::accept(&cfg, &msg1).unwrap();
+        let msg3 = handle.handshake(5, &[dh(secret, &msg2).as_slice(), &msg2].concat()).unwrap();
+        let mut done = responder.finish(&cfg, &record, &msg3).unwrap();
+        assert!(matches!(done.verified, Verified::Resumed { device_id } if device_id == DEVICE));
+        let new = studio_hello(&mut done.session);
+        assert_ne!(new, previous, "the same hello uses fresh traffic keys");
+        assert_eq!(receive(&new), 0);
+        assert_eq!(receive(&previous), Error::Replay as u32);
+        previous = new;
+    }
 }

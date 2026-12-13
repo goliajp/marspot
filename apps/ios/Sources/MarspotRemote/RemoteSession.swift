@@ -43,6 +43,8 @@ public final class RemoteSession {
     private let core: NativeCore
     private let link: any RemoteLink
     private var isClosed = false
+    private var resuming = false
+    private var resumed = false
     var onClose: ((Error?) -> Void)?
 
     private init(core: NativeCore, link: any RemoteLink) {
@@ -70,11 +72,7 @@ public final class RemoteSession {
             try await link.send(core.finish(signature))
             let session = RemoteSession(core: core, link: link)
             ownedSession = session
-            try await session.sendFrames(core.sayHello())
-            let hello = try await session.nextMessage()
-            guard let hello, try JSONDecoder().decode(MessageKind.self, from: hello).t == "hello" else {
-                throw RemoteError.malformedStudioHello
-            }
+            try await session.confirmStudio()
             return session
         } catch {
             if let ownedSession { ownedSession.close() } else { link.close() }
@@ -82,21 +80,63 @@ public final class RemoteSession {
         }
     }
 
+    /// Reconnect a closed session over a new relay call within this app launch.
+    /// The new session owns the link and starts with no active subscriptions.
+    public func resume(over link: any RemoteLink) async throws -> RemoteSession {
+        guard isClosed, !resuming, !resumed else {
+            link.close()
+            throw RemoteError.cannotResume
+        }
+        resuming = true
+        defer { resuming = false }
+        let session = RemoteSession(core: core, link: link)
+        do {
+            let ephemeral = Curve25519.KeyAgreement.PrivateKey()
+            let start = ephemeral.publicKey.rawRepresentation + (try Self.nonce())
+            try await link.send(core.beginResume(start))
+            var input = try Self.agreementInput(ephemeral, reply: await link.next())
+            do {
+                defer { input.resetBytes(in: input.indices) }
+                try await link.send(core.finishResume(input))
+            }
+            try await session.confirmStudio()
+            try Task.checkCancellation()
+            resumed = true
+            return session
+        } catch {
+            session.close()
+            throw error
+        }
+    }
+
     public func follow(_ feed: RemoteFeed, from cursor: RemoteCursor? = nil) async throws {
+        guard !isClosed else { throw RemoteError.sessionClosed }
         try await sendFrames(core.follow(feed, cursor: cursor))
     }
 
     public func unfollow(_ feed: RemoteFeed) async throws {
+        guard !isClosed else { throw RemoteError.sessionClosed }
         try await sendFrames(core.unfollow(feed))
     }
 
     /// The next decrypted JSON message, or nil for an end-of-stream record.
     public func nextMessage() async throws -> Data? {
+        guard !isClosed else { throw RemoteError.sessionClosed }
         do {
-            return try core.receive(await link.next())
+            let frame = try await link.next()
+            guard !isClosed else { throw RemoteError.sessionClosed }
+            return try core.receive(frame)
         } catch {
             if !(error is CancellationError) { end(error) }
             throw error
+        }
+    }
+
+    private func confirmStudio() async throws {
+        try await sendFrames(core.sayHello())
+        let hello = try await nextMessage()
+        guard let hello, try JSONDecoder().decode(MessageKind.self, from: hello).t == "hello" else {
+            throw RemoteError.malformedStudioHello
         }
     }
 

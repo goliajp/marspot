@@ -39,6 +39,9 @@ required to use the device key.
   `ColdStartView` to present the connected content and hide it while the scene is
   inactive. The connected content can follow panes and conversations and read
   the core's decoded JSON messages.
+- After a disconnect in the same app process, keep the closed `RemoteSession`
+  and call `resume(over:)` with a fresh relay call for the same studio. The
+  method authenticates with the process's launch ticket and returns a new session.
+  Reopen the desired subscriptions on that session.
 
-The package has no runnable app. Relay integration and in-process session
-resumption require the mobile transport and shared core support.
+The host app supplies the relay transport and decides when to reconnect.

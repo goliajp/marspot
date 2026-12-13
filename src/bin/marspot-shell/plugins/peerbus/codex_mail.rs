@@ -105,6 +105,7 @@ impl Worker {
             b.turns.prompt(turn, item);
             if let Some((id, opened)) = b.turns.item(turn, item) {
                 b.turns.fallback.started(&id, turn);
+                crate::plugins::helpers::confirm_submission(sid, &b.thread, std::iter::once(id.clone()));
                 self.codex_turn_started(sid, turn, std::slice::from_ref(&id), opened);
             }
             return;
