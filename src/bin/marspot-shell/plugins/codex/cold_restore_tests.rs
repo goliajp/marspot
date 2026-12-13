@@ -88,6 +88,7 @@ fn a_new_shell_gets_its_codex_thread_back_under_the_home_it_ran_on() {
     }
     let labels = host.submitted.lock().unwrap()[0].1.clone();
     let at = |l: &str| labels.iter().position(|x| *x == l).unwrap_or_else(|| panic!("{l} in {labels:?}"));
+    assert!(at("confirm_thread") < at("untouched"), "check live claims before the final input check: {labels:?}");
     assert_eq!(at("untouched") + 1, at("resume"), "checked right before the line: {labels:?}");
     assert!(at("resume") < at("first_frame"), "{labels:?}");
     let logged = host.logged.lock().unwrap().clone();
