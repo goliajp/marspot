@@ -1,5 +1,15 @@
 use super::*;
 
+#[test]
+fn a_codex_rollout_found_by_directory_needs_a_matching_live_identity() {
+    assert!(!source_agrees(None, Some("old"), None, None));
+    assert!(!source_agrees(None, Some("old"), Some("new"), None));
+    assert!(!source_agrees(Some("old"), Some("old"), Some("old"), Some(false)));
+    assert!(source_agrees(None, Some("old"), Some("old"), None));
+    assert!(source_agrees(None, Some("old"), None, Some(true)));
+    assert!(source_agrees(Some("old"), None, None, None));
+}
+
 fn switched() -> transcript::Switch {
     transcript::Switch { at: "11/10 18:09".into(), left: "has exited".into(), stopped: true }
 }
