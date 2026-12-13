@@ -118,7 +118,9 @@ impl CodexPlugin {
     /// longer owe anything.
     pub(super) fn note_threads(&mut self, host: &dyn PluginHost, obs: &Observation, bound: &[Bound], with_codex: &IdSet<u64>) {
         let shell = |sid: u64| obs.session(sid).and_then(|s| s.shell);
-        let mut dirty = false;
+        let mut dirty = record::retire_rejected(&mut self.cold.rows, &mut self.cold.previous, |row| {
+            self.panes.get(&row.sid).is_some_and(|pane| !peerbus::claim_agrees(row.sid, pane.codex, &row.thread))
+        });
         let helpers = (!bound.is_empty()).then(|| crate::plugins::claudecode::with_helpers::HelperRoles::of_observation(obs));
         let mut open = HashSet::new();
         let duplicated: HashSet<&str> = bound.iter().map(|b| b.thread.as_str()).filter(|t| !open.insert(*t)).collect();

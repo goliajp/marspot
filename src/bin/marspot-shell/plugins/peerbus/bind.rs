@@ -819,7 +819,8 @@ mod tests {
         let out = assign(std::slice::from_ref(&survivor), &Default::default(), &Default::default());
         assert_eq!(out[&2], Err(Unbound::NoThread));
         let process = marspot_proc::ProcId { pid: 2, start_us: 3 };
-        let claims = marspot_term::id_hash::IdMap::from_iter([(2, (process, claimed_thread(&survivor).unwrap().to_string()))]);
+        let claim = super::super::views::Claim { codex: process, thread: claimed_thread(&survivor).unwrap().to_string(), from_title: true };
+        let claims = marspot_term::id_hash::IdMap::from_iter([(2, claim)]);
         assert!(super::super::views::claims_thread(&claims, 1, T1), "the old pane must not cold-resume the survivor's conversation");
         assert!(!super::super::views::claims_thread(&claims, 2, T1));
         assert!(!super::super::views::claims_thread(&claims, 1, T2));

@@ -18,6 +18,18 @@ fn previous_threads_round_trip_without_becoming_automatic_restore_candidates() {
     assert_eq!(decode_previous(&saved), [history(481, 1), history(611, 4), history(611, 5), history(611, 6), history(611, 7)]);
 }
 
+#[test]
+fn a_conversation_disproved_by_the_live_title_is_manual_only_after_restart() {
+    let wrong = row(611, 1);
+    let unaffected = row(481, 1);
+    let mut current = vec![wrong.clone(), unaffected.clone()];
+    let mut previous = Vec::new();
+    assert!(retire_rejected(&mut current, &mut previous, |row| row.sid == 611));
+    let saved = encode_with_previous(&current, &previous);
+    assert_eq!(decode(&saved), [unaffected]);
+    assert_eq!(decode_previous(&saved), [wrong]);
+}
+
 const THREAD: &str = "01a133f4-8e7b-7331-9630-9c40ff4b467f";
 
 fn thread(n: u64) -> String {

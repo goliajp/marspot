@@ -90,6 +90,18 @@ pub(super) fn preserve_displaced(current: &[LastThread], previous: &mut Vec<Last
     }
 }
 
+pub(super) fn retire_rejected(current: &mut Vec<LastThread>, previous: &mut Vec<LastThread>, rejected: impl Fn(&LastThread) -> bool) -> bool {
+    let before = current.len();
+    current.retain(|row| {
+        if rejected(row) {
+            remember(previous, row.clone());
+            return false;
+        }
+        true
+    });
+    current.len() != before
+}
+
 /// The rows of `text`; a row with a field that could not go on a
 /// command line is dropped, since every field ends up on one.
 pub(super) fn decode(text: &str) -> Vec<LastThread> {
