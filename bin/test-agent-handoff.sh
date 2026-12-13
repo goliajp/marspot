@@ -12,7 +12,7 @@
 # Neither real CLI is in the chain.  They would sign into the user's
 # accounts and end their sessions.  Stand-ins take their place and do
 # what this depends on them doing: say which session they are on
-# (claude's `sessions/<pid>.json`), write their history in each CLI's
+# (Claude's `sessions/<pid>.json` and Codex's terminal title), write their history in each CLI's
 # own shape, and record every line they are given.
 #
 # What is asserted, per switch:
@@ -175,6 +175,8 @@ int main(int argc, char **argv) {
         fprintf(h, "{\\"type\\":\\"turn_context\\",\\"payload\\":{\\"cwd\\":\\"%s\\",\\"model\\":\\"stub\\"}}\\n", cwd);
         fclose(h);
     }
+    // Codex publishes its active thread in the terminal title.
+    if (!claude) printf("\\033]0;handoff | %.29s...\\007", id);
     // A first frame's worth of output: the switch waits for kilobytes
     // before it counts the screen as drawn.
     for (int i = 0; i < 60; i++) printf("%s stand-in ready, session %s ..........\\n", name, id);
@@ -344,6 +346,12 @@ send "second ask about the tests"
 wait_file "input agent=codex pid=$X1_PID text=second ask" 10 || fail "codex never got the second ask"
 wait_for "codex\.codex\.badge\.changed.*sid=$SID" 30 \
   || fail "the codex plugin never bound the pane"
+for (( i = 0; i < 150; i++ )); do
+  grep -Fq "${X_ID:0:29}" "$MARSPOT_STATE_DIR/plugins/codex/titles.tsv" 2>/dev/null && break
+  sleep 0.2
+done
+grep -Fq "${X_ID:0:29}" "$MARSPOT_STATE_DIR/plugins/codex/titles.tsv" \
+  || fail "the Codex title never confirmed session $X_ID"
 
 # ── 3. → claude (resume) ──────────────────────────────────────────
 echo "==> hand off back to claude P1"
