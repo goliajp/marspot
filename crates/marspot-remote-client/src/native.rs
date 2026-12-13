@@ -7,11 +7,16 @@ use marspot_remote_proto::{self as proto, Coll, Cursor, Msg};
 
 use crate::{Client, Error, bridge};
 
+#[path = "native_pairing.rs"]
+mod pairing;
+pub use pairing::mr_native_pairing_offer;
+
 /// A handle is used by one caller at a time. It owns its output buffer.
 #[derive(Default)]
 pub struct RemoteClient {
     client: Client,
     output: Vec<u8>,
+    pairing: Option<pairing::Offer>,
 }
 
 #[unsafe(no_mangle)]
@@ -81,19 +86,22 @@ pub unsafe extern "C" fn mr_native_handshake(
     // SAFETY: input and the handle follow the caller contract above
     unsafe {
         with_input(client, input, len, |client, input| {
+            let pairing = client.pairing.take();
+            let state = &mut client.client;
             let result = match step {
-                1 => bridge::start(client, input),
-                2 => bridge::hello(client, input),
-                3 => bridge::finish(client, input),
-                4 => resume_start(client, input),
-                5 => resume_hello(client, input),
+                1 => bridge::start(state, input),
+                2 => bridge::hello(state, input),
+                3 => bridge::finish(state, input),
+                4 => resume_start(state, input),
+                5 => resume_hello(state, input),
+                6 => pairing.ok_or(Error::State).and_then(|offer| offer.start(state, input)),
                 _ => Err(Error::Malformed),
             };
             if result.is_err() {
                 if matches!(step, 4 | 5) {
-                    client.disconnect();
+                    state.disconnect();
                 } else {
-                    *client = Client::default();
+                    *state = Client::default();
                 }
             }
             result
@@ -116,21 +124,22 @@ unsafe fn with_input(
     client: *mut RemoteClient,
     input: *const u8,
     len: usize,
-    operation: impl FnOnce(&mut Client, &[u8]) -> Result<Vec<u8>, Error>,
+    operation: impl FnOnce(&mut RemoteClient, &[u8]) -> Result<Vec<u8>, Error>,
 ) -> u32 {
     // SAFETY: the caller gives exclusive access to the handle
     let Some(client) = (unsafe { client.as_mut() }) else {
         return Error::Malformed as u32;
     };
     let result = if len == 0 {
-        operation(&mut client.client, &[])
+        operation(client, &[])
     } else if input.is_null() || len > isize::MAX as usize {
         client.client = Client::default();
+        client.pairing = None;
         Err(Error::Malformed)
     } else {
         // SAFETY: the caller owns len readable, non-aliasing bytes
         let input = unsafe { slice::from_raw_parts(input, len) };
-        operation(&mut client.client, input)
+        operation(client, input)
     };
     store(client, result)
 }
@@ -144,7 +153,7 @@ pub unsafe extern "C" fn mr_native_say_hello(client: *mut RemoteClient, now_ms: 
     unsafe {
         with_input(client, ptr::null(), 0, |client, _| {
             bridge::send(
-                client,
+                &mut client.client,
                 now_ms,
                 &Msg::Hello {
                     min_compat: proto::MIN_COMPAT,
@@ -189,7 +198,7 @@ pub unsafe extern "C" fn mr_native_follow(
             } else {
                 Msg::Unsubscribe { coll, session }
             };
-            bridge::send(client, now_ms, &message)
+            bridge::send(&mut client.client, now_ms, &message)
         })
     }
 }
@@ -210,7 +219,7 @@ pub unsafe extern "C" fn mr_native_read_before(
     // SAFETY: the session and handle follow the caller contract above
     unsafe {
         with_input(client, session, len, |client, input| {
-            convo_read(client, now_ms, input, request, Some(before), limit, None)
+            convo_read(&mut client.client, now_ms, input, request, Some(before), limit, None)
         })
     }
 }
@@ -230,7 +239,7 @@ pub unsafe extern "C" fn mr_native_expand(
     // SAFETY: the session and handle follow the caller contract above
     unsafe {
         with_input(client, session, len, |client, input| {
-            convo_read(client, now_ms, input, request, None, 1, Some(sequence))
+            convo_read(&mut client.client, now_ms, input, request, None, 1, Some(sequence))
         })
     }
 }
@@ -268,7 +277,7 @@ pub unsafe extern "C" fn mr_native_receive(
     // SAFETY: input and the handle follow the caller contract above
     unsafe {
         with_input(client, input, len, |client, bytes| {
-            bridge::recv(client, now_ms, &mut bytes.to_vec())
+            bridge::recv(&mut client.client, now_ms, &mut bytes.to_vec())
         })
     }
 }

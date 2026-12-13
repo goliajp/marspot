@@ -3,9 +3,9 @@
 mod common;
 
 use common::{DEVICE, SEED, Table, config, device_key, dh, fresh, identity, sign};
-use grpcx_crypto::e2e::{DeviceKey, Devices, LaunchRecord, Responder, Secret32, Session, Verified};
+use grpcx_crypto::e2e::{DeviceKey, Devices, LaunchRecord, PairingOffer, Responder, Secret32, Session, Verified};
 use marspot_remote_client::{Error, native::*};
-use marspot_remote_proto::{self as proto, Coll, Cursor, Msg};
+use marspot_remote_proto::{self as proto, Coll, Cursor, Msg, pairing::Pairing};
 use ring::signature::KeyPair;
 use std::mem::MaybeUninit;
 use std::ptr;
@@ -43,6 +43,57 @@ impl Handle {
 impl Drop for Handle {
     fn drop(&mut self) {
         unsafe { mr_native_free(self.0) };
+    }
+}
+
+const OFFER_KEY: [u8; 32] = [42; 32];
+
+fn offer(relay: &str) -> String {
+    Pairing { relay: relay.into(), route: [2; 16], identity: identity(), key: OFFER_KEY, expires: 1_900_000_000, web_key: vec![3; 32] }.encode()
+}
+
+fn pairing_offer(handle: &Handle, code: &str, unix_ms: f64) -> u32 {
+    // SAFETY: the handle is live and the code bytes remain readable throughout the call
+    unsafe { mr_native_pairing_offer(handle.0, unix_ms, code.as_ptr(), code.len()) }
+}
+
+#[test]
+fn native_pairing_code_opens_a_real_pairing_handshake() {
+    let handle = Handle::new();
+    let relay = "[::1]:4433";
+    assert_eq!(pairing_offer(&handle, &offer(relay), 1_900_000_000_000.0), 0);
+    assert_eq!(handle.output(), [&[2; 16][..], &identity(), relay.as_bytes()].concat());
+
+    let device = device_key();
+    let public = device.public_key().as_ref();
+    let (secret, fresh) = fresh();
+    let input = [fresh.ephemeral.as_slice(), &fresh.nonce, public, &DEVICE].concat();
+    let msg1 = handle.handshake(6, &input).unwrap();
+    let mut cfg = config(SEED);
+    cfg.pairing = Some(PairingOffer::new(Secret32::from_bytes(OFFER_KEY)));
+    let (responder, msg2) = Responder::accept(&cfg, &msg1).unwrap();
+    let challenge = handle.handshake(2, &[dh(secret, &msg2).as_slice(), &msg2].concat()).unwrap();
+    let msg3 = handle.handshake(3, &sign(&device, &challenge.try_into().unwrap())).unwrap();
+    let admission = responder.finish(&cfg, &Table(Vec::new(), [0; 65]), &msg3).unwrap();
+    assert!(matches!(admission.verified, Verified::Paired { device_id, key }
+        if device_id == DEVICE && key.public_key.as_slice() == public));
+    assert_eq!(handle.handshake(6, &input), Err(Error::State as u32));
+}
+
+#[test]
+fn invalid_or_expired_pairing_input_clears_the_old_offer() {
+    let handle = Handle::new();
+    let code = offer("remote.example:4433");
+    for (bad, now, error) in [
+        (offer("host/path:4433"), 0.0, Error::Malformed),
+        (offer("remote.example:0"), 0.0, Error::Malformed),
+        (code.clone(), 1_900_000_000_001.0, Error::PairingExpired),
+        ("mp1.invalid".into(), 0.0, Error::Malformed),
+    ] {
+        assert_eq!(pairing_offer(&handle, &code, 0.0), 0);
+        assert_eq!(pairing_offer(&handle, &bad, now), error as u32);
+        assert!(handle.output().is_empty());
+        assert_eq!(handle.handshake(6, &[]), Err(Error::State as u32));
     }
 }
 

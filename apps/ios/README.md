@@ -26,10 +26,11 @@ required to use the device key.
 
 ## Connect
 
-- During pairing, create a `DeviceKey` and pass the pairing offer's key and
-  pinned studio identity to `RemoteSession.connect`. Keep the device ID and
-  studio configuration for future launches. Call `DeviceKey.remove` if enrollment
-  is abandoned or the device is unpaired.
+- During pairing, create a `DeviceKey` and pass it with the code from Studio to
+  `RemoteSession.pair(code:device:openLink:)`. Open the relay call using the
+  supplied relay address and route. Once pairing succeeds, keep the returned
+  studio configuration and the device ID for future launches. Call
+  `DeviceKey.remove` if enrollment is abandoned or the device is unpaired.
 - On a paired cold start, load the key by ID and open the relay call for the
   stored route. Pass the pinned studio identity and device key to
   `RemoteSession.connect`. The link carries one complete Marspot message per

@@ -17,6 +17,12 @@ void mr_native_free(MarspotRemoteClient *client);
 // Operations return zero on success. Copy output before the next operation.
 const uint8_t *mr_native_output(const MarspotRemoteClient *client, size_t *len);
 
+// Input is the UTF-8 pairing code. The wall clock is Unix milliseconds.
+// Output is the route (16 bytes), the studio identity (32 bytes), and the
+// UTF-8 relay authority (host:port). Status 14 means the offer expired.
+// The core keeps the key until the next handshake step or handle release.
+uint32_t mr_native_pairing_offer(MarspotRemoteClient *, double unix_ms, const uint8_t *, size_t);
+
 // Step 1 takes the host identity, device ephemeral public key, and nonce
 // (32 bytes each), followed by mode 0 and the device ID, or mode 1, the
 // pairing key (32 bytes), device public key (65 bytes) and device ID.
@@ -26,6 +32,8 @@ const uint8_t *mr_native_output(const MarspotRemoteClient *client, size_t *len);
 // same handle and begin on a fresh transport at step 4, which takes a fresh
 // ephemeral public key and nonce (32 bytes each). Step 5 has the same input
 // as step 2 and returns message 3 directly. The resume ticket stays in memory.
+// Step 6 consumes a decoded pairing offer to start the handshake. It takes the
+// ephemeral public key (32 bytes), nonce (32), device public key (65) and ID.
 uint32_t mr_native_handshake(MarspotRemoteClient *, uint32_t step, const uint8_t *, size_t);
 
 // Send operations return one or more frames, each with a big-endian u32 length.

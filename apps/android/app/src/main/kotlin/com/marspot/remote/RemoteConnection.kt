@@ -24,6 +24,14 @@ internal data class ConnectionRequest(
     val openTransport: suspend () -> RemoteTransport,
 )
 
+internal class PairingRequest(
+    val deviceId: ByteArray,
+    val deviceKeyAlias: String,
+    val openTransport: suspend (StudioEndpoint) -> RemoteTransport,
+)
+
+internal class PairedConnection(val studio: StudioEndpoint, val connection: RemoteConnection)
+
 internal class RemoteConnection private constructor(
     private val client: RemoteClient,
     private val transport: RemoteTransport,
@@ -85,18 +93,63 @@ internal class RemoteConnection private constructor(
             keys: DeviceKeyStore,
             signer: BiometricSigner,
             onClose: (RemoteConnection) -> Unit,
-        ): RemoteConnection {
+        ): RemoteConnection = open(
+            RemoteClient(),
+            request.openTransport,
+            { challenge -> signer.sign(request.deviceKeyAlias, challenge) },
+            onClose,
+        ) { client, ephemeral, nonce ->
+            val input = handshakeInput(request, keys, ephemeral, nonce)
+            try {
+                client.start(input)
+            } finally {
+                input.fill(0)
+            }
+        }
+
+        /** Pair using a Studio code and an Android Keystore key created for enrollment. */
+        suspend fun pair(
+            code: String,
+            request: PairingRequest,
+            keys: DeviceKeyStore,
+            signer: BiometricSigner,
+            onClose: (RemoteConnection) -> Unit,
+        ): PairedConnection {
             val client = RemoteClient()
+            val studio = try {
+                client.pairingOffer(code)
+            } catch (error: Exception) {
+                client.close()
+                throw error
+            }
+            val connection = open(
+                client,
+                { request.openTransport(studio) },
+                { challenge -> signer.sign(request.deviceKeyAlias, challenge) },
+                onClose,
+            ) { core, ephemeral, nonce ->
+                core.startPairing(ephemeral + nonce + keys.publicKey(request.deviceKeyAlias) + request.deviceId)
+            }
+            return PairedConnection(studio, connection)
+        }
+
+        private suspend fun open(
+            client: RemoteClient,
+            openTransport: suspend () -> RemoteTransport,
+            sign: suspend (ByteArray) -> ByteArray,
+            onClose: (RemoteConnection) -> Unit,
+            begin: (RemoteClient, ByteArray, ByteArray) -> ByteArray,
+        ): RemoteConnection {
             val transport = try {
-                request.openTransport()
+                openTransport()
             } catch (error: Exception) {
                 client.close()
                 throw error
             }
             var isOpen = false
             try {
-                val challenge = startHandshake(client, transport, request, keys)
-                val signature = signer.sign(request.deviceKeyAlias, challenge)
+                val challenge = startHandshake(client, transport, begin)
+                val signature = sign(challenge)
                 transport.send(client.finish(signature))
                 for (frame in client.sayHello()) transport.send(frame)
                 val hello = receiveMessage(client, transport)
@@ -125,18 +178,11 @@ internal class RemoteConnection private constructor(
         private suspend fun startHandshake(
             client: RemoteClient,
             transport: RemoteTransport,
-            request: ConnectionRequest,
-            keys: DeviceKeyStore,
+            begin: (RemoteClient, ByteArray, ByteArray) -> ByteArray,
         ): ByteArray {
             val ephemeral = X25519()
             val nonce = ByteArray(32).also { SecureRandom().nextBytes(it) }
-            val start = handshakeInput(request, keys, ephemeral.publicKey, nonce)
-            val message1 = try {
-                client.start(start)
-            } finally {
-                start.fill(0)
-            }
-            transport.send(message1)
+            transport.send(begin(client, ephemeral.publicKey, nonce))
 
             val message2 = transport.receive()
             // keep the responder ephemeral offset in sync with the wire handshake header

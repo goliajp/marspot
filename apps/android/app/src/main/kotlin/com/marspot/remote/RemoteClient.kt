@@ -5,6 +5,8 @@ import java.nio.ByteBuffer
 
 internal class RemoteClientException(val status: Int) : Exception("Remote client error $status")
 
+internal class StudioEndpoint(val relay: String, val route: ByteArray, val identity: ByteArray)
+
 internal data class CollectionCursor(val epoch: ULong, val revision: ULong)
 
 /** Owns a connection's native state. Close it when its transport closes. */
@@ -13,6 +15,24 @@ internal class RemoteClient : AutoCloseable {
 
     @Synchronized
     fun start(input: ByteArray): ByteArray = RemoteJni.handshake(openHandle(), 1, input)
+
+    @Synchronized
+    fun pairingOffer(code: String): StudioEndpoint {
+        val bytes = code.encodeToByteArray()
+        val endpoint = try {
+            RemoteJni.pairingOffer(openHandle(), System.currentTimeMillis().toDouble(), bytes)
+        } finally {
+            bytes.fill(0)
+        }
+        return StudioEndpoint(
+            relay = endpoint.decodeToString(startIndex = 48),
+            route = endpoint.copyOfRange(0, 16),
+            identity = endpoint.copyOfRange(16, 48),
+        )
+    }
+
+    @Synchronized
+    fun startPairing(input: ByteArray): ByteArray = RemoteJni.handshake(openHandle(), 6, input)
 
     @Synchronized
     fun verifyStudio(input: ByteArray): ByteArray = RemoteJni.handshake(openHandle(), 2, input)
@@ -76,6 +96,7 @@ private object RemoteJni {
 
     external fun create(): Long
     external fun destroy(handle: Long)
+    external fun pairingOffer(handle: Long, unixMs: Double, code: ByteArray): ByteArray
     external fun handshake(handle: Long, step: Int, input: ByteArray): ByteArray
     external fun sayHello(handle: Long, nowMs: Double): ByteArray
     external fun follow(

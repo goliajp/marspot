@@ -18,6 +18,7 @@ use crate::relay::ROUTE_LEN;
 
 pub const PREFIX: &str = "mp1.";
 const VERSION: u8 = 1;
+const MAX_PAYLOAD: usize = 1 + ROUTE_LEN + 32 + 32 + 8 + 2 * (1 + u8::MAX as usize);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pairing {
@@ -46,7 +47,11 @@ impl Pairing {
     }
 
     pub fn decode(s: &str) -> Option<Pairing> {
-        let b = unb64url(s.trim().strip_prefix(PREFIX)?)?;
+        let encoded = s.trim().strip_prefix(PREFIX)?;
+        if encoded.len() > (4 * MAX_PAYLOAD).div_ceil(3) {
+            return None;
+        }
+        let b = unb64url(encoded)?;
         let (&v, mut rest) = b.split_first()?;
         if v != VERSION {
             return None;

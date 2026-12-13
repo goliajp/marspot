@@ -95,6 +95,20 @@ JNIEXPORT void JNICALL Java_com_marspot_remote_RemoteJni_destroy(
     mr_native_free((MarspotRemoteClient *)(intptr_t)handle);
 }
 
+JNIEXPORT jbyteArray JNICALL Java_com_marspot_remote_RemoteJni_pairingOffer(
+    JNIEnv *env, jobject self, jlong handle, jdouble unix_ms, jbyteArray code
+) {
+    (void)self;
+    Input input;
+    if (!copy_input(env, code, &input)) {
+        return NULL;
+    }
+    MarspotRemoteClient *client = (MarspotRemoteClient *)(intptr_t)handle;
+    uint32_t status = mr_native_pairing_offer(client, unix_ms, input.bytes, (size_t)input.len);
+    release_input(input);
+    return copy_output(env, client, status);
+}
+
 JNIEXPORT jbyteArray JNICALL Java_com_marspot_remote_RemoteJni_handshake(
     JNIEnv *env, jobject self, jlong handle, jint step, jbyteArray bytes
 ) {

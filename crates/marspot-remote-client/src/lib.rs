@@ -39,4 +39,5 @@ pub enum Error {
     /// A step out of order (a message before the handshake, say).
     State = 12,
     Internal = 13,
+    PairingExpired = 14,
 }

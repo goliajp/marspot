@@ -1,8 +1,10 @@
 package com.marspot.remote
 
+import android.util.Base64
 import android.view.WindowManager
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.nio.ByteBuffer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -37,6 +39,36 @@ class AndroidRuntimeTest {
             val error = assertThrows(RemoteClientException::class.java) { client.verifyStudio(ByteArray(1)) }
             assertNotEquals(0, error.status)
             assertArrayEquals(nonce, hello.copyOfRange(38, 70))
+        }
+    }
+
+    @Test
+    fun jniDecodesPairingMetadataAndStartsPairing() {
+        val route = ByteArray(16) { 2 }
+        val identity = ByteArray(32) { 3 }
+        val relay = "remote.example:4433"
+        val address = relay.encodeToByteArray()
+        fun offer(expires: Long): String {
+            val payload = ByteBuffer.allocate(91 + address.size)
+                .put(1.toByte()).put(route).put(identity).put(ByteArray(32) { 42 })
+                .putLong(expires).put(0.toByte()).put(address.size.toByte()).put(address).array()
+            return "mp1." + Base64.encodeToString(payload, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+        }
+
+        RemoteClient().use { client ->
+            val studio = client.pairingOffer(offer(Long.MAX_VALUE))
+            assertEquals(relay, studio.relay)
+            assertArrayEquals(route, studio.route)
+            assertArrayEquals(identity, studio.identity)
+            val ephemeral = ByteArray(32) { it.toByte() }
+            val start = ephemeral + ByteArray(32) + ByteArray(65) + byteArrayOf(1)
+            val hello = client.startPairing(start)
+            assertEquals(1, hello[5].toInt())
+            assertArrayEquals(ephemeral, hello.copyOfRange(6, 38))
+
+            val error = assertThrows(RemoteClientException::class.java) { client.pairingOffer(offer(0)) }
+            assertEquals(14, error.status)
+            assertEquals(12, assertThrows(RemoteClientException::class.java) { client.startPairing(start) }.status)
         }
     }
 
