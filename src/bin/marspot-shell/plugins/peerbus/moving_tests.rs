@@ -182,6 +182,16 @@ fn a_message_while_moving_is_refused_and_never_reaches_the_old_home() {
 }
 
 #[test]
+fn a_delayed_end_does_not_cancel_the_current_process_switch() {
+    let mut r = rig();
+    assert!(matches!(r.verdict(), Verdict::Go { .. }));
+    let obsolete = marspot_proc::ProcId { start_us: r.codex.start_us - 1, ..r.codex };
+    r.w.on_move(moving::Ask::End { sid: SID, codex: obsolete });
+    assert!(r.w.moving(SID));
+    assert_eq!(r.w.moves.releases[&SID].codex, r.codex);
+}
+
+#[test]
 fn the_new_process_binds_unmarked_and_is_told_to_go_on() {
     let mut r = rig();
     assert!(matches!(r.verdict(), Verdict::Go { .. }));

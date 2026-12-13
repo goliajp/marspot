@@ -277,6 +277,11 @@ round_trip() { # pane, record line, tag, [notify]
   (( $(seen "$1" "$tag") > 0 )) || fail "$tag never showed on pane $1"
 }
 
+if [[ "${MARSPOT_PEERBUS_IDENTITY_CASE:-0}" == 1 ]]; then
+  source "$ROOT/bin/_peerbus_identity.sh"
+  exit 0
+fi
+
 # ── 1. reopened in the same pane ──────────────────────────────────
 shell_ready "$P1"; shell_ready "$P2"
 send_once "$P1" "cd $SB/proj && codex"

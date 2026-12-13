@@ -10,6 +10,10 @@ impl CodexPlugin {
             host.log(LogLevel::Warn, "handoff.no_codex", &format!("pane {sid}: no codex to hand off from"));
             return;
         };
+        if crate::plugins::peerbus::identity_conflict(sid, pane.codex) {
+            host.log(LogLevel::Warn, "handoff.identity_conflict", &format!("pane {sid}: codex thread is shared or from another project"));
+            return;
+        }
         let Some((_, dir)) = handoff::profiles(to).into_iter().find(|(p, _)| *p == n) else {
             host.log(LogLevel::Warn, "handoff.profile_gone", &format!("{} profile {n} no longer exists", to.key()));
             return;

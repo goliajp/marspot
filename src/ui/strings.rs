@@ -264,6 +264,7 @@ pub enum Msg {
     BadgeCodexStillLoaded,
     BadgeCodexSwitchFailed,
     BadgeCodexContinuationUnconfirmed,
+    BadgeCodexIdentityConflict,
     // Settings — the interface language.  A language is named in itself,
     // whatever language the rest is in
     Language,

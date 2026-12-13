@@ -224,6 +224,7 @@ fn text(m: Msg) -> &'static str {
         Msg::BadgeCodexStillLoaded => "⚠ old account kept the session, not switched",
         Msg::BadgeCodexSwitchFailed => "⚠ account switch did not complete",
         Msg::BadgeCodexContinuationUnconfirmed => "⚠ session opened, continuation unconfirmed",
+        Msg::BadgeCodexIdentityConflict => "⚠ conversation identity conflict, automatic routing paused",
 
         Msg::Language => "Language",
         Msg::CostLanguage => "applies at once to Marspot's own panels and menus",

@@ -276,6 +276,7 @@ impl Worker {
         self.reconcile_config();
         self.serve();
         self.teardown();
+        super::views::publish_conflicts(IdMap::default());
         super::publish_threads(IdMap::default());
     }
 

@@ -300,6 +300,9 @@ impl CodexPlugin {
         if self.switches.moves.get(&sid).is_some_and(|m| m.by == By::Menu && !m.started) {
             return format!("{badge} {}", t(Msg::BadgeCodexSwitching));
         }
+        if self.panes.get(&sid).is_some_and(|p| crate::plugins::peerbus::identity_conflict(sid, p.codex)) {
+            return format!("{badge} {}", t(Msg::BadgeCodexIdentityConflict));
+        }
         let now = Instant::now();
         if let Some((why, _)) = self.switches.hints.get(&sid).filter(|(_, until)| *until > now) {
             return format!("{badge} {}", t(*why));
