@@ -108,6 +108,8 @@ for (( i = 0; i < 40; i++ )); do records | grep -qF "$HSOCK" || break; sleep 0.5
 records | grep -qF "$HSOCK" && fail "the helper's record stayed after it was stopped"
 ok "stopping the helper removed its record"
 
+source "$ROOT/bin/_peerbus_helper_recovery.sh"
+
 send_once "$P2" "/quit"
 for (( i = 0; i < 40; i++ )); do record_of_pane "$P2" >/dev/null || break; sleep 0.5; done
 record_of_pane "$P2" >/dev/null && fail "the parent's record stayed after it quit"

@@ -99,13 +99,13 @@ class Thread:
         return {"type": "active", "activeFlags": []} if self.status == "active" else {"type": self.status}
 
     # ── input ─────────────────────────────────────────────────────
-    def enqueue(self, texts, client_id):
+    def enqueue(self, texts, client_id, before_work=None):
         with self.d.mu:
             self.queue.append((texts, client_id))
             if self.running:
                 return
             self.running = True
-        threading.Thread(target=self._work, daemon=True).start()
+        threading.Thread(target=self._work, args=(before_work,), daemon=True).start()
 
     def steer(self, p):
         with self.d.mu:
@@ -120,7 +120,9 @@ class Thread:
             self.rollout.message(i.get("role", "user"), text, None)
 
     # ── turns ─────────────────────────────────────────────────────
-    def _work(self):
+    def _work(self, before_work):
+        if before_work:
+            before_work()
         while True:
             with self.d.mu:
                 if not self.queue:

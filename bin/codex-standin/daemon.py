@@ -113,11 +113,29 @@ class Daemon:
 
     def _answer(self, c, m):
         method, p = m["method"], m.get("params") or {}
+        fault_dir = os.environ.get("CODEX_STANDIN_FAULT_DIR")
+        if fault_dir and method == "thread/start" and os.path.isfile(os.path.join(fault_dir, "hold-start")):
+            self._hold_fault(os.path.join(fault_dir, "hold-start"))
+        if fault_dir and method == "thread/queue/add":
+            pause = os.path.join(fault_dir, "hold-first-task")
+            client = p.get("clientUserMessageId", "")
+            text = [i.get("text", "") for i in p["input"] if i.get("type") == "text"]
+            if os.path.isfile(pause) and any("PEERBUS-FIRST-TASK-RECEIPT" in item for item in text):
+                self.loaded(p["threadId"]).enqueue(text, client, lambda: self._hold_fault(pause))
+                with open(os.path.join(fault_dir, "accepted"), "a") as f:
+                    f.write(client + "\n")
+                return
         try:
             out = {"jsonrpc": "2.0", "id": m["id"], "result": self.handle(c, method, p)}
         except th.Refused as e:
             out = {"jsonrpc": "2.0", "id": m["id"], "error": {"code": -32600, "message": str(e)}}
         c.send(out)
+
+    @staticmethod
+    def _hold_fault(path):
+        deadline = time.monotonic() + 90
+        while os.path.isfile(path) and time.monotonic() < deadline:
+            time.sleep(0.05)
 
     # ── notifications ─────────────────────────────────────────────
     def broadcast(self, method, params, only=None):
