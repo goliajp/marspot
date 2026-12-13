@@ -82,7 +82,12 @@ impl Worker {
             procs.insert(w.sid, (w.codex, w.argv.clone()));
         }
         super::views::publish_claims(panes.iter().filter_map(|pane| {
-            Some((pane.sid, (procs[&pane.sid].0, bind::claimed_thread(pane)?.to_string())))
+            let claim = super::views::Claim {
+                codex: procs[&pane.sid].0,
+                thread: bind::claimed_thread(pane)?.to_string(),
+                from_title: bind::owned_title(pane).is_some(),
+            };
+            Some((pane.sid, claim))
         }).collect());
 
         let homes: HashSet<PathBuf> = panes.iter().map(|p| p.home.clone()).collect();

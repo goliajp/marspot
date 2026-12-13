@@ -35,7 +35,13 @@ pub(crate) struct ThreadView {
 
 static THREADS: Published<IdMap<u64, ThreadView>> = Published::new();
 static CONFLICTS: Published<IdMap<u64, (ProcId, String)>> = Published::new();
-static CLAIMS: Published<IdMap<u64, (ProcId, String)>> = Published::new();
+static CLAIMS: Published<IdMap<u64, Claim>> = Published::new();
+
+pub(super) struct Claim {
+    pub(super) codex: ProcId,
+    pub(super) thread: String,
+    pub(super) from_title: bool,
+}
 
 /// The current process has a competing thread owner or a mismatched project.
 pub(crate) fn identity_conflict(sid: u64, codex: ProcId) -> bool {
@@ -55,11 +61,11 @@ pub(crate) fn thread_claimed_elsewhere(sid: u64, thread: &str) -> bool {
         || threads().iter().any(|(other, view)| *other != sid && view.thread == thread)
 }
 
-pub(super) fn claims_thread(panes: &IdMap<u64, (ProcId, String)>, sid: u64, thread: &str) -> bool {
-    panes.iter().any(|(other, (_, claim))| *other != sid && thread.starts_with(claim))
+pub(super) fn claims_thread(panes: &IdMap<u64, Claim>, sid: u64, thread: &str) -> bool {
+    panes.iter().any(|(other, claim)| *other != sid && thread.starts_with(&claim.thread))
 }
 
-pub(super) fn publish_claims(claims: IdMap<u64, (ProcId, String)>) {
+pub(super) fn publish_claims(claims: IdMap<u64, Claim>) {
     CLAIMS.publish(claims);
 }
 
@@ -75,8 +81,8 @@ pub(crate) fn same_thread(sid: u64, codex: ProcId, home: &Path, thread: &str) ->
         && threads().get(&sid).is_some_and(|v| v.codex == codex && v.home == home && v.thread == thread)
 }
 
-fn agrees_with_claim(claims: &IdMap<u64, (ProcId, String)>, sid: u64, codex: ProcId, thread: &str) -> bool {
-    claims.get(&sid).is_none_or(|(owner, claim)| *owner != codex || thread.starts_with(claim))
+fn agrees_with_claim(claims: &IdMap<u64, Claim>, sid: u64, codex: ProcId, thread: &str) -> bool {
+    claims.get(&sid).filter(|c| c.from_title && c.codex == codex).is_none_or(|c| thread.starts_with(&c.thread))
 }
 
 pub(super) fn publish_conflicts(conflicts: IdMap<u64, (ProcId, String)>) {
@@ -142,12 +148,14 @@ mod tests {
     fn only_the_current_process_claim_can_veto_a_stale_conversation() {
         let codex = ProcId { pid: 12, start_us: 4 };
         let old = ProcId { start_us: 3, ..codex };
-        let claims = IdMap::from_iter([(7, (codex, "01a133f4-8e7b-7331-9630-01234".into()))]);
+        let mut claims = IdMap::from_iter([(7, Claim { codex, thread: "01a133f4-8e7b-7331-9630-01234".into(), from_title: true })]);
         let shown = "01a133f4-8e7b-7331-9630-0123456789ab";
         let stale = "01a133f4-8e7b-7331-9630-000000000001";
         assert!(agrees_with_claim(&claims, 7, codex, shown));
         assert!(!agrees_with_claim(&claims, 7, codex, stale));
         assert!(agrees_with_claim(&claims, 7, old, stale));
         assert!(agrees_with_claim(&claims, 8, codex, stale));
+        claims.get_mut(&7).unwrap().from_title = false;
+        assert!(agrees_with_claim(&claims, 7, codex, stale), "startup argv cannot veto a later settled title");
     }
 }
