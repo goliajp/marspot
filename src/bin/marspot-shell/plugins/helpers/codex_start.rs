@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use marspot_proc::{ProcId, proc_id};
 
 use super::super::{Shared, table::Event};
-use crate::plugins::peerbus::{Conversation, conversation_of};
+use crate::plugins::peerbus::{Conversation, threads};
 
 pub(super) fn track_launch(script: &str) -> String {
     script.replacen('\n', "\nprintf '%s\\n' \"$$\" > \"${0%/*}/launch.pid\" || exit\n", 1)
@@ -55,8 +55,9 @@ impl Launch {
             }
             match self.process {
                 Process::Running(process) if proc_id(process.pid) == Some(process) => {
-                    if let Some(binding) = conversation_of(self.sid).filter(|b| b.agent == process) {
-                        return Some(binding);
+                    let view = threads();
+                    if let Some(binding) = view.get(&self.sid).filter(|b| b.codex == process) {
+                        return Some(Conversation { agent: process, id: binding.thread.clone() });
                     }
                 },
                 Process::Waiting => {}
