@@ -65,7 +65,11 @@ impl OpRunner {
             );
             return true;
         }
-        let screen = self.screen_since_line(sid, len);
+        // the note reads the same output the verdict did
+        let screen = match span {
+            Some((from, to)) => self.env.pane_screen_of_span(sid, from, to),
+            None => self.env.pane_screen(sid),
+        };
         let err = note(screen.as_deref());
         let seen = if up.is_none() {
             "the screen could not be read"

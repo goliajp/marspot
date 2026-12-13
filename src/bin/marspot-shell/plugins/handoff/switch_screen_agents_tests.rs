@@ -1,13 +1,14 @@
 //! Each agent's first screen, as recorded, read by the reader the guard
 //! before the paste uses: every agent at its input box passes it, and a
 //! question each asks on starting stops it.  Then whole handoffs to each
-//! agent over its recorded screen.
+//! agent over its recorded screen, and the note a question after long
+//! output leaves.
 
 use super::screen_tests::World;
 use super::*;
 use crate::plugins::pty_op::OpOutcome;
 use crate::plugins::pty_op::box_up;
-use crate::plugins::pty_op::tests::quiet_tests::dialog_drive::Then;
+use crate::plugins::pty_op::tests::quiet_tests::dialog_drive::{Question, Then};
 
 /// Codex 0.177 resuming a conversation on pane 481 (72 by 74), from the
 /// line to the screen the handover was pasted into; every letter and
@@ -98,4 +99,29 @@ fn handoff_screen_a_handoff_types_into_every_agent_at_its_input_box() {
         );
         drop(w.state);
     }
+}
+
+/// A question drawn after more output since the line than a held
+/// screen is rebuilt from for the dialog answerer: the note still names
+/// what the screen shows, read from the same output the guard read.
+#[test]
+fn handoff_screen_a_question_after_long_output_is_named_in_the_note() {
+    let w = World::new("long");
+    let long = || Question {
+        bytes: 70 * 1024,
+        ..Question::plain(
+            "A newer build is ready\n\n Restart now to use it?",
+            &["Restart now", "Later"],
+            1,
+            0,
+        )
+    };
+    let ran = w.run(Agent::Codex, move || vec![long()], Then::Settles);
+    let Some(OpOutcome::Failed { label, err, .. }) = &ran.outcome else {
+        panic!("{:?} {:?}", ran.outcome, ran.logs)
+    };
+    assert_eq!(*label, "box_before_paste", "{:?}", ran.logs);
+    assert!(err.contains("it shows no input box"), "{err}");
+    assert!(!err.contains("could not be read"), "{err}");
+    drop(w.state);
 }
