@@ -1,8 +1,11 @@
 //! Each agent's first screen, as recorded, read by the reader the guard
 //! before the paste uses: every agent at its input box passes it, and a
 //! question each asks on starting stops it.  Then whole handoffs to each
-//! agent over its recorded screen, and the note a question after long
-//! output leaves.
+//! agent over its recorded screen, a question that comes up after the
+//! paste stopping the Enter, and the note a question after long output
+//! leaves.
+
+use marspot::shell_proto::BusyEnd;
 
 use super::screen_tests::World;
 use super::*;
@@ -96,6 +99,41 @@ fn handoff_screen_a_handoff_types_into_every_agent_at_its_input_box() {
             2,
             "{to:?}: {:?}",
             ran.logs
+        );
+        drop(w.state);
+    }
+}
+
+/// A handoff whose agent puts a question up once the handover is
+/// pasted: the guard before the Enter stops the run, nothing is
+/// entered, and the pane is unlocked with a note.
+#[test]
+fn handoff_screen_a_question_after_the_paste_gets_no_enter() {
+    for to in [Agent::Claude, Agent::Codex] {
+        let w = World::new(&format!("on-paste-{}", to.key()));
+        let ran = w.run(to, Vec::new, Then::AsksOnPaste);
+        let Some(OpOutcome::Failed { label, err, .. }) = &ran.outcome else {
+            panic!("{to:?}: {:?} {:?}", ran.outcome, ran.logs)
+        };
+        assert_eq!(*label, "box_before_submit", "{to:?}: {:?}", ran.logs);
+        assert_eq!(
+            ran.pastes.len(),
+            1,
+            "{to:?}: the handover went in before the question"
+        );
+        assert!(
+            !ran.keys.contains(&b"\r".to_vec()),
+            "{to:?}: {:?}",
+            ran.keys
+        );
+        assert!(!ran.refused, "no Enter reached the question");
+        assert!(
+            err.contains("it shows no input box") && err.contains("the handover was not typed"),
+            "{err}"
+        );
+        assert_eq!(
+            ran.freed.as_ref().map(|f| (f.end, f.detail.as_str())),
+            Some((BusyEnd::Failed, err.as_str()))
         );
         drop(w.state);
     }

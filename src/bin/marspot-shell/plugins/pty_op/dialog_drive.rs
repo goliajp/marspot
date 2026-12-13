@@ -106,7 +106,13 @@ pub(in crate::plugins) enum Then {
     Ticks,
     /// Draws these bytes, recorded on a pane of this size, and goes still.
     Shows(&'static [u8], u16, u16),
+    /// Its input box up, it goes still; once something is pasted it asks
+    /// [`ON_PASTE`].
+    AsksOnPaste,
 }
+
+/// What a program that asks once something is pasted asks.
+const ON_PASTE: (&str, &[&str]) = ("Run the hook this message set off?", &["Yes", "No"]);
 
 const WITH_BOX: &str = "conversation\n────────────\n❯ \n────────────\n ✻ Working…\n";
 
@@ -226,7 +232,12 @@ impl Program {
                 self.repaint = 0;
                 bytes.len() as u64
             }
-            (None, Then::Shows(..)) => 0,
+            (None, Then::AsksOnPaste) if self.repaint > 0 => {
+                *screen.lock().unwrap() = Some(WITH_BOX.into());
+                self.repaint = 0;
+                40
+            }
+            (None, Then::Shows(..) | Then::AsksOnPaste) => 0,
             (None, _) if self.repaint < 100 => {
                 *screen.lock().unwrap() = Some("conversation\n".into());
                 self.repaint += 1;
@@ -309,6 +320,10 @@ pub(in crate::plugins) fn run_dialogs_at(
         p.take_due(ms);
         let pasted = state.pasted.lock().unwrap().clone();
         pastes.extend(pasted.into_iter().skip(pastes.len()).map(|t| (keys.len(), t)));
+        if p.then == Then::AsksOnPaste && !pastes.is_empty() && p.asks.is_empty() {
+            p.asks.push(Question::plain(ON_PASTE.0, ON_PASTE.1, 1, 0));
+            (p.then, p.repaint) = (Then::Settles, 1);
+        }
         // work on another thread takes real time
         if r.op.steps.get(r.at).is_some_and(|s| matches!(s.kind, StepKind::AwaitJob(_))) {
             std::thread::sleep(std::time::Duration::from_millis(1));
