@@ -355,12 +355,16 @@ send "second ask about the tests"
 wait_file "input agent=codex pid=$X1_PID text=second ask" 10 || fail "codex never got the second ask"
 wait_for "codex\.codex\.badge\.changed.*sid=$SID" 30 \
   || fail "the codex plugin never bound the pane"
+codex_title_seen() {
+  awk -F '\t' -v sid="$SID" -v pid="$X1_PID" -v prefix="${X_ID:0:29}" \
+    '$1 == sid && $2 == pid && $5 == prefix { seen = 1 } END { exit !seen }' \
+    "$MARSPOT_STATE_DIR/peerbus/titles.tsv" 2>/dev/null
+}
 for (( i = 0; i < 150; i++ )); do
-  grep -Fq "${X_ID:0:29}" "$MARSPOT_STATE_DIR/plugins/codex/titles.tsv" 2>/dev/null && break
+  codex_title_seen && break
   sleep 0.2
 done
-grep -Fq "${X_ID:0:29}" "$MARSPOT_STATE_DIR/plugins/codex/titles.tsv" \
-  || fail "the Codex title never confirmed session $X_ID"
+codex_title_seen || fail "the Codex title never confirmed session $X_ID"
 
 # ── 3. → claude (resume) ──────────────────────────────────────────
 echo "==> hand off back to claude P1"
