@@ -2,7 +2,6 @@ package com.marspot.remote
 
 import java.io.IOException
 import java.security.SecureRandom
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -32,26 +31,31 @@ internal class PairingRequest(
 
 internal class PairedConnection(val studio: StudioEndpoint, val connection: RemoteConnection)
 
+/**
+ * An authenticated connection. After a transport failure, the owner can
+ * resume the disconnected connection or close it to release the ticket.
+ */
 internal class RemoteConnection private constructor(
-    private val client: RemoteClient,
+    client: RemoteClient,
     private val transport: RemoteTransport,
     val firstMessage: String,
     private val onClose: (RemoteConnection) -> Unit,
 ) : AutoCloseable {
     private val writes = Mutex()
-    private val closed = AtomicBoolean()
+    private val lifetime = ConnectionLifetime(client, transport::close) { onClose(this) }
 
     suspend fun subscribe(session: String = "", cursor: CollectionCursor? = null) = writes.withLock {
-        send(client.subscribe(session, cursor))
+        send(lifetime.withActive { it.subscribe(session, cursor) })
     }
 
     suspend fun unsubscribe(session: String) = writes.withLock {
-        send(client.unsubscribe(session))
+        send(lifetime.withActive { it.unsubscribe(session) })
     }
 
     /** Call from the connection's single receive loop. */
     suspend fun receive(): String = try {
-        receiveMessage(client, transport)
+        lifetime.ensureActive()
+        receiveMessage(transport) { frame -> lifetime.withActive { it.receive(frame) } }
     } catch (error: IOException) {
         endWith(error)
     } catch (error: RemoteClientException) {
@@ -64,25 +68,47 @@ internal class RemoteConnection private constructor(
         } catch (error: IOException) {
             endWith(error)
         } catch (error: CancellationException) {
-            endWith(error)
+            try {
+                close()
+            } finally {
+                throw error
+            }
         }
     }
 
     private fun endWith(error: Exception): Nothing {
         try {
-            close()
+            disconnect()
         } finally {
             throw error
         }
     }
 
-    override fun close() {
-        if (!closed.compareAndSet(false, true)) return
-        try {
-            transport.close()
-        } finally {
-            client.close()
-            onClose(this)
+    /** End the old transport, keeping its authenticated launch for resume or close. */
+    fun disconnect() = lifetime.disconnect()
+
+    override fun close() = lifetime.close()
+
+    /**
+     * Transfer a disconnected connection's native state onto a fresh transport.
+     * This takes ownership of the fresh transport. A failed handshake releases
+     * the transferred state and requires a new authenticated open.
+     */
+    suspend fun resume(over: RemoteTransport): RemoteConnection {
+        require(over !== transport) { "Resume requires a fresh transport" }
+        val client = lifetime.takeForResume()
+        if (client == null) {
+            over.close()
+            throw IllegalStateException("The connection must be disconnected before resuming")
+        }
+
+        return establish(client, over, onClose) {
+            val proof = handshake(
+                client, over,
+                { core, ephemeral, nonce -> core.startResume(ephemeral + nonce) },
+                RemoteClient::finishResume,
+            )
+            over.send(proof)
         }
     }
 
@@ -146,13 +172,23 @@ internal class RemoteConnection private constructor(
                 client.close()
                 throw error
             }
+            return establish(client, transport, onClose) {
+                val challenge = handshake(client, transport, begin, RemoteClient::verifyStudio)
+                transport.send(client.finish(sign(challenge)))
+            }
+        }
+
+        private suspend fun establish(
+            client: RemoteClient,
+            transport: RemoteTransport,
+            onClose: (RemoteConnection) -> Unit,
+            authenticate: suspend () -> Unit,
+        ): RemoteConnection {
             var isOpen = false
             try {
-                val challenge = startHandshake(client, transport, begin)
-                val signature = sign(challenge)
-                transport.send(client.finish(signature))
+                authenticate()
                 for (frame in client.sayHello()) transport.send(frame)
-                val hello = receiveMessage(client, transport)
+                val hello = receiveMessage(transport, client::receive)
                 if (JSONObject(hello).optString("t") != "hello") throw IOException("Studio refused the protocol hello")
                 currentCoroutineContext().ensureActive()
                 val connection = RemoteConnection(client, transport, hello, onClose)
@@ -169,16 +205,20 @@ internal class RemoteConnection private constructor(
             }
         }
 
-        private suspend fun receiveMessage(client: RemoteClient, transport: RemoteTransport): String {
+        private suspend fun receiveMessage(
+            transport: RemoteTransport,
+            decode: (ByteArray) -> String?,
+        ): String {
             while (true) {
-                client.receive(transport.receive())?.let { return it }
+                decode(transport.receive())?.let { return it }
             }
         }
 
-        private suspend fun startHandshake(
+        private suspend fun handshake(
             client: RemoteClient,
             transport: RemoteTransport,
             begin: (RemoteClient, ByteArray, ByteArray) -> ByteArray,
+            verify: (RemoteClient, ByteArray) -> ByteArray,
         ): ByteArray {
             val ephemeral = X25519()
             val nonce = ByteArray(32).also { SecureRandom().nextBytes(it) }
@@ -193,7 +233,7 @@ internal class RemoteConnection private constructor(
             sharedSecret.fill(0)
             message2.copyInto(input, destinationOffset = 32)
             return try {
-                client.verifyStudio(input)
+                verify(client, input)
             } finally {
                 input.fill(0)
             }

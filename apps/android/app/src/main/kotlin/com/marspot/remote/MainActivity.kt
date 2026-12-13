@@ -34,6 +34,7 @@ class MarspotApplication : Application() {
 
     internal fun connectionClosed(ended: RemoteConnection) {
         mainExecutor.execute {
+            ended.close()
             if (connection === ended) {
                 connection = null
                 wasDisconnected = true
