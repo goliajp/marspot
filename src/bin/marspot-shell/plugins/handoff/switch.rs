@@ -21,6 +21,8 @@ use crate::plugins::{claudecode, codex, gemini, helpers, kimi, peerbus, pidtree}
 
 #[path = "switch_prepare.rs"]
 mod preparation;
+#[path = "switch_screen.rs"]
+mod screen;
 use preparation::{Outcome, codex_source_agrees, prepare};
 #[cfg(test)]
 use preparation::{history_of, prepare_in, source_agrees};
@@ -106,8 +108,9 @@ pub fn switch_op(sid: u64, leaving: Leaving, to: Agent, to_profile: u8, to_home:
     let flags = super::launch_flags::for_start(Some(sid), to, leaving.cwd.as_deref());
     let line = command_with(to, &to_home, resume.as_deref(), gemini_model.as_deref(), &flags.words())?;
 
-    // What the person was typing, carried across the switch.
+    let doc = ledger::doc_path(&dir, sid);
 
+    // What the person was typing, carried across the switch.
     let held = pty_op::Job::new();
 
     let job = pty_op::Job::new();
@@ -222,8 +225,12 @@ pub fn switch_op(sid: u64, leaving: Leaving, to: Agent, to_profile: u8, to_home:
             // Then make sure what drew is the agent, before typing at it.
             .step(Step::await_process(leaving.shell_pid, predicate).timeout(Duration::from_secs(5)))
             .step(Step::call(record_target).named("record_target"))
-            .step(Step::paste_job(job).skip_if_empty(2).named("hand_over"))
+            // nothing typed into a question: claude asking which account
+            // to go on as had Enter choose "Exit Claude Code"
+            .step(screen::at_box(to, doc.clone(), "box_before_paste"))
+            .step(Step::paste_job(job).skip_if_empty(3).named("hand_over"))
             .step(Step::settle(Duration::from_millis(300)).named("paste_settle"))
+            .step(screen::at_box(to, doc, "box_before_submit"))
             .step(Step::send(b"\r".to_vec()).named("submit"))
             .step(Step::call(commit).named("commit_ledger"))
             // The handover has gone; their half-written line comes
