@@ -304,7 +304,7 @@ mod profile_menu_tests {
         let quit = quit.expect("the running codex is asked to quit, then signalled");
         assert_eq!((quit.shell, quit.keys.as_slice(), quit.wait), (4200, &b"\x03\x03"[..], std::time::Duration::from_secs(10)));
         let busy = quit.busy.expect("a running turn skips the keys");
-        let view = |turn_running: bool| crate::plugins::peerbus::ThreadView { codex: pane(1).codex, home: "/h".into(), thread: THREAD.into(), idle: !turn_running, turn_running, ends: Default::default() };
+        let view = |turn_running: bool| crate::plugins::peerbus::ThreadView { codex: pane(1).codex, home: "/h".into(), thread: THREAD.into(), idle: !turn_running, turn_running, ends: Default::default(), resume_unconfirmed_until: None };
         crate::plugins::peerbus::publish_threads([(7, view(true))].into_iter().collect());
         assert!(busy(7, pane(1).codex) && !busy(8, pane(1).codex), "the pane's own thread, by session");
         crate::plugins::peerbus::publish_threads([(7, view(false))].into_iter().collect());

@@ -222,6 +222,8 @@ fn text(m: Msg) -> &'static str {
         Msg::BadgeCodexThreadUnknown => "⚠ conversation id not known, not switched (no new conversation started)",
         Msg::BadgeCodexWaitingRelease => "waiting for the old account to release the session (usually about a minute)",
         Msg::BadgeCodexStillLoaded => "⚠ old account kept the session, not switched",
+        Msg::BadgeCodexSwitchFailed => "⚠ account switch did not complete",
+        Msg::BadgeCodexContinuationUnconfirmed => "⚠ session opened, continuation unconfirmed",
 
         Msg::Language => "Language",
         Msg::CostLanguage => "applies at once to Marspot's own panels and menus",

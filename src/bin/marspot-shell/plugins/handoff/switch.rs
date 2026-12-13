@@ -161,10 +161,10 @@ fn prepare_in(
     let doc = ledger::doc_path(dir, sid);
     ledger::write_atomic(&doc, transcript::render(&x, continuing, switch).as_bytes())
         .map_err(|e| format!("{}: {e}", doc.display()))?;
-    let next_step = if leaving.go_on {
-        transcript::Next::Quota
-    } else if leaving.asked && matches!((leaving.agent, to), (Agent::Claude, Agent::Codex) | (Agent::Codex, Agent::Claude)) {
+    let next_step = if leaving.asked && matches!((leaving.agent, to), (Agent::Claude, Agent::Codex) | (Agent::Codex, Agent::Claude)) {
         transcript::Next::Manual
+    } else if leaving.go_on {
+        transcript::Next::Quota
     } else {
         transcript::Next::Wait
     };

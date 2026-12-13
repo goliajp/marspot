@@ -32,7 +32,7 @@ fn rule(w: &World, what: &str) -> bool {
 
 fn turn_running(w: &World) {
     let h = w.home.path().join(".codex-profile-2");
-    let v = ThreadView { codex: CODEX, home: h, thread: THREAD.into(), idle: false, turn_running: true, ends: Default::default() };
+    let v = ThreadView { codex: CODEX, home: h, thread: THREAD.into(), idle: false, turn_running: true, ends: Default::default(), resume_unconfirmed_until: None };
     publish_threads([(SID, v)].into_iter().collect());
 }
 

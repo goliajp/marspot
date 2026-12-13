@@ -79,7 +79,7 @@ fn world(argv: &[&str], bound: bool) -> World {
     let mut views = IdMap::default();
     if bound {
         let home1 = home.path().join(".codex-profile-1");
-        views.insert(SID, ThreadView { codex: CODEX, home: home1, thread: THREAD.into(), idle: true, turn_running: false, ends: Default::default() });
+        views.insert(SID, ThreadView { codex: CODEX, home: home1, thread: THREAD.into(), idle: true, turn_running: false, ends: Default::default(), resume_unconfirmed_until: None });
     }
     publish_threads(views);
     let asks = Listener::connect();
@@ -287,6 +287,15 @@ fn a_switch_op_that_did_not_finish_unmarks_the_pane() {
     let on_end = w.switched();
     on_end(&pty_op::OpOutcome::Done);
     assert_eq!(w.asks.next(), Some(Ask::Ready { sid: SID, codex: CODEX, effort: None }), "only after the composer is restored");
+}
+
+#[test]
+fn failing_to_open_the_target_reports_that_the_switch_did_not_complete() {
+    let mut w = world(&["codex"], true);
+    let on_end = w.switched();
+    on_end(&pty_op::OpOutcome::TimedOut { step: 9, label: "first_frame" });
+    w.plugin.follow_switches(&w.host);
+    assert_eq!(w.plugin.hint_for(SID), Some(Msg::BadgeCodexSwitchFailed));
 }
 
 #[test]

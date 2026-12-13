@@ -276,6 +276,7 @@ impl Worker {
             rate: Rate::default(),
             subs: Vec::new(),
             last_delivered: None,
+            resume_unconfirmed_until: None,
             turns: Default::default(),
             reconciled: false,
             recheck_at: None,

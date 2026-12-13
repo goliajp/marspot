@@ -3,6 +3,7 @@
 use marspot_term::id_hash::IdMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Instant;
 
 use marspot_peer::registry::Status;
 
@@ -27,6 +28,8 @@ pub(crate) struct ThreadView {
     pub turn_running: bool,
     /// How its last turns ended, as the daemon said.
     pub ends: TurnEnds,
+    /// The resumed thread may have received the continuation despite an RPC error.
+    pub resume_unconfirmed_until: Option<Instant>,
 }
 
 static THREADS: Published<IdMap<u64, ThreadView>> = Published::new();
@@ -70,7 +73,7 @@ impl Worker {
             .iter()
             .map(|(sid, b)| {
                 let idle = b.subscribed && b.record.status == Status::Idle && b.active_turn.is_none();
-                (*sid, ThreadView { codex: b.codex, home: b.home.clone(), thread: b.thread.clone(), idle, turn_running: b.active_turn.is_some(), ends: b.turns.ends.clone() })
+                (*sid, ThreadView { codex: b.codex, home: b.home.clone(), thread: b.thread.clone(), idle, turn_running: b.active_turn.is_some(), ends: b.turns.ends.clone(), resume_unconfirmed_until: b.resume_unconfirmed_until })
             })
             .collect();
         publish_threads(views);

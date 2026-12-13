@@ -51,14 +51,18 @@ pub(super) fn stop_thread(home: &Path, thread: Option<&str>) -> Result<Stopped, 
     let goal_paused = goal_is_active(&goal);
     if goal_paused {
         call("thread/goal/set", obj([id(), ("status", Value::from("paused"))]))?;
+        let status = call("thread/goal/get", obj([id()]))?;
+        if status.at(&["goal", "status"]).and_then(Value::str) != Some("paused") {
+            return Err("the old daemon did not confirm the paused goal".into());
+        }
     }
-    let turns = call(
-        "thread/turns/list",
-        obj([id(), ("limit", Value::from(1i64)), ("itemsView", Value::from("notLoaded"))]),
-    )?;
-    let running = running_turn(&turns);
+    let latest = || obj([id(), ("limit", Value::from(1i64)), ("itemsView", Value::from("notLoaded"))]);
+    let running = running_turn(&call("thread/turns/list", latest())?);
     if let Some(turn) = &running {
         call("turn/interrupt", obj([id(), ("turnId", Value::from(turn.as_str()))]))?;
+        if running_turn(&call("thread/turns/list", latest())?).is_some() {
+            return Err("the old daemon still reports an active turn".into());
+        }
     }
     Ok(Stopped { daemon_running: true, goal_paused, turn_interrupted: running.is_some() })
 }

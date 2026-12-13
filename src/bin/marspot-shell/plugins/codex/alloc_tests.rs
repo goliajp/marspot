@@ -173,7 +173,7 @@ fn only_a_bound_root_refusal_follows_the_default_live_policy() {
     append(&w.rollout, &[agent_refused_line(NOW + 2, 2)]);
     s.now += 5;
     a.observe(&s);
-    assert!(a.wanting.take().is_none(), "a child refusing does not change the move");
+    assert!(a.wanting.take().unwrap_or_default().iter().all(|w| w.refused_at.is_none()), "a child refusing cannot make the move live");
 
     append(&w.rollout, &[refused_line(NOW + 6, 2)]);
     s.now += 5;

@@ -214,6 +214,8 @@ fn text(m: Msg) -> &'static str {
         Msg::BadgeCodexThreadUnknown => "⚠ 会話のIDが不明のため切り替えなし（新しい会話も始めません）",
         Msg::BadgeCodexWaitingRelease => "旧アカウントがセッションを解放するまで待機中（通常約1分）",
         Msg::BadgeCodexStillLoaded => "⚠ 旧アカウントがセッションを保持中のため切り替えなし",
+        Msg::BadgeCodexSwitchFailed => "⚠ アカウント切り替え未完了",
+        Msg::BadgeCodexContinuationUnconfirmed => "⚠ セッションを開きましたが、作業の再開は未確認",
 
         Msg::Language => "言語",
         Msg::CostLanguage => "Marspotのパネルとメニューにすぐ反映されます",

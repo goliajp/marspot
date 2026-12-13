@@ -357,7 +357,12 @@ impl Worker {
         let (r, via) = self.hand_over(&home, &thread, word, None, marspot_peer::rand::uuid_v4());
         match r {
             Ok(_) => lx_info!("peerbus.move.go_on", "the moved session was told to go on", sid = sid, via = via),
-            Err(e) => lx_warn!("peerbus.move.go_on_failed", &e.to_string(), sid = sid),
+            Err(e) => {
+                lx_warn!("peerbus.move.go_on_failed", &e.to_string(), sid = sid);
+                if let Some(b) = self.bindings.get_mut(&sid) {
+                    b.resume_unconfirmed_until = Some(Instant::now() + GO_ON_WITHIN);
+                }
+            }
         }
     }
 }

@@ -65,11 +65,17 @@ struct Back {
 pub(super) struct Switches {
     moves: IdMap<u64, Move>,
     hints: IdMap<u64, (Msg, Instant)>,
-    /// Panes whose op has ended, told from the op's own thread, and
-    /// whether it ended because the old home kept the session.
-    ended: Arc<Mutex<Vec<(u64, bool)>>>,
+    /// Ended operations and the stage at which a failure occurred.
+    ended: Arc<Mutex<Vec<(u64, SwitchResult)>>>,
     /// When each pane's last switch began, kept while the pane is.
     begun: IdMap<u64, Instant>,
+}
+
+enum SwitchResult {
+    Done,
+    OldHomeKeptThread,
+    Failed,
+    Cancelled,
 }
 
 impl Switches {
@@ -168,10 +174,15 @@ impl CodexPlugin {
             }
         }
         let ended = std::mem::take(&mut *self.switches.ended.lock().unwrap());
-        for (sid, kept) in ended {
+        for (sid, result) in ended {
             let Some(m) = self.switches.moves.remove(&sid) else { continue };
-            if kept {
-                self.switch_back(host, sid, m);
+            match result {
+                SwitchResult::OldHomeKeptThread => self.switch_back(host, sid, m),
+                SwitchResult::Failed => {
+                    self.hint(host, sid, Msg::BadgeCodexSwitchFailed);
+                    self.switch_failed(host, sid, m.by, "switch_failed");
+                }
+                SwitchResult::Done | SwitchResult::Cancelled => {}
             }
         }
         // one still waiting for its verdict, whose codex has gone
@@ -233,8 +244,13 @@ impl CodexPlugin {
             } else if by == By::Menu {
                 moving::ask(Ask::Ready { sid, codex, effort: effort.clone() });
             }
-            let kept = matches!(o, pty_op::OpOutcome::Failed { label, .. } | pty_op::OpOutcome::TimedOut { label, .. } if *label == RELEASED);
-            ended.lock().unwrap().push((sid, kept));
+            let result = match o {
+                pty_op::OpOutcome::Failed { label, .. } | pty_op::OpOutcome::TimedOut { label, .. } if *label == RELEASED => SwitchResult::OldHomeKeptThread,
+                pty_op::OpOutcome::Cancelled(_) => SwitchResult::Cancelled,
+                _ if o.is_done() => SwitchResult::Done,
+                _ => SwitchResult::Failed,
+            };
+            ended.lock().unwrap().push((sid, result));
         }));
         let row = m.row.map_or("-", |r| r.id());
         host.log(LogLevel::Info, "switch.start", &format!("pane {sid}: thread {thread} {} → {to} row={row}", home.display()));
@@ -273,7 +289,7 @@ impl CodexPlugin {
         host.log(LogLevel::Info, "switch.held", &format!("pane {sid}: {why:?}"));
         // said while the TUI comes back, which takes longer than a hint
         // lasts; a refusal the person has to act on stays as long
-        let long = matches!(why, Msg::BadgeCodexStillLoaded | Msg::BadgeCodexThreadUnknown);
+        let long = matches!(why, Msg::BadgeCodexStillLoaded | Msg::BadgeCodexThreadUnknown | Msg::BadgeCodexSwitchFailed);
         let for_ = if long { 4 * HINT_FOR } else { HINT_FOR };
         self.switches.hints.insert(sid, (why, Instant::now() + for_));
     }
@@ -284,10 +300,17 @@ impl CodexPlugin {
         if self.switches.moves.get(&sid).is_some_and(|m| m.by == By::Menu && !m.started) {
             return format!("{badge} {}", t(Msg::BadgeCodexSwitching));
         }
-        match self.switches.hints.get(&sid) {
-            Some((why, until)) if *until > Instant::now() => format!("{badge} {}", t(*why)),
-            _ => badge,
+        let now = Instant::now();
+        if let Some((why, _)) = self.switches.hints.get(&sid).filter(|(_, until)| *until > now) {
+            return format!("{badge} {}", t(*why));
         }
+        let threads = crate::plugins::peerbus::threads();
+        if threads.get(&sid).is_some_and(|v| v.resume_unconfirmed_until.is_some_and(|until| until > now)
+            && self.panes.get(&sid).is_some_and(|p| p.codex == v.codex))
+        {
+            return format!("{badge} {}", t(Msg::BadgeCodexContinuationUnconfirmed));
+        }
+        badge
     }
 
     #[cfg(test)]

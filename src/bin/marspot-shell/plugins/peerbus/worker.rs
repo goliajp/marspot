@@ -126,6 +126,7 @@ pub(super) struct Binding {
     /// Idle subscriptions: (reply address, subscription msg_id).
     pub(super) subs: Vec<(String, String)>,
     pub(super) last_delivered: Option<Instant>,
+    pub(super) resume_unconfirmed_until: Option<Instant>,
     /// What its turns said, until each ends.
     pub(super) turns: super::codex_turns::CodexTurns,
     /// What the thread did while nobody listened was read back.

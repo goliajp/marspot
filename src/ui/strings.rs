@@ -262,6 +262,8 @@ pub enum Msg {
     BadgeCodexThreadUnknown,
     BadgeCodexWaitingRelease,
     BadgeCodexStillLoaded,
+    BadgeCodexSwitchFailed,
+    BadgeCodexContinuationUnconfirmed,
     // Settings — the interface language.  A language is named in itself,
     // whatever language the rest is in
     Language,

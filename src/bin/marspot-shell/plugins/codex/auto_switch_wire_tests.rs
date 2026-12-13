@@ -97,7 +97,7 @@ fn world(mode: AgentAllocation, argv: &[&str], bound: bool, shared: bool) -> Wor
     let mut views = IdMap::default();
     if bound {
         let h = home.path().join(".codex-profile-2");
-        views.insert(SID, ThreadView { codex: CODEX, home: h, thread: THREAD.into(), idle: true, turn_running: false, ends: Default::default() });
+        views.insert(SID, ThreadView { codex: CODEX, home: h, thread: THREAD.into(), idle: true, turn_running: false, ends: Default::default(), resume_unconfirmed_until: None });
     }
     publish_threads(views);
     let asks = Listener::connect();

@@ -183,6 +183,8 @@ pub const ALL: &[Msg] = &[
     Msg::BadgeCodexThreadUnknown,
     Msg::BadgeCodexWaitingRelease,
     Msg::BadgeCodexStillLoaded,
+    Msg::BadgeCodexSwitchFailed,
+    Msg::BadgeCodexContinuationUnconfirmed,
     Msg::Language,
     Msg::CostLanguage,
     Msg::FontFamily,

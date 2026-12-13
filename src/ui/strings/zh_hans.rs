@@ -203,6 +203,8 @@ fn text(m: Msg) -> &'static str {
         Msg::BadgeCodexThreadUnknown => "⚠ 不知道这个会话的 id，没换账户，也没有开新会话",
         Msg::BadgeCodexWaitingRelease => "等待旧账号释放会话（通常约需一分钟）",
         Msg::BadgeCodexStillLoaded => "⚠ 旧账户没放下会话，没换账户",
+        Msg::BadgeCodexSwitchFailed => "⚠ 账号切换未完成",
+        Msg::BadgeCodexContinuationUnconfirmed => "⚠ 已打开会话，任务续接未确认",
 
         Msg::Language => "语言",
         Msg::CostLanguage => "立即应用于 Marspot 的面板和菜单",
