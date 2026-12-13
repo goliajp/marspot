@@ -65,6 +65,7 @@ impl Task {
         if queued.get("queuedSubmission").and_then(|q| q.str_at("clientUserMessageId")) != Some(client.as_str()) {
             return Err("task delivery acknowledgement did not match".into());
         }
+        crate::plugins::helpers::confirm_submission(self.sid, thread, std::iter::once(client));
         Ok(())
     }
 }

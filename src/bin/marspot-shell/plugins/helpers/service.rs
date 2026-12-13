@@ -112,9 +112,14 @@ impl HelperService for Service {
         port.audit("helper.start", sid, &format!("{} {} mode={} class={class_word} {}", a.agent.as_str(), p.account.label(), sh.mode, first_line(&a.task)), "started");
         let mut v = plan::answer(&self.0, (&p, &sh), (sid, &name), preparing, (resume, note));
         if sh.host_codex {
-            let thread = codex_start::bind(&self.0, sid, &p.account.home, sh.codex_effort.as_deref())
-                .map_err(|why| internal(format!("helper {sid} ({name}) was launched: {why}; inspect this helper before retrying")))?;
-            v.set("thread_id", thread.into());
+            let delivery = codex_start::bind(&self.0, sid, &p.account.home, sh.codex_effort.as_deref()).and_then(|(thread, delivery)| {
+                v.set("thread_id", thread.into());
+                delivery
+            });
+            if let Err(why) = delivery {
+                v.set("state", "starting".into());
+                v.set("startup_warning", format!("{why}; inspect helper {sid} ({name})").into());
+            }
         }
         Ok(v)
     }
@@ -150,6 +155,9 @@ impl HelperService for Service {
                 ]);
                 for (k, x) in effort::report(h, effort::observed(h)) {
                     row.set(k, x);
+                }
+                if codex_start::pending(&self.0, h) {
+                    row.set("task_delivery", "unknown".into());
                 }
                 row
             })
