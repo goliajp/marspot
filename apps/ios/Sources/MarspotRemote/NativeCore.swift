@@ -1,0 +1,122 @@
+import Darwin
+import Foundation
+import MarspotRemoteCore
+import Security
+
+/// Reuse the Rust connection's byte buffers only within this wrapper.
+final class NativeCore {
+    private let handle: OpaquePointer
+
+    init() throws {
+        guard let handle = mr_native_new() else { throw RemoteError.coreUnavailable }
+        self.handle = handle
+    }
+
+    deinit {
+        mr_native_free(handle)
+    }
+
+    func begin(_ input: Data) throws -> Data {
+        try handshake(.begin, input)
+    }
+
+    func challenge(_ input: Data) throws -> Data {
+        try handshake(.challenge, input)
+    }
+
+    func finish(_ signature: Data) throws -> Data {
+        try handshake(.finish, signature)
+    }
+
+    func sayHello() throws -> Data {
+        try output(status: mr_native_say_hello(handle, Self.now))
+    }
+
+    func follow(_ feed: RemoteFeed, cursor: RemoteCursor?) throws -> Data {
+        try output(status: subscription(feed, action: .follow, cursor: cursor))
+    }
+
+    func unfollow(_ feed: RemoteFeed) throws -> Data {
+        try output(status: subscription(feed, action: .unfollow, cursor: nil))
+    }
+
+    func receive(_ frame: Data) throws -> Data? {
+        let status = withBytes(frame) { mr_native_receive(handle, Self.now, $0, $1) }
+        let json = try output(status: status)
+        return json.isEmpty ? nil : json
+    }
+
+    private func handshake(_ step: Step, _ input: Data) throws -> Data {
+        let status = withBytes(input) { mr_native_handshake(handle, step.rawValue, $0, $1) }
+        return try output(status: status)
+    }
+
+    private func subscription(_ feed: RemoteFeed, action: Action, cursor: RemoteCursor?) throws -> UInt32 {
+        try withBytes(Data(feed.wireSession().utf8)) { bytes, count in
+            mr_native_follow(
+                handle, Self.now, action.rawValue, bytes, count,
+                cursor == nil ? 0 : 1, cursor?.epoch ?? 0, cursor?.revision ?? 0
+            )
+        }
+    }
+
+    private func output(status: UInt32) throws -> Data {
+        guard status == 0 else { throw RemoteError.core(status) }
+        var count = 0
+        guard let bytes = mr_native_output(handle, &count) else { return Data() }
+        return Data(bytes: bytes, count: count)
+    }
+
+    private func withBytes<T>(_ input: Data, _ call: (UnsafePointer<UInt8>?, Int) -> T) -> T {
+        input.withUnsafeBytes { bytes in
+            call(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count)
+        }
+    }
+
+    private static var now: Double {
+        Double(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1_000_000
+    }
+
+    private enum Step: UInt32 {
+        case begin = 1
+        case challenge = 2
+        case finish = 3
+    }
+
+    private enum Action: UInt8 {
+        case unfollow = 0
+        case follow = 1
+    }
+}
+
+enum RemoteError: LocalizedError {
+    case invalidStudioIdentity
+    case invalidPairingKey
+    case malformedStudioHello
+    case emptySessionID
+    case malformedCoreOutput
+    case coreUnavailable
+    case core(UInt32)
+    case randomness(OSStatus)
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidStudioIdentity:
+            "The studio identity must be 32 bytes"
+        case .invalidPairingKey:
+            "The pairing key must be 32 bytes"
+        case .malformedStudioHello:
+            "The studio sent an invalid handshake reply"
+        case .emptySessionID:
+            "A conversation subscription requires a session ID"
+        case .malformedCoreOutput:
+            "The Marspot client core returned an invalid frame"
+        case .coreUnavailable:
+            "The Marspot client core could not start"
+        case .core(let status):
+            "The Marspot client core rejected the message (\(status))"
+        case .randomness(let status):
+            "The system could not generate a handshake nonce (\(status))"
+        }
+    }
+}
