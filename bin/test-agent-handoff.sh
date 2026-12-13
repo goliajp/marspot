@@ -356,9 +356,12 @@ wait_file "input agent=codex pid=$X1_PID text=second ask" 10 || fail "codex neve
 wait_for "codex\.codex\.badge\.changed.*sid=$SID" 30 \
   || fail "the codex plugin never bound the pane"
 codex_title_seen() {
-  awk -F '\t' -v sid="$SID" -v pid="$X1_PID" -v prefix="${X_ID:0:29}" \
-    '$1 == sid && $2 == pid && $5 == prefix { seen = 1 } END { exit !seen }' \
-    "$MARSPOT_STATE_DIR/peerbus/titles.tsv" 2>/dev/null
+  # The watcher stores the first title and whether it moved. The stand-in
+  # publishes one thread, so a move from an empty title also confirms it.
+  awk -F '\t' -v sid="$SID" -v pid="$X1_PID" -v prefix="${X_ID:0:29}" '
+    $1 == sid && $2 == pid && ($5 == prefix || ($5 == "-" && $4 == 1)) { seen = 1 }
+    END { exit !seen }
+  ' "$MARSPOT_STATE_DIR/peerbus/titles.tsv" 2>/dev/null
 }
 for (( i = 0; i < 150; i++ )); do
   codex_title_seen && break
