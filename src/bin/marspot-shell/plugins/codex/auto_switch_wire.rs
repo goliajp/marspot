@@ -248,8 +248,8 @@ fn settle(p: &mut Pending, mode: AgentAllocation, c: Checks, now: i64) -> Option
     p.checks = Some(c);
     p.stage = if d.is_ok() { Stage::Done } else { Stage::Due(now + RECHECK_S) };
     let line = record(&p.want, mode.as_str(), &c, d);
-    // the same refusal a minute later is not news; the checks are in the line
-    let key = line.split(" decision=").nth(1).map(str::to_string);
+    // A rehearsal and a live move can agree on the decision.
+    let key = line.split(" decision=").nth(1).map(|decision| format!("{}:{decision}", mode.as_str()));
     if p.said == key {
         return None;
     }
