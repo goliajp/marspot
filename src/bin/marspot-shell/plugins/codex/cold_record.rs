@@ -12,6 +12,8 @@ use super::pane::is_thread_id;
 /// Most rows kept; the oldest goes.  One per pane, and the session
 /// population is capped well below this.
 pub(super) const ROWS_CAP: usize = 128;
+const PREVIOUS: &str = "previous\t";
+const PREVIOUS_PER_PANE: usize = 4;
 
 /// The last codex a pane ran, and the shell it ran under.
 #[derive(Clone, Debug, PartialEq)]
@@ -50,6 +52,42 @@ pub(super) fn encode(rows: &[LastThread]) -> String {
         ));
     }
     s
+}
+
+pub(super) fn encode_with_previous(current: &[LastThread], previous: &[LastThread]) -> String {
+    let mut text = encode(current);
+    for line in encode(previous).lines() {
+        text.push_str(PREVIOUS);
+        text.push_str(line);
+        text.push('\n');
+    }
+    text
+}
+
+pub(super) fn decode_previous(text: &str) -> Vec<LastThread> {
+    let mut rows = Vec::new();
+    for row in text.lines().filter_map(|line| decode_row(line.strip_prefix(PREVIOUS)?)) {
+        remember(&mut rows, row);
+    }
+    rows
+}
+
+fn remember(rows: &mut Vec<LastThread>, row: LastThread) {
+    rows.retain(|r| r.sid != row.sid || r.thread != row.thread);
+    if rows.iter().filter(|r| r.sid == row.sid).count() == PREVIOUS_PER_PANE {
+        let oldest = rows.iter().position(|r| r.sid == row.sid).expect("a pane at its limit has a row");
+        rows.remove(oldest);
+    }
+    if rows.len() == ROWS_CAP {
+        rows.remove(0);
+    }
+    rows.push(row);
+}
+
+pub(super) fn preserve_displaced(current: &[LastThread], previous: &mut Vec<LastThread>, new: &LastThread) {
+    for row in current.iter().filter(|r| (r.sid == new.sid) != (r.thread == new.thread)) {
+        remember(previous, row.clone());
+    }
 }
 
 /// The rows of `text`; a row with a field that could not go on a

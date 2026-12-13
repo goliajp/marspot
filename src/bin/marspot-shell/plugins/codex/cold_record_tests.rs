@@ -1,5 +1,23 @@
 use super::*;
 
+#[test]
+fn previous_threads_round_trip_without_becoming_automatic_restore_candidates() {
+    let history = |sid, n| LastThread { thread: thread(n), ..row(sid, n as i32) };
+    let original = history(611, 1);
+    let wrong = history(611, 2);
+    let other_pane = history(481, 1);
+    let mut previous = Vec::new();
+    preserve_displaced(&[wrong.clone(), other_pane.clone()], &mut previous, &original);
+    assert_eq!(previous, [wrong, other_pane]);
+
+    for number in 3..=7 {
+        preserve_displaced(&[history(611, number)], &mut previous, &original);
+    }
+    let saved = encode_with_previous(std::slice::from_ref(&original), &previous);
+    assert_eq!(decode(&saved), [original]);
+    assert_eq!(decode_previous(&saved), [history(481, 1), history(611, 4), history(611, 5), history(611, 6), history(611, 7)]);
+}
+
 const THREAD: &str = "01a133f4-8e7b-7331-9630-9c40ff4b467f";
 
 fn thread(n: u64) -> String {
