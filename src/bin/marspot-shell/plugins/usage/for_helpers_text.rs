@@ -107,7 +107,7 @@ pub(super) fn recoveries(accounts: &Accounts, model: Option<&str>, now: i64) -> 
         let r = accounts.resets.iter().find(|(h, _)| *h == n).map_or(&none, |(_, r)| r);
         helper_pick::recovers_at(room, r, model, now)
     };
-    accounts.rooms.iter().map(|(n, room)| Recovery { number: *n, at: at(*n, room), why: None, limit: Limit::Unknown }).collect()
+    accounts.rooms.iter().map(|(n, room)| Recovery { number: *n, at: at(*n, room), why: None, limit: Limit::Unknown, credits: false }).collect()
 }
 
 /// `P1 at 2026-11-23T14:00:00+00:00, P2 at an unknown time`.
@@ -124,8 +124,13 @@ pub(in crate::plugins) fn recoveries_text(r: &[Recovery]) -> String {
 }
 
 /// Why no account of `agent` takes work on `model`, each with when it
-/// takes work again.
+/// takes work again, and that paid credits are held where they are all
+/// that is left.
 pub(in crate::plugins) fn no_account_text(agent: &str, model: Option<&str>, r: &[Recovery]) -> String {
+    refusal_text(agent, model, r) + &super::credits::held_text(r)
+}
+
+fn refusal_text(agent: &str, model: Option<&str>, r: &[Recovery]) -> String {
     let model = model.unwrap_or("the default model");
     match r {
         [] => format!("{agent} has no account on this machine"),

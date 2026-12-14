@@ -31,6 +31,9 @@ pub(in crate::plugins) use gate::{HELPER_HOURS, Want, reading_now};
 #[path = "for_helpers_codex.rs"]
 mod codex;
 pub(in crate::plugins) use codex::codex_accounts;
+#[path = "for_helpers_credits.rs"]
+pub(in crate::plugins) mod credits;
+pub(in crate::plugins) use credits::Credits;
 #[path = "for_helpers_readings.rs"]
 pub(in crate::plugins) mod readings;
 pub(in crate::plugins) use readings::feed_model;
@@ -71,6 +74,9 @@ pub(in crate::plugins) struct Recovery {
     pub why: Option<String>,
     /// Which limit turns it away.
     pub limit: Limit,
+    /// It has paid credits that would take the work, held until a person
+    /// allows them.
+    pub credits: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -84,7 +90,11 @@ pub(in crate::plugins) enum Pick {
 pub(in crate::plugins) fn pick_among(agent: Agent, homes: Vec<(u8, PathBuf)>, model: Option<&str>, mut want: Want) -> Pick {
     let now = unix_now();
     if homes.is_empty() && matches!(agent, Agent::Claude | Agent::Codex) {
-        return default_home(agent);
+        let home = default_home(agent);
+        return match &home {
+            Pick::Account(a) => credits::held_on(agent, a.number, &a.dir, model, want.credits).map_or(home, |r| Pick::NoAccount(vec![r])),
+            Pick::NoAccount(_) => home,
+        };
     }
     let numbers: Vec<u8> = homes.iter().map(|(n, _)| *n).collect();
     let model = feed_model(agent, model);
@@ -117,7 +127,7 @@ pub(in crate::plugins) fn pick_among(agent: Agent, homes: Vec<(u8, PathBuf)>, mo
     // another, are weighed one after another, each seeing the last
     let lock = match helper_pick::leases::pick_lock() {
         Ok(lock) => lock,
-        Err(why) => return Pick::NoAccount(vec![Recovery { number: 0, at: None, why: Some(why), limit: Limit::Unknown }]),
+        Err(why) => return Pick::NoAccount(vec![Recovery { number: 0, at: None, why: Some(why), limit: Limit::Unknown, credits: false }]),
     };
     let pick = helper_pick::placed(pool, |placed| choose(agent, &homes, &accounts, &scene, model, &want, placed, now, events.as_deref()));
     if let Some(lock) = &lock {
@@ -194,7 +204,7 @@ pub(in crate::plugins) fn choose(
         shadow_helper(class, rate, to, now).used_if(|n| open(&n), now, &by)
     });
     let to = routed.or(to);
-    let paid = if to.is_none() && agent == Agent::Codex && want.allow_credits && want.stop_at.is_none() {
+    let paid = if to.is_none() && agent == Agent::Codex && want.credits == Credits::Allowed && want.stop_at.is_none() {
         std::fs::read_to_string(marspot::cc_usage::own_codex_feed_path()).ok()
             .and_then(|body| codex::credit_profile(&body, homes, model, placed, now))
     } else { None };
@@ -210,8 +220,14 @@ pub(in crate::plugins) fn choose(
                 .or_else(|| gate.as_ref().and_then(|g| g.past_stop_text(n, model)));
             Pick::Account(HelperAccount { stop_at: gate.as_ref().and_then(|g| g.stop_at(n)), readings, past_stop, ..account(agent, n, dir) })
         }
-        None if gate.is_some() => Pick::NoAccount(gate.as_ref().map(|g| g.recoveries(accounts, model, want, now)).unwrap_or_default()),
-        None => Pick::NoAccount(recoveries(accounts, model, now)),
+        None => {
+            let mut r = gate.as_ref().map_or_else(|| recoveries(accounts, model, now), |g| g.recoveries(accounts, model, want, now));
+            // a helper that asked for a stop is never placed on credits
+            if agent == Agent::Codex && want.credits == Credits::Held && want.stop_at.is_none() {
+                credits::mark(&mut r, homes, model, now);
+            }
+            Pick::NoAccount(r)
+        }
     }
 }
 

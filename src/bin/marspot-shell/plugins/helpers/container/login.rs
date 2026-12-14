@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use marspot_peer::control::{AgentKind, ErrorCode, Reject};
 
-use super::super::launch::{Account, agent_of};
+use super::super::launch::{Account, agent_of, credits_allow};
 use super::{codex_auth, records};
 use crate::plugins::handoff;
 use crate::plugins::usage::for_helpers::{self, Pick, Want};
@@ -120,13 +120,17 @@ pub(super) fn pick(agent: AgentKind, asked: Option<u8>, model: Option<&str>, wan
     let (account, stop_at) = match homes.first() {
         None => return Err(none()),
         // the default home has no reading the planner weighs: only the helper's own stop
-        Some((n, home)) if asked.is_some() || *n == 0 => (Account { n: *n, home: home.clone() }, want.stop_at),
+        Some((n, home)) if asked.is_some() || *n == 0 => {
+            let a = Account { n: *n, home: home.clone() };
+            credits_allow(agent, &a, model, &want)?;
+            (a, want.stop_at)
+        }
         Some(_) => match for_helpers::pick_among(agent_of(agent), homes, model, want) {
             Pick::Account(a) => (Account { n: a.number, home: a.dir }, a.stop_at),
             Pick::NoAccount(r) => {
                 let what = model.unwrap_or("the default model");
                 let when = for_helpers::recoveries_text(&r);
-                return Err(Reject::new(ErrorCode::NoAccount, format!("every {name} account whose login lasts refuses {what}; they take work again: {when}")));
+                return Err(Reject::new(ErrorCode::NoAccount, format!("every {name} account whose login lasts refuses {what}; they take work again: {when}{}", for_helpers::credits::held_text(&r))));
             }
         },
     };

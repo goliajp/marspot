@@ -15,12 +15,13 @@ use crate::plugins::claudecode::seen::Resets;
 use crate::plugins::handoff::Agent;
 
 use super::Recovery;
+use super::credits::Credits;
 
 /// What the work asks of an account besides its model.
 #[derive(Debug, Clone, PartialEq)]
 pub(in crate::plugins) struct Want {
-    /// A Codex helper may use its wallet when plan placement fails.
-    pub allow_credits: bool,
+    /// What it may do where only paid credits are left.
+    pub credits: Credits,
     /// How long it is expected to run, hours.
     pub hours: f64,
     /// The reading it stops at, as asked; `None` for each account's default.
@@ -45,7 +46,7 @@ impl Want {
     /// `hours` of work on a model the caller `named` or one filled in
     /// for it; no stop, no batch.
     pub fn new(hours: f64, named: bool) -> Want {
-        Want { allow_credits: false, hours, stop_at: None, prefer: None, claimable: Vec::new(), named, cwd: None, run: None }
+        Want { credits: Credits::Never, hours, stop_at: None, prefer: None, claimable: Vec::new(), named, cwd: None, run: None }
     }
 }
 
@@ -241,7 +242,7 @@ impl Gate {
                 if !kinds.is_empty() {
                     why.push_str(&format!("; P{n} has a claimable {} reset, which only a person claims", kinds.join("/")));
                 }
-                Recovery { number: *n, at: at(*n), why: Some(why), limit }
+                Recovery { number: *n, at: at(*n), why: Some(why), limit, credits: false }
             })
             .collect()
     }

@@ -57,8 +57,8 @@ if needed. Include all task context: the helper sees the task and cwd.
 
 ## A model your own account cannot use
 
-Name the model. Marspot prefers plan room. Codex helpers can fall back to
-paid credits unless you set a stop or choose Hold in credits settings.
+Name the model. Codex helpers spend paid credits only once
+the person chose that in Settings; never change that setting yourself.
 If none can take it you get `no_account` with
 each account's reason and when it recovers: report that as it is, do not
 retry on another model. Never set `CLAUDE_CONFIG_DIR` / `CODEX_HOME` or

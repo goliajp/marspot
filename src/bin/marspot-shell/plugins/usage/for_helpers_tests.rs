@@ -92,9 +92,9 @@ fn helpers_get_no_account_with_each_recovery_when_every_one_refuses() {
     let a = accounts(vec![(1, room(1.0, 0.0)), (2, room(0.4, 0.99)), (3, logged_out())], NOW);
     let got = pick(Agent::Claude, &homes(3), &a, None, &mut Placed::default(), NOW);
     let want = vec![
-        Recovery { number: 1, at: Some(NOW + 86_400), why: None, limit: Limit::Unknown },
-        Recovery { number: 2, at: Some(NOW + 600), why: None, limit: Limit::Unknown },
-        Recovery { number: 3, at: None, why: None, limit: Limit::Unknown },
+        Recovery { number: 1, at: Some(NOW + 86_400), why: None, limit: Limit::Unknown, credits: false },
+        Recovery { number: 2, at: Some(NOW + 600), why: None, limit: Limit::Unknown, credits: false },
+        Recovery { number: 3, at: None, why: None, limit: Limit::Unknown, credits: false },
     ];
     assert_eq!(got, Pick::NoAccount(want));
 }
@@ -141,7 +141,7 @@ fn helpers_on_codex_go_by_its_feed() {
     // Spark's five hours are spent on profile 1 and it has no Spark on 2
     let one = Accounts { rooms: a.rooms[..1].to_vec(), resets: a.resets[..1].to_vec(), feed_at: a.feed_at };
     let spark = pick(Agent::Codex, &homes[..1], &one, Some("spark"), &mut placed, NOW);
-    assert_eq!(spark, Pick::NoAccount(vec![Recovery { number: 1, at: Some(1_795_003_000), why: Some("its spark cap is used up".into()), limit: Limit::UsedUp }]));
+    assert_eq!(spark, Pick::NoAccount(vec![Recovery { number: 1, at: Some(1_795_003_000), why: Some("its spark cap is used up".into()), limit: Limit::UsedUp, credits: false }]));
 }
 
 /// 2026-11-24 15:00Z: Codex 1 has 0.84 left for 46.6 hours, 1.8 points
@@ -183,6 +183,9 @@ fn helpers_a_batch_of_five_is_not_all_on_one_account_while_two_have_a_gap() {
     assert!(got.iter().any(|n| *n != got[0]), "{got:?}");
 }
 
+/// What follows the refusal where only Codex 1's paid credits are left.
+const HELD_TEXT: &str = ". Only paid credits are left (P1), and a helper spends those only after the person has chosen \"Last resort\" or \"Unlimited\" for \"Codex paid credits\" in Marspot's Settings; neither is chosen now. That choice is the person's: tell them, and do not change the setting yourself";
+
 #[test]
 fn codex_helper_credit_fallback_requires_a_live_spendable_wallet() {
     let body = r#"{"generated_at":"1970-01-01T01:00:00Z","accounts":[
@@ -208,21 +211,29 @@ fn codex_helper_credit_fallback_requires_a_live_spendable_wallet() {
         choose(Agent::Codex, &homes(2), &a, &scene, Some("astra"), want, &mut Placed::default(), 3600, None)
     };
     use marspot::settings::SchedCredits;
-    let codex_helper = |mode: SchedCredits| Want { allow_credits: mode.places_on_credits(), ..Want::new(0.5, true) };
-    // `last`, and undecided as a file without the line or with an unknown word reads, use credits once every week is spent
+    let codex_helper = |mode: SchedCredits| Want { credits: Credits::of(mode), ..Want::new(0.5, true) };
+    // a choice of `last` or `free` uses credits once every week is spent
     let helper = codex_helper(SchedCredits::Last);
-    for mode in [SchedCredits::Last, SchedCredits::Undecided] {
+    for mode in [SchedCredits::Last, SchedCredits::Free] {
         let Pick::Account(paid) = choose_for(&codex_helper(mode), body) else { panic!("{mode:?}: the helper could not use its credits") };
         assert_eq!((paid.number, paid.stop_at), (1, None), "{mode:?}");
         assert!(paid.past_stop.unwrap().contains("credits"), "{mode:?}");
     }
-    // an explicit `hold` still holds
-    let Pick::NoAccount(r) = choose_for(&codex_helper(SchedCredits::Hold), body) else { panic!("hold placed a helper on credits") };
-    assert!(!r.is_empty(), "hold: the no-account answer names when the accounts recover");
-    assert!(matches!(choose_for(&Want { stop_at: Some(0.8), ..helper.clone() }, body), Pick::NoAccount(_)));
-    // an account with week left is preferred to credits, under either reading of the setting
+    // `hold`, and no choice, hold them: the answer says whose choice it is
+    for mode in [SchedCredits::Hold, SchedCredits::Undecided] {
+        let Pick::NoAccount(r) = choose_for(&codex_helper(mode), body) else { panic!("{mode:?} placed a helper on credits") };
+        assert_eq!(r.iter().map(|r| (r.number, r.credits)).collect::<Vec<_>>(), [(1, true), (2, false)], "{mode:?}");
+        let text = super::no_account_text("codex", Some("astra"), &r);
+        assert!(text.ends_with(HELD_TEXT), "{mode:?}: {text}");
+    }
+    // work that never spends credits, or asked for a stop, is not told of the setting
+    for want in [Want::new(0.5, true), Want { stop_at: Some(0.8), ..helper.clone() }, Want { stop_at: Some(0.8), ..codex_helper(SchedCredits::Hold) }] {
+        let Pick::NoAccount(r) = choose_for(&want, body) else { panic!("{want:?} placed a helper on credits") };
+        assert!(!super::no_account_text("codex", Some("astra"), &r).contains("credits"), "{r:?}");
+    }
+    // an account with week left is preferred to credits, whatever the setting
     let plan = body.replace(r#""Codex 2","status":"rejected","utilization_7d":1"#, r#""Codex 2","status":"allowed","utilization_7d":0.1"#);
-    for mode in [SchedCredits::Last, SchedCredits::Undecided] {
+    for mode in [SchedCredits::Last, SchedCredits::Undecided, SchedCredits::Hold] {
         let Pick::Account(week) = choose_for(&codex_helper(mode), &plan) else { panic!("{mode:?}: no account") };
         assert_eq!(week.number, 2, "{mode:?}");
         assert!(week.past_stop.as_ref().is_none_or(|t| !t.contains("credits")), "{mode:?}: placed on its week, not on credits");
@@ -241,7 +252,7 @@ fn codex_helpers_go_back_to_the_week_once_it_renews() {
     env.set("MARSPOT_STATE_DIR", dir.path());
     let path = marspot::cc_usage::own_codex_feed_path();
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    let want = Want { allow_credits: marspot::settings::SchedCredits::Undecided.places_on_credits(), ..Want::new(0.5, true) };
+    let want = Want { credits: Credits::Allowed, ..Want::new(0.5, true) };
     let at = |text: &str, now: i64| {
         std::fs::write(&path, text).unwrap();
         let a = codex_accounts(&[1, 2], marspot::cc_usage::parse_codex(text), now);

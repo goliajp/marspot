@@ -16,7 +16,7 @@ use crate::plugins::handoff::{self, Agent};
 use crate::plugins::pty_command::quotable;
 use crate::plugins::claudecode::quota::helper_pick::{self, Pool};
 use crate::plugins::claudecode::rooms::unix_now;
-use crate::plugins::usage::for_helpers::{self, Pick, Want};
+use crate::plugins::usage::for_helpers::{self, Credits, Pick, Want};
 
 #[path = "parent_class.rs"]
 pub(super) mod parent_class;
@@ -54,11 +54,22 @@ impl Account {
 /// loop.
 pub(super) fn pick_account(agent: AgentKind, asked: Option<u8>, model: Option<&str>, want: Want) -> Result<(Account, Option<f64>, Option<String>), Reject> {
     if let Some(n) = asked {
-        return named_account(agent, n).map(|a| (a, want.stop_at, None));
+        let a = named_account(agent, n)?;
+        credits_allow(agent, &a, model, &want)?;
+        return Ok((a, want.stop_at, None));
     }
     match for_helpers::pick_account(agent_of(agent), model, want) {
         Pick::Account(a) => Ok((Account { n: a.number, home: a.dir }, a.stop_at, a.past_stop)),
         Pick::NoAccount(r) => Err(Reject::new(ErrorCode::NoAccount, for_helpers::no_account_text(agent.as_str(), model, &r))),
+    }
+}
+
+/// Refuses account `a`, taken without weighing it, where a helper there
+/// would run on paid credits the setting holds.
+pub(super) fn credits_allow(agent: AgentKind, a: &Account, model: Option<&str>, want: &Want) -> Result<(), Reject> {
+    match for_helpers::credits::held_on(agent_of(agent), a.n, &a.home, model, want.credits) {
+        Some(r) => Err(Reject::new(ErrorCode::NoAccount, for_helpers::credits::held_there_text(agent.as_str(), model, &r))),
+        None => Ok(()),
     }
 }
 
@@ -72,7 +83,8 @@ fn named_account(agent: AgentKind, n: u8) -> Result<Account, Reject> {
 /// its stop where it names one (95% at most), and whether its caller
 /// named the model (`named`) or it was filled in for it.
 pub(super) fn want_of(a: &HelperStartArgs, named: bool) -> Want {
-    Want { allow_credits: a.agent == AgentKind::Codex && marspot::settings::get().sched.credits.places_on_credits(), stop_at: a.stop_at.map(|p| f64::from(p.min(95)) / 100.0), cwd: a.cwd.clone(), ..Want::new(f64::from(a.budget_minutes) / 60.0, named) }
+    let credits = if a.agent == AgentKind::Codex { Credits::of(marspot::settings::get().sched.credits) } else { Credits::Never };
+    Want { credits, stop_at: a.stop_at.map(|p| f64::from(p.min(95)) / 100.0), cwd: a.cwd.clone(), ..Want::new(f64::from(a.budget_minutes) / 60.0, named) }
 }
 
 /// The call with a model filled in, when it asked for none and the
@@ -271,17 +283,60 @@ mod default_model_tests {
         }
     }
 
-    /// A Codex helper may be placed on credits unless `sched.credits`
-    /// says `hold`: a file without the line, or with a word naming no
-    /// choice, acts as `last`.
+    /// A Codex helper may spend paid credits only where a person chose
+    /// so: not by a file without the line, nor by the bare `last` older
+    /// builds wrote by themselves.
     #[test]
-    fn helpers_codex_credits_unless_the_setting_holds_them() {
-        for (body, want) in [("", true), ("sched.credits = maybe\n", true), ("sched.credits = hold\n", false), ("sched.credits = last\n", true), ("sched.credits = free\n", true)] {
-            marspot::settings::set_for_test(marspot::settings::parse(body));
-            assert_eq!(want_of(&args(AgentKind::Codex, None, None, Isolation::Host), true).allow_credits, want, "{body:?}");
-            assert!(!want_of(&args(AgentKind::Claude, None, None, Isolation::Host), true).allow_credits, "{body:?}");
+    fn helpers_spend_codex_credits_only_once_a_person_chose() {
+        let of = |agent| want_of(&args(agent, None, None, Isolation::Host), true).credits;
+        for (body, want) in [
+            ("", Credits::Held),
+            ("sched.credits = last\n", Credits::Held),
+            ("sched.credits = maybe\n", Credits::Held),
+            ("sched.credits = hold\n", Credits::Held),
+            ("sched.credits = last-chosen\n", Credits::Allowed),
+            ("sched.credits = free\n", Credits::Allowed),
+        ] {
+            marspot::settings::set_for_thread(marspot::settings::parse(body));
+            assert_eq!(of(AgentKind::Codex), want, "{body:?}");
+            assert_eq!(of(AgentKind::Claude), Credits::Never, "{body:?}");
         }
-        marspot::settings::set_for_test(marspot::settings::Settings::default());
+    }
+
+    /// An account asked for by its number, and the only one there is, are
+    /// not a way around the setting: with its week used up and credits
+    /// left, a helper there is refused until a person chose.
+    #[test]
+    fn helpers_an_account_nothing_picked_is_refused_on_held_credits() {
+        use crate::plugins::usage::login_read::signed_in::fixture::log_in;
+        let dir = marspot_term::test_env::TempDir::new("named-credits");
+        let mut env = marspot_term::test_env::EnvGuard::new();
+        env.set("HOME", dir.path()).set("MARSPOT_STATE_DIR", dir.join("state"));
+        let feed = marspot::cc_usage::own_codex_feed_path();
+        std::fs::create_dir_all(feed.parent().unwrap()).unwrap();
+        let at = crate::plugins::usage::iso_utc(crate::plugins::claudecode::rooms::unix_now());
+        let write = |name: &str, used: f64| {
+            std::fs::write(&feed, format!(r#"{{"generated_at":"{at}","accounts":[{{"name":"{name}","status":"allowed","utilization_7d":{used},"reset_7d":99999999999,"credits":{{"enabled":true,"balance":12,"spend":"auto"}}}}]}}"#)).unwrap();
+        };
+        let pick = |asked, credits| pick_account(AgentKind::Codex, asked, None, Want { credits, ..Want::new(0.5, false) }).map(|(a, ..)| a.n).map_err(|r| r.message);
+        write("Codex", 1.0);
+        let refused = pick(None, Credits::Held).expect_err("the default home on credits");
+        assert!(refused.contains("Only paid credits are left (default)"), "{refused}");
+        assert_eq!(pick(None, Credits::Allowed), Ok(0));
+        write("Codex", 0.5);
+        assert_eq!(pick(None, Credits::Held), Ok(0), "week left");
+
+        let two = dir.join(".codex-profile-2");
+        std::fs::create_dir_all(&two).unwrap();
+        log_in(agent_of(AgentKind::Codex), &two, "two");
+        write("Codex 2", 1.0);
+        let refused = pick(Some(2), Credits::Held).expect_err("P2 on credits");
+        assert!(refused.starts_with("that codex account does not take the default model now; it takes work again: P2 at "), "{refused}");
+        assert!(refused.contains("Only paid credits are left (P2)") && refused.contains("\"Codex paid credits\""), "{refused}");
+        assert_eq!(pick(Some(2), Credits::Allowed), Ok(2));
+        assert_eq!(pick(Some(2), Credits::Never), Ok(2));
+        write("Codex 2", 0.5);
+        assert_eq!(pick(Some(2), Credits::Held), Ok(2), "week left");
     }
 
     /// Only a Claude helper with no model, no account and no container

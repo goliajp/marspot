@@ -286,7 +286,16 @@ ok "the session was told to go on through its inbox, and ran a turn on it"
 GEN="$(date -u +%Y-%m-%dT%H:%M:%S+00:00)"
 printf '{"generated_at":"%s","accounts":[%s,%s]}\n' "$GEN" "$(row 1 rejected 1.0)" "$(row 2 rejected 1.0 12)" \
   > "$MARSPOT_STATE_DIR/usage/codex-usage.json"
-HELPER="$("$PEER_BIN" helper start --json --agent codex --parent "$P" --cwd "$SB/proj" --effort medium "Say HELPER-CREDIT-FALLBACK")" \
+start_helper() { "$PEER_BIN" helper start --json --agent codex --parent "$P" --cwd "$SB/proj" --effort medium "Say HELPER-CREDIT-FALLBACK"; }
+# the line 0.25.0 wrote by itself is no choice
+echo 'sched.credits = last' >> "$MARSPOT_STATE_DIR/settings.toml"
+sleep 3
+if HELPER="$(start_helper 2>&1)"; then fail "a helper went on paid credits nobody chose: $HELPER"; fi
+[[ "$HELPER" == *"Codex paid credits"* ]] || fail "the refusal does not name the setting: $HELPER"
+ok "no helper starts on paid credits nobody chose: $HELPER"
+echo 'sched.credits = last-chosen' >> "$MARSPOT_STATE_DIR/settings.toml"
+sleep 3
+HELPER="$(start_helper)" \
   || fail "the helper could not use the stand-in credit balance: $HELPER"
 read -r helper_sid helper_thread < <(python3 -c '
 import json, sys
