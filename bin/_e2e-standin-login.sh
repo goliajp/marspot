@@ -3,7 +3,7 @@
 #   standin_login <claude|codex|gemini|kimi> <account dir>
 #
 # writes into <account dir> (CLAUDE_CONFIG_DIR, CODEX_HOME,
-# GEMINI_CLI_HOME or KIMI_CODE_HOME of a test's own HOME) the file the
+# GEMINI_CLI_HOME or KIMI_CODE_HOME of a test's own HOME) the files the
 # agent's CLI writes when someone logs in, so marspot counts that account
 # as signed in: offers it in menus and picks it for helpers.  Every value
 # is fake and shaped like no real token.
@@ -22,7 +22,13 @@ standin_login() { # agent, account dir
     claude)
       mkdir -p "$dir"
       printf '{\n  "oauthAccount": {\n    "accountUuid": "standin-p%s",\n    "emailAddress": "standin-p%s@example.invalid"\n  }\n}\n' "$n" "$n" \
-        > "$dir/.claude.json" ;;
+        > "$dir/.claude.json"
+      # the address alone is a login still in progress: the CLI stores
+      # the login itself in the keychain, or in this file where it has
+      # none; a sandbox home has no keychain entry for the profile
+      printf '{"claudeAiOauth":{"accessToken":"%s","refreshToken":"%s","expiresAt":4102444800000}}\n' \
+        "$STANDIN_TOKEN" "$STANDIN_TOKEN" > "$dir/.credentials.json"
+      chmod 600 "$dir/.credentials.json" ;;
     codex)
       mkdir -p "$dir"
       printf '{"tokens":{"refresh_token":"%s"}}\n' "$STANDIN_TOKEN" > "$dir/auth.json" ;;
