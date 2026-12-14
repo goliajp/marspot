@@ -4,6 +4,7 @@
 //! (`client`), and a decoded message as JSON for the web page (`json`).
 //! The web page loads it as wasm through `abi`.
 
+pub mod backoff;
 pub mod client;
 pub mod handshake;
 pub mod json;

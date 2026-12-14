@@ -94,6 +94,10 @@ const uint8_t *mr_link_failure(const MarspotRemoteLink *, size_t *len);
 void mr_link_close(const MarspotRemoteLink *);
 uint8_t mr_link_retryable(uint32_t status);
 
+// Milliseconds to wait before reconnect attempt `attempt` (0 first), with
+// spread in [0, 1) drawn by the host; -1 once the attempts are used up.
+int64_t mr_reconnect_delay_ms(uint32_t attempt, double spread);
+
 #ifdef __cplusplus
 }
 #endif
