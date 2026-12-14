@@ -184,3 +184,53 @@ pub(super) fn feed_balances(body: &str) -> Option<(i64, Vec<(u8, f64)>)> {
         .collect();
     Some((at, list))
 }
+
+/// What leaves a helper's account open to paying it with credits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::plugins) enum Pays {
+    /// The feed reads no week for the account.
+    Unread,
+    /// Its week reading is too old to say.
+    Stale,
+    /// Its week has too little left for the helper, or none.
+    Week,
+}
+
+/// Why a helper of `hours`, using `rate` of a week an hour, started on
+/// account `profile` at `now` could spend paid credits, judged from the
+/// codex usage feed `body` by the rule a pane's move goes by
+/// ([`Acct::would_pay`]); None where it would not: its week, read
+/// fresh, has enough left for those hours, or its balance is known to
+/// be 0.
+pub(in crate::plugins) fn helper_pays(body: Option<&str>, profile: u8, hours: f64, rate: f64, now: i64) -> Option<(Pays, String)> {
+    use crate::plugins::claudecode::quota::Room;
+    let usage = body.and_then(marspot::cc_usage::parse_codex);
+    let read = crate::plugins::usage::for_helpers::codex_accounts(&[profile], usage, now);
+    let balance = body.and_then(feed_balances).and_then(|(at, list)| list.into_iter().find(|(n, _)| *n == profile).map(|(_, b)| (at, b)));
+    let week = read.rooms.first().and_then(|(_, room)| match room {
+        Room::Known { util_7d: Some(w), reset_7d, measured_at, .. } => Some((*w, *reset_7d, *measured_at)),
+        _ => None,
+    });
+    // an unread week is judged as a stale used-up one: only a balance of 0 clears it
+    let (week_used, renews, at) = week.unwrap_or((1.0, i64::MAX, i64::MIN / 2));
+    let a = Acct { profile, week_used, renews, at, open: true, balance, falling: false };
+    let need = super::stop_paying::need(hours, rate);
+    if !a.would_pay(now, need) {
+        return None;
+    }
+    Some(match week {
+        None => (Pays::Unread, "the usage feed reads no week for it, so paid credits could pay for the helper".to_string()),
+        Some(_) if now - at > FRESH_S => {
+            (Pays::Stale, format!("its week was read {} min ago, too long ago to rule out paid credits paying for the helper", (now - at) / 60))
+        }
+        Some(_) if a.exhausted(now) => (Pays::Week, "its week is used up, so paid credits would pay for the helper".to_string()),
+        Some(_) => (
+            Pays::Week,
+            format!(
+                "{:.0}% of its week is left, under the {:.0}% a helper of {hours:.1} h needs, so paid credits would pay for the rest",
+                (1.0 - week_used) * 100.0,
+                need * 100.0
+            ),
+        ),
+    })
+}

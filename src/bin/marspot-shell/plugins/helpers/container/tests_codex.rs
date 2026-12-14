@@ -277,12 +277,22 @@ fn container_codex_login_without_an_end_is_not_handed_over() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A fresh usage feed with most of the default home's week left: a
+/// helper there is known not to run on paid credits.
+fn week_left_on_default() {
+    let feed = marspot::cc_usage::own_codex_feed_path();
+    std::fs::create_dir_all(feed.parent().unwrap()).unwrap();
+    let at = crate::plugins::usage::iso_utc(crate::plugins::claudecode::rooms::unix_now());
+    std::fs::write(&feed, format!(r#"{{"generated_at":"{at}","accounts":[{{"name":"Codex","status":"allowed","utilization_7d":0.1,"reset_7d":99999999999}}]}}"#)).unwrap();
+}
+
 #[test]
 fn container_codex_default_home_is_an_account() {
     let dir = temp("container-codex-default");
     account(&dir.join(".codex"));
     let mut env = marspot_term::test_env::EnvGuard::new();
-    env.set("HOME", dir.display().to_string());
+    env.set("HOME", dir.display().to_string()).set("MARSPOT_STATE_DIR", dir.join("state"));
+    week_left_on_default();
     let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
     let (a, l, _) = login::pick(AgentKind::Codex, None, None, Want::new(0.5, true), 30, until).unwrap_or_else(|r| panic!("{}", r.message));
     assert_eq!((a.n, a.home.clone()), (0, dir.join(".codex")));
@@ -299,7 +309,8 @@ fn container_codex_default_home_keeps_the_helpers_stop() {
     let dir = temp("container-codex-default-stop");
     account(&dir.join(".codex"));
     let mut env = marspot_term::test_env::EnvGuard::new();
-    env.set("HOME", dir.display().to_string());
+    env.set("HOME", dir.display().to_string()).set("MARSPOT_STATE_DIR", dir.join("state"));
+    week_left_on_default();
     let until = || std::time::Instant::now() + std::time::Duration::from_secs(5);
     let pick = |stop_at| login::pick(AgentKind::Codex, None, None, Want { stop_at, ..Want::new(0.5, true) }, 30, until());
     let (a, _, own) = pick(Some(0.6)).unwrap_or_else(|r| panic!("{}", r.message));

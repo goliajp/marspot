@@ -92,7 +92,7 @@ pub(in crate::plugins) fn pick_among(agent: Agent, homes: Vec<(u8, PathBuf)>, mo
     if homes.is_empty() && matches!(agent, Agent::Claude | Agent::Codex) {
         let home = default_home(agent);
         return match &home {
-            Pick::Account(a) => credits::held_on(agent, a.number, &a.dir, model, want.credits).map_or(home, |r| Pick::NoAccount(vec![r])),
+            Pick::Account(a) => credits::held_on(agent, a.number, model, &want).map_or(home, |r| Pick::NoAccount(vec![r])),
             Pick::NoAccount(_) => home,
         };
     }

@@ -184,7 +184,7 @@ fn helpers_a_batch_of_five_is_not_all_on_one_account_while_two_have_a_gap() {
 }
 
 /// What follows the refusal where only Codex 1's paid credits are left.
-const HELD_TEXT: &str = ". Only paid credits are left (P1), and a helper spends those only after the person has chosen \"Last resort\" or \"Unlimited\" for \"Codex paid credits\" in Marspot's Settings; neither is chosen now. That choice is the person's: tell them, and do not change the setting yourself";
+const HELD_TEXT: &str = ". A helper could run on paid credits there (P1), and a helper spends those only after the person has chosen \"Last resort\" or \"Unlimited\" for \"Codex paid credits\" in Marspot's Settings; neither is chosen now. That choice is the person's: tell them, and do not change the setting yourself";
 
 #[test]
 fn codex_helper_credit_fallback_requires_a_live_spendable_wallet() {

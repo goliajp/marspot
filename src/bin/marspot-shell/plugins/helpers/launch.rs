@@ -67,7 +67,7 @@ pub(super) fn pick_account(agent: AgentKind, asked: Option<u8>, model: Option<&s
 /// Refuses account `a`, taken without weighing it, where a helper there
 /// would run on paid credits the setting holds.
 pub(super) fn credits_allow(agent: AgentKind, a: &Account, model: Option<&str>, want: &Want) -> Result<(), Reject> {
-    match for_helpers::credits::held_on(agent_of(agent), a.n, &a.home, model, want.credits) {
+    match for_helpers::credits::held_on(agent_of(agent), a.n, model, want) {
         Some(r) => Err(Reject::new(ErrorCode::NoAccount, for_helpers::credits::held_there_text(agent.as_str(), model, &r))),
         None => Ok(()),
     }
@@ -270,6 +270,11 @@ mod default_model_tests {
         let dir = marspot_term::test_env::TempDir::new("named-ten");
         let mut env = marspot_term::test_env::EnvGuard::new();
         env.set("HOME", dir.path()).set("MARSPOT_STATE_DIR", dir.join("state"));
+        // the week the codex account has left keeps it off paid credits
+        let feed = marspot::cc_usage::own_codex_feed_path();
+        std::fs::create_dir_all(feed.parent().unwrap()).unwrap();
+        let at = crate::plugins::usage::iso_utc(crate::plugins::claudecode::rooms::unix_now());
+        std::fs::write(&feed, format!(r#"{{"generated_at":"{at}","accounts":[{{"name":"Codex 10","status":"allowed","utilization_7d":0.1,"reset_7d":99999999999}}]}}"#)).unwrap();
         for (k, name) in [(AgentKind::Claude, ".claude"), (AgentKind::Codex, ".codex"), (AgentKind::Gemini, ".gemini"), (AgentKind::Kimi, ".kimi-code")] {
             let ten = dir.join(format!("{name}-profile-10"));
             std::fs::create_dir_all(&ten).unwrap();
@@ -305,7 +310,8 @@ mod default_model_tests {
 
     /// An account asked for by its number, and the only one there is, are
     /// not a way around the setting: with its week used up and credits
-    /// left, a helper there is refused until a person chose.
+    /// left, a helper there is refused until a person chose, and work
+    /// that never spends credits is refused there without the hint.
     #[test]
     fn helpers_an_account_nothing_picked_is_refused_on_held_credits() {
         use crate::plugins::usage::login_read::signed_in::fixture::log_in;
@@ -321,7 +327,7 @@ mod default_model_tests {
         let pick = |asked, credits| pick_account(AgentKind::Codex, asked, None, Want { credits, ..Want::new(0.5, false) }).map(|(a, ..)| a.n).map_err(|r| r.message);
         write("Codex", 1.0);
         let refused = pick(None, Credits::Held).expect_err("the default home on credits");
-        assert!(refused.contains("Only paid credits are left (default)"), "{refused}");
+        assert!(refused.contains("A helper could run on paid credits there (default)"), "{refused}");
         assert_eq!(pick(None, Credits::Allowed), Ok(0));
         write("Codex", 0.5);
         assert_eq!(pick(None, Credits::Held), Ok(0), "week left");
@@ -332,9 +338,10 @@ mod default_model_tests {
         write("Codex 2", 1.0);
         let refused = pick(Some(2), Credits::Held).expect_err("P2 on credits");
         assert!(refused.starts_with("that codex account does not take the default model now; it takes work again: P2 at "), "{refused}");
-        assert!(refused.contains("Only paid credits are left (P2)") && refused.contains("\"Codex paid credits\""), "{refused}");
+        assert!(refused.contains("A helper could run on paid credits there (P2)") && refused.contains("\"Codex paid credits\""), "{refused}");
         assert_eq!(pick(Some(2), Credits::Allowed), Ok(2));
-        assert_eq!(pick(Some(2), Credits::Never), Ok(2));
+        let never = pick(Some(2), Credits::Never).expect_err("work that never spends credits is refused there too");
+        assert!(never.contains("its week is used up") && !never.contains("Settings"), "{never}");
         write("Codex 2", 0.5);
         assert_eq!(pick(Some(2), Credits::Held), Ok(2), "week left");
     }
