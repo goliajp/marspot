@@ -1,0 +1,64 @@
+import Foundation
+
+/// The real calls behind `RemoteController`: a Secure Enclave device key, the
+/// relay link from the native core, and the authenticated session over it.
+/// Once connected the app follows the pane list.
+@MainActor
+public final class SessionAccess: StudioAccess {
+    private let trust: PlatformTrust
+
+    public init(trust: PlatformTrust = PlatformTrust()) {
+        self.trust = trust
+    }
+
+    public func pair(code: String) async throws -> (PairedStudio, RemoteSession) {
+        let device = try DeviceKey.create()
+        do {
+            let trust = trust
+            let (studio, session) = try await RemoteSession.pair(code: code, device: device) { studio in
+                try await RelayLink.open(studio, trust: trust)
+            }
+            try await follow(session)
+            return (PairedStudio(studio: studio, deviceID: device.id), session)
+        } catch {
+            try? DeviceKey.remove(id: device.id)
+            throw error
+        }
+    }
+
+    public func open(_ studio: PairedStudio) async throws -> RemoteSession {
+        let device = try DeviceKey.load(id: studio.deviceID)
+        let link = try await RelayLink.open(studio.studio, trust: trust)
+        let session = try await RemoteSession.connect(over: link, studioIdentity: studio.identity, device: device)
+        try await follow(session)
+        return session
+    }
+
+    public func resume(_ previous: RemoteSession, _ studio: PairedStudio) async throws -> RemoteSession {
+        let link = try await RelayLink.open(studio.studio, trust: trust)
+        let session = try await previous.resume(over: link)
+        try await follow(session)
+        return session
+    }
+
+    public func receive(_ connection: RemoteSession) async throws -> Data? {
+        try await connection.nextMessage()
+    }
+
+    public func close(_ connection: RemoteSession) {
+        connection.close()
+    }
+
+    public func forget(_ studio: PairedStudio) {
+        try? DeviceKey.remove(id: studio.deviceID)
+    }
+
+    private func follow(_ session: RemoteSession) async throws {
+        do {
+            try await session.follow(.panes)
+        } catch {
+            session.close()
+            throw error
+        }
+    }
+}

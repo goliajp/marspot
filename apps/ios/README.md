@@ -1,9 +1,8 @@
 # Marspot Remote for iOS
 
-The `MarspotRemote` Swift package provides the native device key, authenticated
-information-sync session, and SwiftUI cold-start view. It targets iOS 17 or
-later. The host app supplies the routed grpcx relay call and its paired studio
-configuration.
+The `MarspotRemote` Swift package provides the native device key, the relay
+connection, the authenticated information-sync session, pairing and reconnect
+logic, and SwiftUI views. It targets iOS 17 or later.
 
 ## Build
 
@@ -26,23 +25,38 @@ required to use the device key.
 
 ## Connect
 
-- During pairing, create a `DeviceKey` and pass it with the code from Studio to
-  `RemoteSession.pair(code:device:openLink:)`. Open the relay call using the
-  supplied relay address and route. Once pairing succeeds, keep the returned
-  studio configuration and the device ID for future launches. Call
-  `DeviceKey.remove` if enrollment is abandoned or the device is unpaired.
-- On a paired cold start, load the key by ID and open the relay call for the
-  stored route. Pass the pinned studio identity and device key to
-  `RemoteSession.connect`. The link carries one complete Marspot message per
-  send or receive, without relay control messages or outer frame lengths.
-- Keep a single `ColdStartClient` at the process root. Its connection closure
-  returns only after the studio accepts the hardware-backed proof. Use
-  `ColdStartView` to present the connected content and hide it while the scene is
-  inactive. The connected content can follow panes and conversations and read
-  the core's decoded JSON messages.
-- After a disconnect in the same app process, keep the closed `RemoteSession`
-  and call `resume(over:)` with a fresh relay call for the same studio. The
-  method authenticates with the process's launch ticket and returns a new session.
-  Reopen the desired subscriptions on that session.
+The simplest host keeps one `RemoteController` at the process root and shows
+`RemoteRootView`:
 
-The host app supplies the relay transport and decides when to reconnect.
+```swift
+let controller = RemoteController(access: SessionAccess(), store: DefaultsStudioStore())
+RemoteRootView(controller: controller) { /* connected content */ }
+```
+
+- Pairing: the view takes a pairing code from Studio (typed or pasted). The
+  controller creates a Secure Enclave device key, connects to the relay named in
+  the code, pairs, and keeps the studio's relay, route, identity and the device
+  key's ID in user defaults. A failed pairing keeps nothing.
+- Cold start: with a paired studio the view connects once on its own; Face ID
+  or Touch ID approves the device proof.
+- Reconnect: when the relay connection drops, the controller resumes the
+  session with the launch's in-memory ticket, without a new biometric approval,
+  waiting between attempts with the core's bounded backoff. Refusals and
+  untrusted certificates are not retried.
+- Trust: the relay's certificate chain is checked with `SecTrust` and an SSL
+  policy for the relay's host name. Verification cannot be turned off.
+
+Lower-level pieces stay available: `RelayLink.open(_:)` is the relay
+connection, `RemoteSession.pair(code:device:openLink:)`,
+`RemoteSession.connect(over:studioIdentity:device:)` and `resume(over:)` the
+session, and `ColdStartView` a locked root for custom flows.
+
+## Test
+
+The unit tests run on an iOS Simulator:
+
+```sh
+cd apps/ios
+xcodebuild -scheme MarspotRemote -destination 'platform=iOS Simulator,name=<device>' \
+  -derivedDataPath Artifacts/xcode-simulator ARCHS=arm64 CODE_SIGNING_ALLOWED=NO test
+```

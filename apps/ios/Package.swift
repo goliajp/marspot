@@ -11,5 +11,6 @@ let package = Package(
             path: "Artifacts/MarspotRemoteCore.xcframework"
         ),
         .target(name: "MarspotRemote", dependencies: ["MarspotRemoteCore"]),
+        .testTarget(name: "MarspotRemoteTests", dependencies: ["MarspotRemote"]),
     ]
 )
