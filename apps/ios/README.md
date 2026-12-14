@@ -43,6 +43,10 @@ RemoteRootView(controller: controller) { /* connected content */ }
   session with the launch's in-memory ticket, without a new biometric approval,
   waiting between attempts with the core's bounded backoff. Refusals and
   untrusted certificates are not retried.
+- Forget: the view offers "Forget this Mac" in every phase of a paired studio.
+  It calls `stopAndForget()`, which ends a running connection or reconnect
+  before dropping the pairing; custom views start work with `startUnlock()` and
+  `startPairing(code:)` so that it can.
 - Trust: the relay's certificate chain is checked with `SecTrust` and an SSL
   policy for the relay's host name. Verification cannot be turned off.
 

@@ -2,71 +2,6 @@ import Foundation
 import LocalAuthentication
 import Observation
 
-/// The studio this device paired with and the device key's ID: what a cold
-/// start needs to reach it again. None of it is secret; the pairing key is
-/// never kept.
-public struct PairedStudio: Codable, Equatable, Sendable {
-    public let relay: String
-    public let route: Data
-    public let identity: Data
-    public let deviceID: UUID
-
-    public init(studio: RemoteStudio, deviceID: UUID) {
-        self.init(relay: studio.relay, route: studio.route, identity: studio.identity, deviceID: deviceID)
-    }
-
-    init(relay: String, route: Data, identity: Data, deviceID: UUID) {
-        self.relay = relay
-        self.route = route
-        self.identity = identity
-        self.deviceID = deviceID
-    }
-
-    public var studio: RemoteStudio {
-        RemoteStudio(relay: relay, route: route, identity: identity)
-    }
-
-    var isWellFormed: Bool {
-        !relay.isEmpty && route.count == 16 && identity.count == 32
-    }
-}
-
-/// Where the paired studio is kept across launches.
-@MainActor
-public protocol StudioStore: AnyObject {
-    func load() -> PairedStudio?
-    func save(_ studio: PairedStudio) throws
-    func clear()
-}
-
-/// Keeps the paired studio in the app's user defaults.
-@MainActor
-public final class DefaultsStudioStore: StudioStore {
-    private let defaults: UserDefaults
-    private let key: String
-
-    public init(defaults: UserDefaults = .standard, key: String = "marspot.paired-studio") {
-        self.defaults = defaults
-        self.key = key
-    }
-
-    public func load() -> PairedStudio? {
-        guard let data = defaults.data(forKey: key),
-              let studio = try? JSONDecoder().decode(PairedStudio.self, from: data),
-              studio.isWellFormed
-        else { return nil }
-        return studio
-    }
-
-    public func save(_ studio: PairedStudio) throws {
-        defaults.set(try JSONEncoder().encode(studio), forKey: key)
-    }
-
-    public func clear() {
-        defaults.removeObject(forKey: key)
-    }
-}
-
 /// What the app shows about its studio connection.
 public enum RemotePhase: Equatable, Sendable {
     /// No studio is paired: the pairing form.
@@ -130,6 +65,7 @@ public final class RemoteController<Access: StudioAccess> {
     @ObservationIgnored private let now: () -> Int64
     @ObservationIgnored private let stableMs: Int64
     @ObservationIgnored private var busy = false
+    @ObservationIgnored private var running: Task<Void, Never>?
 
     public init(
         access: Access,
@@ -152,6 +88,34 @@ public final class RemoteController<Access: StudioAccess> {
         let kept = store.load()
         studio = kept
         phase = kept == nil ? .unpaired : .locked
+    }
+
+    /// Run `unlock` in a task that `stopAndForget` can end.
+    public func startUnlock() {
+        start { await $0.unlock() }
+    }
+
+    /// Run `pair` in a task that `stopAndForget` can end.
+    public func startPairing(code: String) {
+        start { await $0.pair(code: code) }
+    }
+
+    /// End a running connection or reconnect, wait until it has closed, then
+    /// drop the pairing.
+    public func stopAndForget() async {
+        while let task = running {
+            task.cancel()
+            await task.value
+        }
+        forget()
+    }
+
+    private func start(_ action: @escaping @MainActor (RemoteController) async -> Void) {
+        guard running == nil else { return }
+        running = Task {
+            await action(self)
+            running = nil
+        }
     }
 
     /// Pair with a code from Studio, then stay connected.
@@ -187,7 +151,8 @@ public final class RemoteController<Access: StudioAccess> {
         await serve(paired, opened.0)
     }
 
-    /// Drop the pairing; the next start shows the pairing form.
+    /// Drop the pairing; the next start shows the pairing form. Nothing
+    /// happens while a connection runs: `stopAndForget` ends it first.
     public func forget() {
         guard let paired = studio, !busy else { return }
         store.clear()

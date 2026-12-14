@@ -3,7 +3,8 @@ import UIKit
 
 /// The app's root: the pairing form until a studio is paired, then the
 /// connection's state, unlock and forget. A cold start with a paired studio
-/// connects once on its own. Remote content is hidden while the scene is
+/// connects once on its own. Forgetting the studio is offered in every phase
+/// and ends whatever is running. Remote content is hidden while the scene is
 /// inactive.
 @MainActor
 public struct RemoteRootView<Access: StudioAccess, Content: View>: View {
@@ -31,13 +32,15 @@ public struct RemoteRootView<Access: StudioAccess, Content: View>: View {
             } else {
                 switch controller.phase {
                 case .locked, .failed:
-                    Button("Unlock") { Task { await controller.unlock() } }
-                    Button("Forget this Mac", role: .destructive) { controller.forget() }
+                    Button("Unlock") { controller.startUnlock() }
                 case .connected:
                     content()
                 default:
                     EmptyView()
                 }
+                // also ends a connection or a reconnect that is still running
+                Button("Forget this Mac", role: .destructive) { Task { await controller.stopAndForget() } }
+                    .accessibilityIdentifier("forget")
             }
         }
         .padding()
@@ -46,7 +49,7 @@ public struct RemoteRootView<Access: StudioAccess, Content: View>: View {
         .task {
             guard !coldStarted else { return }
             coldStarted = true
-            if controller.phase == .locked { await controller.unlock() }
+            if controller.phase == .locked { controller.startUnlock() }
         }
     }
 
@@ -59,7 +62,7 @@ public struct RemoteRootView<Access: StudioAccess, Content: View>: View {
                 .accessibilityIdentifier("pairing-code")
             HStack {
                 Button("Paste") { code = UIPasteboard.general.string ?? code }
-                Button("Pair") { Task { await controller.pair(code: code) } }
+                Button("Pair") { controller.startPairing(code: code) }
                     .disabled(isWorking || code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }

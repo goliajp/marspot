@@ -257,11 +257,15 @@ private fun RemoteScreen(
         Text(phaseText(phase, messages), modifier = Modifier.testTag("phase"))
         when {
             !paired -> PairingForm(enabled = !working, onPair = onPair)
-            phase is Phase.Locked || phase is Phase.Failed -> {
-                Button(onClick = onUnlock) { Text(stringResource(R.string.unlock)) }
-                TextButton(onClick = onForget) { Text(stringResource(R.string.forget_studio)) }
+            else -> {
+                if (!working && phase !is Phase.Connected) {
+                    Button(onClick = onUnlock) { Text(stringResource(R.string.unlock)) }
+                }
+                // also ends a connection or a reconnect that is still running
+                TextButton(onClick = onForget, modifier = Modifier.testTag("forget")) {
+                    Text(stringResource(R.string.forget_studio))
+                }
             }
-            phase is Phase.Connected -> TextButton(onClick = onForget) { Text(stringResource(R.string.forget_studio)) }
         }
     }
 }
