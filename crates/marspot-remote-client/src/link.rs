@@ -7,7 +7,7 @@
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use grpcx::{Metadata, Method, RpcError, RpcKind, StreamChannel, StreamRx, StreamTx};
 use grpcx_crypto::{CertRejected, TlsConfig};
@@ -57,11 +57,40 @@ pub type CertCheck = unsafe extern "C" fn(
 
 const REASON_CAP: usize = 512;
 
-/// How long the studio may be silent before the link counts as lost.  It
-/// pings a device it heard nothing from every 20 seconds, so this is two
-/// pings missed.  A phone that lost its network gets no error from it:
-/// without this the app would show a dead connection as connected.
+/// How long the link may carry no byte at all before it counts as lost.
+/// The studio pings a device it heard nothing from every 20 seconds, so
+/// this is two pings missed.  A phone that lost its network gets no
+/// error from it: without this the app would show a dead connection as
+/// connected.  Bytes of a message still arriving count, so a large page
+/// over a slow network keeps the link.
 const SILENT_AFTER: Duration = Duration::from_secs(45);
+
+/// How many times per silence window a receive looks at the byte count.
+const LOOKS_PER_WINDOW: u32 = 9;
+
+/// The silence rule: the link is lost once no byte arrived for `after`.
+struct Silence {
+    after: Duration,
+    seen: u64,
+    heard_at: Instant,
+}
+
+impl Silence {
+    fn new(after: Duration, received: u64, now: Instant) -> Silence {
+        Silence { after, seen: received, heard_at: now }
+    }
+
+    /// How long to wait before looking at the count again, given the
+    /// bytes received so far; `None` once none arrived for `after`.
+    fn next_wait(&mut self, received: u64, now: Instant) -> Option<Duration> {
+        if received != self.seen {
+            self.seen = received;
+            self.heard_at = now;
+        }
+        let left = self.after.checked_sub(now.duration_since(self.heard_at)).filter(|d| !d.is_zero())?;
+        Some(left.min(self.after / LOOKS_PER_WINDOW))
+    }
+}
 
 pub(crate) struct HostCheck {
     check: CertCheck,
@@ -190,12 +219,17 @@ impl Link {
 
     fn receive_within(&self, silent_after: Duration) -> Result<Vec<u8>, (LinkEnd, String)> {
         let (tx, rx) = self.call.get().ok_or((LinkEnd::Transport, "the link is not connected".into()))?;
+        let mut silence = Silence::new(silent_after, rx.received(), Instant::now());
         loop {
-            let message = match grpcx_rt::block_on(grpcx_rt::timeout(silent_after, rx.recv())) {
+            let Some(wait) = silence.next_wait(rx.received(), Instant::now()) else {
+                return Err((LinkEnd::Transport, format!("nothing heard for {} s", silent_after.as_secs())));
+            };
+            // a receive cut short takes nothing off the stream
+            let message = match grpcx_rt::block_on(grpcx_rt::timeout(wait, rx.recv())) {
                 Ok(Ok(Some(m))) => m,
                 Ok(Ok(None)) => return Err((LinkEnd::Ended, "the relay ended the call".into())),
                 Ok(Err(e)) => return Err(self.ending(&e)),
-                Err(_) => return Err((LinkEnd::Transport, format!("nothing heard for {} s", silent_after.as_secs()))),
+                Err(_) => continue,
             };
             let Some((&kind, body)) = message.split_first() else { continue };
             match kind {
@@ -286,6 +320,44 @@ mod tests {
         let (end, why) = link.receive_within(Duration::from_secs(1)).unwrap_err();
         assert_eq!((end, why.as_str()), (LinkEnd::Transport, "nothing heard for 1 s"));
         assert!(end.retryable() && started.elapsed() < Duration::from_secs(5));
+    }
+
+    /// Steps a clock through `silence` the way a receive does, with the
+    /// peer's byte count at each moment from `peer`; the time the link
+    /// ended, or `None` if it lasted until `until`.
+    fn run(silence: &mut Silence, start: Instant, until: Duration, peer: impl Fn(Duration) -> u64) -> Option<Duration> {
+        let mut at = Duration::ZERO;
+        while at < until {
+            match silence.next_wait(peer(at), start + at) {
+                Some(wait) => at += wait,
+                None => return Some(at),
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn a_large_message_trickling_in_keeps_the_link() {
+        // a 1 MB message in 64 KB pieces four seconds apart: 64 s in all
+        let piece = |at: Duration| (at.as_secs() / 4 + 1).min(16) * 64 * 1024;
+        let start = Instant::now();
+        let mut silence = Silence::new(SILENT_AFTER, 0, start);
+        assert_eq!(run(&mut silence, start, Duration::from_secs(64), piece), None);
+    }
+
+    #[test]
+    fn a_peer_silent_for_the_window_ends_the_link() {
+        let start = Instant::now();
+        let mut silence = Silence::new(SILENT_AFTER, 100, start);
+        let ended = run(&mut silence, start, Duration::from_secs(600), |_| 100).unwrap();
+        assert!(ended >= SILENT_AFTER && ended < SILENT_AFTER + SILENT_AFTER / LOOKS_PER_WINDOW, "{ended:?}");
+        // bytes that stop arriving end it one window after the last one
+        let start = Instant::now();
+        let mut silence = Silence::new(SILENT_AFTER, 0, start);
+        let stops = |at: Duration| at.as_secs().min(30);
+        let ended = run(&mut silence, start, Duration::from_secs(600), stops).unwrap();
+        let last = Duration::from_secs(30);
+        assert!(ended >= last + SILENT_AFTER && ended < last + SILENT_AFTER + SILENT_AFTER / LOOKS_PER_WINDOW, "{ended:?}");
     }
 
     #[test]

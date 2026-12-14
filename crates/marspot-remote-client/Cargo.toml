@@ -37,9 +37,9 @@ ring = "0.17"
 # platform's trust store, waited on with its runtime.  Our own crates,
 # pinned to a commit.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-grpcx = { git = "https://github.com/doracawl/grpcx", rev = "3efc5055d00cdf7bbce8bdd59a8246aef8420c82", default-features = false, features = ["transport-wt"], optional = true }
-grpcx-crypto = { git = "https://github.com/doracawl/grpcx", rev = "3efc5055d00cdf7bbce8bdd59a8246aef8420c82", optional = true }
-grpcx-rt = { git = "https://github.com/doracawl/grpcx", rev = "3efc5055d00cdf7bbce8bdd59a8246aef8420c82", optional = true }
+grpcx = { git = "https://github.com/doracawl/grpcx", rev = "8440d1bcf7751f12a59572e9c84b891c9ecb68f5", default-features = false, features = ["transport-wt"], optional = true }
+grpcx-crypto = { git = "https://github.com/doracawl/grpcx", rev = "8440d1bcf7751f12a59572e9c84b891c9ecb68f5", optional = true }
+grpcx-rt = { git = "https://github.com/doracawl/grpcx", rev = "8440d1bcf7751f12a59572e9c84b891c9ecb68f5", optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # ring takes its randomness from getrandom, and on wasm32 getrandom
@@ -54,7 +54,7 @@ getrandom = { version = "0.2", features = ["custom"] }
 # must agree with it byte for byte.  Cargo takes one grpcx-crypto per
 # crate, so this is the native transport's commit; its handshake is the
 # same as at the commit the studio side builds.
-grpcx-crypto = { git = "https://github.com/doracawl/grpcx", rev = "3efc5055d00cdf7bbce8bdd59a8246aef8420c82" }
+grpcx-crypto = { git = "https://github.com/doracawl/grpcx", rev = "8440d1bcf7751f12a59572e9c84b891c9ecb68f5" }
 
 [lints]
 workspace = true
