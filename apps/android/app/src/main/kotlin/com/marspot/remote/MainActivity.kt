@@ -166,8 +166,18 @@ private class AndroidStudioAccess(private val app: MarspotApplication) : StudioA
         return RemoteConnection.open(request, keys, signer()) {}.also { follow(it) }
     }
 
-    override suspend fun resume(previous: RemoteConnection, studio: PairedStudio): RemoteConnection =
-        previous.resume(RelayTransport.open(studio.endpoint, trust)).also { follow(it) }
+    override suspend fun resume(
+        previous: RemoteConnection,
+        studio: PairedStudio,
+        resumed: (RemoteConnection) -> Unit,
+    ): RemoteConnection {
+        val connection = previous.resume(RelayTransport.open(studio.endpoint, trust))
+        resumed(connection)
+        // a link failure here leaves the connection disconnected and resumable;
+        // the controller resumes or closes it
+        connection.subscribe()
+        return connection
+    }
 
     override fun forget(studio: PairedStudio) = keys.forget(studio.deviceKeyAlias)
 

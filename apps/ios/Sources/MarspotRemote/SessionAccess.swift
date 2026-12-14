@@ -34,10 +34,17 @@ public final class SessionAccess: StudioAccess {
         return session
     }
 
-    public func resume(_ previous: RemoteSession, _ studio: PairedStudio) async throws -> RemoteSession {
+    public func resume(
+        _ previous: RemoteSession,
+        _ studio: PairedStudio,
+        resumed: (RemoteSession) -> Void
+    ) async throws -> RemoteSession {
         let link = try await RelayLink.open(studio.studio, trust: trust)
         let session = try await previous.resume(over: link)
-        try await follow(session)
+        resumed(session)
+        // a link failure here leaves the session closed and resumable; the
+        // controller resumes it next or closes it
+        try await session.follow(.panes)
         return session
     }
 

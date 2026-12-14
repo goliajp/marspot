@@ -51,6 +51,8 @@ private final class FakeConnection {
 private enum Outcome {
     case connection(FakeConnection)
     case failure(Error)
+    /// a resume the studio accepted whose link then failed before it was used
+    case resumedThenFailed(FakeConnection, Error)
 }
 
 /// Each call takes the next scripted outcome.
@@ -72,8 +74,17 @@ private final class ScriptedAccess: StudioAccess {
         return try take(&opens)
     }
 
-    func resume(_ previous: FakeConnection, _ studio: PairedStudio) async throws -> FakeConnection {
+    func resume(
+        _ previous: FakeConnection,
+        _ studio: PairedStudio,
+        resumed: (FakeConnection) -> Void
+    ) async throws -> FakeConnection {
         calls.append("resume \(previous.name)")
+        if case .resumedThenFailed(let connection, let error) = resumes.first {
+            resumes.removeFirst()
+            resumed(connection)
+            throw error
+        }
         return try take(&resumes)
     }
 
@@ -96,7 +107,7 @@ private final class ScriptedAccess: StudioAccess {
     private func take(_ script: inout [Outcome]) throws -> FakeConnection {
         switch script.removeFirst() {
         case .connection(let connection): return connection
-        case .failure(let error): throw error
+        case .failure(let error), .resumedThenFailed(_, let error): throw error
         }
     }
 }
@@ -236,6 +247,23 @@ final class RemoteControllerTests: XCTestCase {
         await controller(access, MemoryStore(kept), clock: clock).unlock()
         XCTAssertEqual(access.calls, ["open", "resume first", "resume steady"])
         XCTAssertEqual(waits, [100])
+    }
+
+    func testAResumeWhoseLinkFailsAtOnceIsTheSourceOfTheNextResume() async {
+        let clock = Clock()
+        let first = FakeConnection("first", [], end: lost(), clock: clock, upMs: 60_000)
+        let second = FakeConnection("second", [], end: lost())
+        let third = FakeConnection("third", ["panes"], end: refused())
+        let access = ScriptedAccess()
+        access.opens = [.connection(first)]
+        access.resumes = [.resumedThenFailed(second, lost()), .connection(third)]
+        let remote = controller(access, MemoryStore(kept), clock: clock)
+        await remote.unlock()
+        XCTAssertEqual(access.calls, ["open", "resume first", "resume second"])
+        XCTAssertEqual(waits, [100])
+        XCTAssertEqual(remote.messages, 1)
+        XCTAssertTrue(first.closed && third.closed)
+        XCTAssertEqual(remote.phase, .failed(refused().errorDescription!))
     }
 
     func testAResumeThatCannotMendClosesTheOldConnection() async {

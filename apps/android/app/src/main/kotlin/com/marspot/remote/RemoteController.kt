@@ -39,10 +39,13 @@ internal interface StudioAccess<C : LiveConnection> {
     suspend fun open(studio: PairedStudio): C
 
     /**
-     * Resume [previous] after its link ended. A failure that can mend by
-     * waiting leaves [previous] resumable; any other closes it.
+     * Resume [previous] after its link ended, calling [resumed] with the new
+     * connection as soon as the studio accepted it, before anything else is
+     * sent on it. A failure that can mend by waiting leaves the last
+     * connection handed out resumable: [previous], or the one given to
+     * [resumed].
      */
-    suspend fun resume(previous: C, studio: PairedStudio): C
+    suspend fun resume(previous: C, studio: PairedStudio, resumed: (C) -> Unit): C
 
     fun forget(studio: PairedStudio)
 }
@@ -166,8 +169,15 @@ internal class RemoteController<C : LiveConnection>(
                     throw error
                 }
             }
-            val (next, tries) = retrying(Phase::Reconnecting, retry) { access.resume(previous, paired) } ?: run {
-                previous.close()
+            // a resume the studio accepted is the source of the next one, even if its link failed at once
+            var source = previous
+            val (next, tries) = retrying(Phase::Reconnecting, retry) {
+                access.resume(source, paired) { resumed ->
+                    source.close()
+                    source = resumed
+                }
+            } ?: run {
+                source.close()
                 return
             }
             connection = next

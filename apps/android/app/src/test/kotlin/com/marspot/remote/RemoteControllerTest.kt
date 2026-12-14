@@ -50,7 +50,10 @@ private class MemoryStore(var saved: PairedStudio? = null) : StudioStore {
     }
 }
 
-/** Each call takes the next scripted outcome: a connection or a failure. */
+/** A resume the studio accepted whose link then failed with [error] before it was used. */
+private class ResumedThenFailed(val connection: FakeConnection, val error: Exception)
+
+/** Each call takes the next scripted outcome: a connection, a failure, or [ResumedThenFailed]. */
 private class ScriptedAccess(
     private val opens: MutableList<Any> = mutableListOf(),
     private val resumes: MutableList<Any> = mutableListOf(),
@@ -70,9 +73,15 @@ private class ScriptedAccess(
         return take(opens)
     }
 
-    override suspend fun resume(previous: FakeConnection, studio: PairedStudio): FakeConnection {
+    override suspend fun resume(previous: FakeConnection, studio: PairedStudio, resumed: (FakeConnection) -> Unit): FakeConnection {
         calls += "resume ${previous.name}"
         resumedFrom += previous
+        val next = resumes.first()
+        if (next is ResumedThenFailed) {
+            resumes.removeAt(0)
+            resumed(next.connection)
+            throw next.error
+        }
         return take(resumes)
     }
 
@@ -219,6 +228,26 @@ class RemoteControllerTest {
         assertEquals(listOf("open", "resume first", "resume steady"), access.calls)
         assertEquals(listOf(100L), h.waits)
         assertTrue(Phase.Reconnecting(1) in h.phases && Phase.Reconnecting(0) in h.phases)
+    }
+
+    @Test
+    fun aResumeWhoseLinkFailsAtOnceIsTheSourceOfTheNextResume() = runBlocking {
+        val clock = Clock()
+        val first = FakeConnection("first", emptyList(), lost(), clock, upMs = 60_000)
+        val second = FakeConnection("second", emptyList(), lost())
+        val third = FakeConnection("third", listOf("panes"), refused())
+        val access = ScriptedAccess(
+            opens = mutableListOf(first),
+            resumes = mutableListOf(ResumedThenFailed(second, lost()), third),
+        )
+        val h = Harness(access, MemoryStore(studio()), clock = clock)
+        h.controller.unlock()
+
+        assertEquals(listOf("open", "resume first", "resume second"), access.calls)
+        assertEquals(listOf(100L), h.waits)
+        assertEquals(listOf("panes"), h.messages)
+        assertTrue(first.closed && third.closed)
+        assertEquals(Phase.Failed(linkFailureText(refused())), h.controller.phase)
     }
 
     @Test

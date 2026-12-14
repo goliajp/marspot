@@ -92,9 +92,15 @@ public protocol StudioAccess: AnyObject {
 
     func pair(code: String) async throws -> (PairedStudio, Connection)
     func open(_ studio: PairedStudio) async throws -> Connection
-    /// Resume `previous` after its link ended. A failure that waiting can
-    /// mend leaves `previous` resumable.
-    func resume(_ previous: Connection, _ studio: PairedStudio) async throws -> Connection
+    /// Resume `previous` after its link ended, calling `resumed` with the new
+    /// connection as soon as the studio accepted it, before anything else is
+    /// sent on it. A failure that waiting can mend leaves the last connection
+    /// handed out resumable: `previous`, or the one given to `resumed`.
+    func resume(
+        _ previous: Connection,
+        _ studio: PairedStudio,
+        resumed: (Connection) -> Void
+    ) async throws -> Connection
     /// The next message; throws once the link ends.
     func receive(_ connection: Connection) async throws -> Data?
     func close(_ connection: Connection)
@@ -233,10 +239,15 @@ public final class RemoteController<Access: StudioAccess> {
                     return
                 }
             }
+            // a resume the studio accepted is the source of the next one, even if its link failed at once
+            var source = previous
             guard let resumed = await retrying(RemotePhase.reconnecting, from: retry, {
-                try await self.access.resume(previous, paired)
+                try await self.access.resume(source, paired) { next in
+                    self.access.close(source)
+                    source = next
+                }
             }) else {
-                access.close(previous)
+                access.close(source)
                 return
             }
             (connection, retry) = resumed
