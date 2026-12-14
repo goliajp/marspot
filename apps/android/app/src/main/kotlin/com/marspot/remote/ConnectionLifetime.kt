@@ -8,7 +8,7 @@ internal class ConnectionLifetime(
     private val closeTransport: () -> Unit,
     private val onEnd: () -> Unit,
 ) : AutoCloseable {
-    private enum class State { Active, Disconnecting, Disconnected, Closed }
+    private enum class State { Active, Disconnecting, Disconnected, Resuming, Closed }
 
     private val lock = Any()
     private var client: RemoteClient? = client
@@ -46,10 +46,28 @@ internal class ConnectionLifetime(
         }
     }
 
+    /** Lend the disconnected client to one resume attempt. */
     fun takeForResume(): RemoteClient? = synchronized(lock) {
         if (state != State.Disconnected) return null
-        state = State.Closed
+        state = State.Resuming
         client.also { client = null }
+    }
+
+    /**
+     * Take back a client whose resume failed in a way a later attempt can
+     * mend. False when the connection was closed meanwhile; the caller then
+     * closes the client.
+     */
+    fun returnFromResume(lent: RemoteClient): Boolean = synchronized(lock) {
+        if (state != State.Resuming) return false
+        state = State.Disconnected
+        client = lent
+        true
+    }
+
+    /** The client now belongs to the resumed connection. */
+    fun resumed() = synchronized(lock) {
+        if (state == State.Resuming) state = State.Closed
     }
 
     override fun close() {

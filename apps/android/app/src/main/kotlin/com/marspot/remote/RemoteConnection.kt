@@ -40,7 +40,7 @@ internal class RemoteConnection private constructor(
     private val transport: RemoteTransport,
     val firstMessage: String,
     private val onClose: (RemoteConnection) -> Unit,
-) : AutoCloseable {
+) : LiveConnection {
     private val writes = Mutex()
     private val lifetime = ConnectionLifetime(client, transport::close) { onClose(this) }
 
@@ -53,7 +53,7 @@ internal class RemoteConnection private constructor(
     }
 
     /** Call from the connection's single receive loop. */
-    suspend fun receive(): String = try {
+    override suspend fun receive(): String = try {
         lifetime.ensureActive()
         receiveMessage(transport) { frame -> lifetime.withActive { it.receive(frame) } }
     } catch (error: IOException) {
@@ -91,8 +91,10 @@ internal class RemoteConnection private constructor(
 
     /**
      * Transfer a disconnected connection's native state onto a fresh transport.
-     * This takes ownership of the fresh transport. A failed handshake releases
-     * the transferred state and requires a new authenticated open.
+     * This takes ownership of the fresh transport. When the relay call fails in
+     * a way waiting can mend, this connection stays disconnected and can resume
+     * again; any other failure releases the state, and only a new authenticated
+     * open reaches the studio after it.
      */
     suspend fun resume(over: RemoteTransport): RemoteConnection {
         require(over !== transport) { "Resume requires a fresh transport" }
@@ -102,14 +104,24 @@ internal class RemoteConnection private constructor(
             throw IllegalStateException("The connection must be disconnected before resuming")
         }
 
-        return establish(client, over, onClose) {
-            val proof = handshake(
-                client, over,
-                { core, ephemeral, nonce -> core.startResume(ephemeral + nonce) },
-                RemoteClient::finishResume,
-            )
-            over.send(proof)
+        val resumed = try {
+            establish(client, over, onClose, ownsClient = false) {
+                val proof = handshake(
+                    client, over,
+                    { core, ephemeral, nonce -> core.startResume(ephemeral + nonce) },
+                    RemoteClient::finishResume,
+                )
+                over.send(proof)
+            }
+        } catch (error: Throwable) {
+            if (!(error is LinkException && error.retryable && lifetime.returnFromResume(client))) {
+                lifetime.close()
+                client.close()
+            }
+            throw error
         }
+        lifetime.resumed()
+        return resumed
     }
 
     companion object {
@@ -182,6 +194,7 @@ internal class RemoteConnection private constructor(
             client: RemoteClient,
             transport: RemoteTransport,
             onClose: (RemoteConnection) -> Unit,
+            ownsClient: Boolean = true,
             authenticate: suspend () -> Unit,
         ): RemoteConnection {
             var isOpen = false
@@ -199,7 +212,7 @@ internal class RemoteConnection private constructor(
                     try {
                         transport.close()
                     } finally {
-                        client.close()
+                        if (ownsClient) client.close()
                     }
                 }
             }

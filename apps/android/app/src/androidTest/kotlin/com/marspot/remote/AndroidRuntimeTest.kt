@@ -1,11 +1,17 @@
 package com.marspot.remote
 
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.view.WindowManager
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import java.io.IOException
 import java.nio.ByteBuffer
+import java.security.KeyPairGenerator
+import java.security.KeyStore
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -13,6 +19,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -131,5 +138,72 @@ class AndroidRuntimeTest {
         assertEquals(32, sharedSecret.size)
         assertTrue(sharedSecret.any { it != 0.toByte() })
         assertArrayEquals(sharedSecret, second.agree(first.publicKey))
+    }
+
+    @Test
+    fun platformTrustRefusesASelfSignedRelayCertificate() {
+        val alias = "marspot-test-self-signed"
+        KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore").apply {
+            initialize(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN).setDigests(KeyProperties.DIGEST_SHA256).build())
+        }.generateKeyPair()
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        try {
+            val leaf = store.getCertificate(alias).encoded
+            val reason = PlatformTrust().verify(arrayOf(leaf), "remote.marspot.com")
+            assertTrue(reason, reason!!.startsWith("Android does not trust the relay's certificate"))
+            assertTrue(PlatformTrust().verify(arrayOf(byteArrayOf(1, 2, 3)), "remote.marspot.com")!!.startsWith("The relay sent"))
+        } finally {
+            store.deleteEntry(alias)
+        }
+    }
+
+    @Test
+    fun aRelayThatNeverAnswersEndsTheLinkAsRetryable() = runBlocking {
+        val endpoint = StudioEndpoint("127.0.0.1:9", ByteArray(16), ByteArray(32))
+        val transport = RelayTransport.open(endpoint, PlatformTrust())
+        try {
+            // a refused port can fail the send already; otherwise the receive fails
+            val error = assertThrows(LinkException::class.java) {
+                runBlocking {
+                    transport.send(byteArrayOf(1))
+                    transport.receive()
+                }
+            }
+            assertTrue(error.message, error.retryable)
+        } finally {
+            transport.close()
+        }
+        val closed = assertThrows(LinkException::class.java) { runBlocking { transport.receive() } }
+        assertTrue(!closed.retryable)
+    }
+
+    /** The test run starts a relay with a self-signed certificate on the host. */
+    @Test
+    fun theRelaysCertificateGoesToThePlatformTrustStore() = runBlocking {
+        val port = InstrumentationRegistry.getArguments().getString("relayPort")
+        assumeTrue("no relay on the host", port != null)
+        // 10.0.2.2 is the emulator's address for the host
+        val transport = RelayTransport.open(StudioEndpoint("10.0.2.2:$port", ByteArray(16), ByteArray(32)), PlatformTrust())
+        try {
+            val error = assertThrows(LinkException::class.java) {
+                runBlocking {
+                    transport.send(byteArrayOf(1))
+                    transport.receive()
+                }
+            }
+            assertEquals(error.message, LinkException.UNTRUSTED, error.status)
+            assertTrue(error.message, error.message!!.startsWith("Android does not trust the relay's certificate"))
+            assertTrue(!error.retryable)
+        } finally {
+            transport.close()
+        }
+    }
+
+    @Test
+    fun theCoreBacksOffBoundedly() {
+        assertEquals(250L, reconnectDelayMs(0, 0.0))
+        assertEquals(15_000L, reconnectDelayMs(7, 0.0))
+        assertEquals(-1L, reconnectDelayMs(8, 0.0))
+        assertEquals(-1L, reconnectDelayMs(-1, 0.0))
     }
 }

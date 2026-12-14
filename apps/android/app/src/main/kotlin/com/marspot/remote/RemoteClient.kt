@@ -95,6 +95,9 @@ internal class RemoteClient : AutoCloseable {
     }
 }
 
+/** The core's bounded reconnect backoff; negative once the attempts are used up. */
+internal fun reconnectDelayMs(attempt: Int, spread: Double): Long = RemoteJni.reconnectDelayMs(attempt, spread)
+
 private object RemoteJni {
     init {
         System.loadLibrary("marspot_remote_jni")
@@ -115,4 +118,5 @@ private object RemoteJni {
         revision: Long,
     ): ByteArray
     external fun receive(handle: Long, nowMs: Double, frame: ByteArray): ByteArray
+    external fun reconnectDelayMs(attempt: Int, spread: Double): Long
 }

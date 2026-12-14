@@ -2,14 +2,21 @@
     <string name="app_name">Marspot</string>
     <string name="unlock">Unlock</string>
     <string name="cancel">Cancel</string>
-    <string name="connection_unavailable">Studio connection unavailable</string>
     <string name="connection_locked">Locked</string>
     <string name="connection_unlocking">Connecting to Studio…</string>
-    <string name="connection_ready">Connected to Studio</string>
-    <string name="connection_disconnected">Disconnected from Studio</string>
+    <string name="connection_ready">Connected to Studio, %1$d messages received</string>
+    <string name="connection_resuming">Reconnecting to Studio…</string>
+    <string name="connection_waiting">%1$s. Trying again in %2$d s</string>
     <string name="connection_failed">Could not connect to Studio</string>
     <string name="device_key_unavailable">Pair this device again from Studio</string>
     <string name="biometric_unavailable">Strong biometrics unavailable</string>
     <string name="biometric_locked">Biometrics are locked by Android</string>
     <string name="biometric_failed">Biometric authentication failed</string>
+    <string name="pairing_prompt">Make a pairing code in Marspot on your Mac, then paste it here</string>
+    <string name="pairing_code">Pairing code</string>
+    <string name="pair">Pair</string>
+    <string name="pairing">Pairing with your Mac…</string>
+    <string name="pairing_code_invalid">This is not a Marspot pairing code</string>
+    <string name="pairing_code_expired">This pairing code has expired: make a new one on your Mac</string>
+    <string name="forget_studio">Forget this Mac</string>
 </resources>

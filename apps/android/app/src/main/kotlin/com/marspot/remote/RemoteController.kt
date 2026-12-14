@@ -1,0 +1,204 @@
+package com.marspot.remote
+
+import kotlinx.coroutines.CancellationException
+
+/** What the app shows about its studio connection. */
+internal sealed interface Phase {
+    /** No studio is paired: the pairing form. */
+    data object Unpaired : Phase
+
+    data object Pairing : Phase
+
+    /** Paired and not connected; unlocking asks for a fresh device proof. */
+    data object Locked : Phase
+
+    /** A fresh authenticated open; [attempt] counts retries. */
+    data class Connecting(val attempt: Int) : Phase
+
+    data object Connected : Phase
+
+    /** The link dropped; resuming with this launch's ticket, no proof needed. */
+    data class Reconnecting(val attempt: Int) : Phase
+
+    /** Waiting [delayMs] before retry [attempt], after [reason]. */
+    data class Waiting(val attempt: Int, val delayMs: Long, val reason: String) : Phase
+
+    /** Stopped on [reason]; the person decides what next. */
+    data class Failed(val reason: String) : Phase
+}
+
+/** An open connection, as the controller drives it. */
+internal interface LiveConnection : AutoCloseable {
+    /** The next message; throws once the link ends. */
+    suspend fun receive(): String
+}
+
+/** How the controller reaches the studio; the app supplies the real calls. */
+internal interface StudioAccess<C : LiveConnection> {
+    suspend fun pair(code: String): Pair<PairedStudio, C>
+    suspend fun open(studio: PairedStudio): C
+
+    /**
+     * Resume [previous] after its link ended. A failure that can mend by
+     * waiting leaves [previous] resumable; any other closes it.
+     */
+    suspend fun resume(previous: C, studio: PairedStudio): C
+
+    fun forget(studio: PairedStudio)
+}
+
+/**
+ * The connection's state machine. Cold start shows [Phase.Locked] for a
+ * paired studio; [unlock] opens it, retrying what a wait can mend with the
+ * bounded backoff [delayFor] (null once the attempts are used up). A link
+ * that drops is resumed the same way; one that cannot be resumed goes back
+ * to [Phase.Locked] or [Phase.Failed].
+ */
+internal class RemoteController<C : LiveConnection>(
+    private val access: StudioAccess<C>,
+    private val store: StudioStore,
+    private val delayFor: (attempt: Int) -> Long?,
+    private val sleep: suspend (Long) -> Unit,
+    private val describe: (Throwable) -> String?,
+    private val onPhase: (Phase) -> Unit,
+    private val onMessage: (String) -> Unit = {},
+) {
+    var studio: PairedStudio? = store.load()
+        private set
+
+    var phase: Phase = if (studio == null) Phase.Unpaired else Phase.Locked
+        private set(value) {
+            field = value
+            onPhase(value)
+        }
+
+    private var busy = false
+
+    /** Pair with a code from Studio, then stay connected. */
+    suspend fun pair(code: String) {
+        if (busy || studio != null) return
+        busy = true
+        try {
+            phase = Phase.Pairing
+            val (paired, connection) = try {
+                access.pair(code.trim())
+            } catch (error: CancellationException) {
+                phase = Phase.Unpaired
+                throw error
+            } catch (error: Exception) {
+                phase = describe(error)?.let { Phase.Failed(it) } ?: Phase.Unpaired
+                return
+            }
+            store.save(paired)
+            studio = paired
+            serve(paired, connection)
+        } finally {
+            busy = false
+        }
+    }
+
+    /** Open the paired studio with a fresh device proof, then stay connected. */
+    suspend fun unlock() {
+        val paired = studio ?: return
+        if (busy) return
+        busy = true
+        try {
+            val connection = retrying(Phase::Connecting) { access.open(paired) } ?: return
+            serve(paired, connection)
+        } finally {
+            busy = false
+        }
+    }
+
+    /** Drop the pairing; the next start shows the pairing form. */
+    fun forget() {
+        val paired = studio ?: return
+        if (busy) return
+        store.clear()
+        access.forget(paired)
+        studio = null
+        phase = Phase.Unpaired
+    }
+
+    private suspend fun serve(paired: PairedStudio, first: C) {
+        var connection = first
+        while (true) {
+            phase = Phase.Connected
+            val ended = try {
+                receiveAll(connection)
+            } catch (error: CancellationException) {
+                connection.close()
+                phase = Phase.Locked
+                throw error
+            } catch (error: Exception) {
+                error
+            }
+            if (!canMend(ended)) {
+                connection.close()
+                phase = failure(ended)
+                return
+            }
+            val previous = connection
+            connection = retrying(Phase::Reconnecting) { access.resume(previous, paired) } ?: run {
+                previous.close()
+                return
+            }
+        }
+    }
+
+    private suspend fun receiveAll(connection: C): Nothing {
+        while (true) onMessage(connection.receive())
+    }
+
+    /**
+     * Run [attempt] until it succeeds, waiting between tries while the
+     * failure can mend. Null after a failure that cannot, or once the
+     * retries are used up, with the phase saying why.
+     */
+    private suspend fun <T> retrying(trying: (Int) -> Phase, attempt: suspend () -> T): T? {
+        var retry = 0
+        while (true) {
+            phase = trying(retry)
+            try {
+                return attempt()
+            } catch (error: CancellationException) {
+                phase = Phase.Locked
+                throw error
+            } catch (error: Exception) {
+                val wait = if (canMend(error)) delayFor(retry) else null
+                if (wait == null) {
+                    phase = failure(error)
+                    return null
+                }
+                retry++
+                phase = Phase.Waiting(retry, wait, describe(error) ?: error.toString())
+                sleep(wait)
+            }
+        }
+    }
+
+    private fun failure(error: Throwable): Phase = describe(error)?.let { Phase.Failed(it) } ?: Phase.Locked
+
+    private fun canMend(error: Throwable) = error is LinkException && error.retryable
+}
+
+private val refusals = mapOf(
+    "pairing-closed" to "the code has expired, was used already, or a newer one replaced it: make a new one on your Mac",
+    "pairing-proof" to "the code is not your Mac's open pairing: make a new one on your Mac",
+    "device-other-key" to "your Mac knows this device by another key: remove this device on your Mac, then pair again",
+    "devices-full" to "your Mac's device table is full: remove a device on your Mac, then pair again",
+)
+
+/** A relay call's end as a person reads it; the relay names the role "studio". */
+internal fun linkFailureText(error: LinkException): String {
+    val reason = error.message.orEmpty()
+    return when {
+        reason.startsWith(REFUSED) -> "Your Mac refused: " + reason.removePrefix(REFUSED).let { refusals[it] ?: it }
+        reason.startsWith(OFFLINE) -> "Your Mac is offline"
+        error.status == LinkException.UNTRUSTED -> "The relay's certificate is not trusted: $reason"
+        else -> "The connection to your Mac ended: $reason"
+    }
+}
+
+private const val REFUSED = "studio refused: "
+private const val OFFLINE = "studio offline"
