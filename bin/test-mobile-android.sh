@@ -125,7 +125,7 @@ EMULATOR=$!
 echo "==> emulator $SERIAL, pid $EMULATOR"
 adb() { "$ADB" -s "$SERIAL" "$@"; }
 # shellcheck disable=SC2016
-timeout 300 "$ADB" -s "$SERIAL" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done'
+timeout --foreground 300 "$ADB" -s "$SERIAL" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done'
 
 mkfifo "$WORK/alive"
 python3 "$ROOT/apps/e2e/studio.py" --dir "$WORK" --host 10.0.2.2 --bin "$ROOT/target/release" \
@@ -148,7 +148,7 @@ adb install -r "$ROOT/apps/android/e2e/build/outputs/apk/debug/e2e-debug.apk" >/
 adb install -r -t "$ROOT/apps/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk" >/dev/null
 run_tests() {
   local package=$1 class=$2
-  timeout 900 "$ADB" -s "$SERIAL" shell am instrument -w -r -e control "$CONTROL" -e pin "$PIN" -e relayPort "$RELAY" \
+  timeout --foreground 900 "$ADB" -s "$SERIAL" shell am instrument -w -r -e control "$CONTROL" -e pin "$PIN" -e relayPort "$RELAY" \
     -e fingerprint enrolled -e class "$class" "$package/androidx.test.runner.AndroidJUnitRunner" 3>&- | tee "$WORK/tests.txt"
   # am instrument exits 0 whatever the tests did
   grep -q '^OK (' "$WORK/tests.txt"
