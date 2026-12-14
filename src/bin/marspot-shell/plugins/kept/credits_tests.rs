@@ -76,3 +76,46 @@ fn kept_shadow_helper_pane_on_named_profile_held_spendable_is_not_reopened() {
     assert!(why.contains("A helper could run on paid credits there (P2)") && why.contains("Settings"), "{why}");
     assert_eq!(refusal(&codex_row(Some(2), None)), None, "a person's pane on P2 is opened again");
 }
+
+/// The feed with each of `names` at a week of 50% read a minute ago, its
+/// wallet `wallet`.
+fn week_left(names: &[&str], wallet: &str) {
+    fixture::write(&names.iter().map(|n| fixture::row(n, 60, 0.5, wallet)).collect::<Vec<_>>());
+}
+
+fn wallet_off() -> String {
+    format!(r#"{{"enabled":false,"balance":12,"spend":"auto","observed_at":{}}}"#, crate::plugins::claudecode::rooms::unix_now() - 60)
+}
+
+/// A helper's shadow pane kept on P2, whose week has room: a helper
+/// would be let in there under a stop, but the keeper's start records no
+/// helper whose stop is looked at, so with credits that would pay it is
+/// not opened again; with a wallet read a minute ago that is switched
+/// off it is.  A person's pane on P2 is opened again either way.
+#[test]
+fn kept_shadow_helper_pane_on_named_profile_week_left_reopens_only_where_credits_cannot_pay() {
+    let (dir, _env) = world("kept-shadow-named-left", &[2]);
+    fixture::install_cli(&dir.join("home/.codex-profile-2"));
+    week_left(&["Codex 2"], &fixture::spendable(60));
+    let why = refusal(&codex_row(Some(2), Some(5))).expect("no stop would hold it off credits");
+    assert!(why.contains("nothing would stop the work there") && why.contains("(P2)") && why.contains("Settings"), "{why}");
+    assert_eq!(refusal(&codex_row(Some(2), None)), None, "a person's pane on P2 is opened again");
+
+    week_left(&["Codex 2"], &wallet_off());
+    assert_eq!(refusal(&codex_row(Some(2), Some(5))), None);
+}
+
+/// The same for a helper's shadow pane kept with no account of its own,
+/// on the only home.
+#[test]
+fn kept_shadow_helper_pane_default_home_week_left_reopens_only_where_credits_cannot_pay() {
+    let (dir, _env) = world("kept-shadow-default-left", &[]);
+    fixture::install_cli(&dir.join("home/.codex"));
+    week_left(&["Codex"], &fixture::spendable(60));
+    let why = refusal(&codex_row(None, Some(5))).expect("no stop would hold it off credits");
+    assert!(why.contains("A helper could run on paid credits there (default)") && why.contains("Settings"), "{why}");
+    assert_eq!(refusal(&codex_row(None, None)), None, "a person's pane is opened again");
+
+    week_left(&["Codex"], &wallet_off());
+    assert_eq!(refusal(&codex_row(None, Some(5))), None);
+}

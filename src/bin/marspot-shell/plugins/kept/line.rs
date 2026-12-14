@@ -70,7 +70,10 @@ pub(crate) enum NoStart {
 /// On the keeper's thread: choosing the account may wait on a lock.
 pub(super) fn start_op(k: &Kept, sid: u64, shell: marspot_proc::ProcId) -> Result<pty_op::PtyOp, NoStart> {
     let agent = agent_of(&k.agent).ok_or(NoStart::Line)?;
-    let want = Want::new(credits_of(k), HELPER_HOURS, k.model.is_some());
+    // the keeper's start records no helper, so a stop given here would
+    // never be looked at: where credits are held, only an account whose
+    // credits cannot pay takes it
+    let want = Want { unwatched: true, ..Want::new(credits_of(k), HELPER_HOURS, k.model.is_some()) };
     let home = match k.profile {
         // an account nobody is logged in to is refused here; the keeper
         // asks again with a growing wait (`KeptPlugin::wait_for_account`)
