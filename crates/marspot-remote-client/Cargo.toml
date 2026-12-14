@@ -9,12 +9,13 @@ publish = false
 # handshake and record layer, and the wire codec, in one place.  The
 # web page loads it as wasm (`wasm32-unknown-unknown`, no JS glue: the
 # page hands it randomness and a clock through two imports of its own);
-# native builds exist for its tests.  None of the app's binaries link it.
+# native apps link it with its relay transport (`native-ffi`).  None of
+# the desktop app's binaries link it.
 # The web build is a cdylib. Native hosts can enable native-ffi and build
 # a static or shared library using cargo rustc. The workspace uses an rlib.
 
 [features]
-native-ffi = []
+native-ffi = ["dep:grpcx", "dep:grpcx-crypto"]
 
 [dependencies]
 # The wire format the studio side speaks.  In-tree, ours, zero deps.
@@ -31,6 +32,13 @@ marspot-json = { path = "../marspot-json" }
 # message layout, and the tests run it against grpcx's responder.
 ring = "0.17"
 
+# The native clients' relay call: grpcx's WebTransport client, and its
+# TLS with the hook that hands the relay's certificate chain to the
+# platform's trust store.  Our own crates, pinned to a commit.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+grpcx = { git = "https://github.com/doracawl/grpcx", rev = "3efc5055d00cdf7bbce8bdd59a8246aef8420c82", default-features = false, features = ["transport-wt"], optional = true }
+grpcx-crypto = { git = "https://github.com/doracawl/grpcx", rev = "3efc5055d00cdf7bbce8bdd59a8246aef8420c82", optional = true }
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # ring takes its randomness from getrandom, and on wasm32 getrandom
 # needs a source registered (`custom`); nothing here asks it for bytes,
@@ -41,9 +49,10 @@ getrandom = { version = "0.2", features = ["custom"] }
 
 [dev-dependencies]
 # The studio side's handshake, for the tests: this crate's device side
-# must agree with it byte for byte.  Pinned to the commit the studio
-# side builds.
-grpcx-crypto = { git = "https://github.com/doracawl/grpcx", rev = "851e7f89567bc34450a56db52cf164534cdcc4f3" }
+# must agree with it byte for byte.  Cargo takes one grpcx-crypto per
+# crate, so this is the native transport's commit; its handshake is the
+# same as at the commit the studio side builds.
+grpcx-crypto = { git = "https://github.com/doracawl/grpcx", rev = "3efc5055d00cdf7bbce8bdd59a8246aef8420c82" }
 
 [lints]
 workspace = true

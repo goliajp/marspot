@@ -20,6 +20,9 @@ mod bridge;
 #[cfg(all(not(target_arch = "wasm32"), feature = "native-ffi"))]
 pub mod native;
 
+#[cfg(all(not(target_arch = "wasm32"), feature = "native-ffi"))]
+pub mod link;
+
 pub use client::Client;
 
 /// Why a step failed.  The numbers are what the wasm functions return.
