@@ -171,12 +171,18 @@ internal class RemoteController<C : LiveConnection>(
             }
             // a resume the studio accepted is the source of the next one, even if its link failed at once
             var source = previous
-            val (next, tries) = retrying(Phase::Reconnecting, retry) {
-                access.resume(source, paired) { resumed ->
-                    source.close()
-                    source = resumed
+            val resumed = try {
+                retrying(Phase::Reconnecting, retry) {
+                    access.resume(source, paired) { accepted ->
+                        source.close()
+                        source = accepted
+                    }
                 }
-            } ?: run {
+            } catch (error: CancellationException) {
+                source.close()
+                throw error
+            }
+            val (next, tries) = resumed ?: run {
                 source.close()
                 return
             }
@@ -212,7 +218,12 @@ internal class RemoteController<C : LiveConnection>(
                 }
                 retry++
                 phase = Phase.Waiting(retry, wait, describe(error) ?: error.toString())
-                sleep(wait)
+                try {
+                    sleep(wait)
+                } catch (cancelled: CancellationException) {
+                    phase = Phase.Locked
+                    throw cancelled
+                }
             }
         }
     }
