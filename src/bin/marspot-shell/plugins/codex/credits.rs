@@ -12,6 +12,7 @@ use marspot_peer::json;
 
 use super::alloc::{AccountIn, CodexAlloc, Snapshot, WEEK_S};
 use super::alloc_rollout::balance_of;
+use super::stop_paying::FRESH_S;
 
 /// A week counts as used up from this fraction (the answers give whole
 /// percents, so 100% reads as 1.0).
@@ -122,6 +123,14 @@ impl Acct {
             return Some("paying");
         }
         self.balance.is_some_and(|(_, b)| b > 0.0).then_some("exhausted")
+    }
+
+    /// A pane put on it now would spend paid credits, at once or before
+    /// it has stayed: there is less than `need` of its week left, or the
+    /// reading is too old to say, and it is not known to have no credits.
+    pub(super) fn would_pay(&self, now: i64, need: f64) -> bool {
+        let none = !self.falling && self.balance.is_some_and(|(_, b)| b <= 0.0);
+        !none && (self.exhausted(now) || 1.0 - self.week_used < need || now - self.at > FRESH_S)
     }
 }
 

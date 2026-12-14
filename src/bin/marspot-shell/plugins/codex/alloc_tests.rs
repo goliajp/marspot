@@ -186,6 +186,45 @@ fn only_a_bound_root_refusal_follows_the_default_live_policy() {
     assert!(a.wanting.take().unwrap().is_empty());
 }
 
+/// A pane moved because of its refusal alone does not go where it would
+/// spend paid credits while nobody chose that: another account takes it,
+/// or it stays.  Either choice leaves the move as planned.
+#[test]
+fn a_refused_pane_is_not_moved_onto_credits_nobody_chose() {
+    use marspot::settings::{parse, set_for_thread};
+    use marspot_agent::types::reset::Supply;
+    let reset = Supply { week: true, window: false, gives_back_week: false, week_cut: marspot_agent::types::reset::WeekCut::Nothing, moves_week: false, requires_limit: true, starts_h: 0.0, ends_h: Some(100.0), left: 1, usable_below_left: Some(0.8) };
+    // P2's week is all but used up, and its stored reset makes it read as full
+    let spent = AccountIn { week_used: 0.995, supply: vec![reset], ..accounts(NOW)[1].clone() };
+    let third = AccountIn { profile: 3, week_used: 0.60, ..accounts(NOW)[1].clone() };
+    let goes = |settings: &str, third: Option<&AccountIn>, balance: Option<f64>| {
+        set_for_thread(parse(settings));
+        let w = world("codex-alloc-credits");
+        append(&w.rollout, &[refused_line(NOW - 20, 1)]);
+        let mut a = CodexAlloc::new(w.dir.clone());
+        if let Some(b) = balance {
+            a.credit_seen.saw(2, NOW - 300, b, None);
+        }
+        let mut s = snap(&w, NOW, false);
+        s.panes[0].bound = true;
+        s.accounts = vec![s.accounts[0].clone(), spent.clone()];
+        s.accounts.extend(third.cloned());
+        a.observe(&s);
+        let w = a.wanting.take().unwrap();
+        assert!(w.iter().all(|w| w.refused_at.is_some()), "{w:?}");
+        w.first().map(|w| w.to)
+    };
+    for unchosen in ["", "sched.credits = last\n", "sched.credits = hold\n"] {
+        assert_eq!(goes(unchosen, Some(&third), Some(12.0)), Some(3), "{unchosen:?}");
+        assert_eq!(goes(unchosen, None, Some(12.0)), None, "{unchosen:?}");
+        assert_eq!(goes(unchosen, None, None), None, "{unchosen:?}: credits not read");
+        assert_eq!(goes(unchosen, None, Some(0.0)), Some(2), "{unchosen:?}: no credits to spend");
+    }
+    for chosen in ["sched.credits = last-chosen\n", "sched.credits = free\n", "codex.allocation = live\n"] {
+        assert_eq!(goes(chosen, None, Some(12.0)), Some(2), "{chosen:?}");
+    }
+}
+
 /// A refusal is one row however often it is seen: read again, heard
 /// from the peerbus too, and after a restart that reads the tail again.
 #[test]

@@ -8,6 +8,8 @@
 
 use super::alloc::{AccountIn, CodexAlloc, HeadsUp, Log, PaneIn, Snapshot, WEEK_S, class_of};
 use super::auto_switch::Want;
+use super::credits::Acct;
+use super::stop_paying::need;
 use crate::plugins::allocation::choose::{HELPER_LAST_H, MUST_LAST_H, Mover, loads_of};
 use crate::plugins::allocation::notice::{Stranded, stranded};
 use crate::plugins::allocation::plan::{Plan, plan};
@@ -99,8 +101,10 @@ const DECIDE_EVERY_S: i64 = 60;
 
 pub(super) fn decide(a: &mut CodexAlloc, snap: &Snapshot, log: &mut Log) -> Vec<HeadsUp> {
     let Some(feed_at) = snap.feed_at else { return Vec::new() };
-    let panes = panes_of(a, snap);
-    let key = key_of(a, snap, &panes);
+    let accts = super::credits::accounts(snap, &a.limits, &a.credit_seen);
+    let may_pay = marspot::settings::get().sched.refusal_moves_may_pay();
+    let panes = panes_of(a, snap, &accts);
+    let key = key_of(a, snap, &panes, may_pay);
     if a.decided == Some(key) {
         return Vec::new();
     }
@@ -111,8 +115,11 @@ pub(super) fn decide(a: &mut CodexAlloc, snap: &Snapshot, log: &mut Log) -> Vec<
     let mut tell = Vec::new();
     let mut wanting = Vec::new();
     for i in 0..s.panes.len() {
-        let inputs = inputs(a, &s, i);
-        let to = inputs.as_ref().and_then(|x| x.decide(&s.plan));
+        let mut inputs = inputs(a, &s, i);
+        let mut to = inputs.as_ref().and_then(|x| x.decide(&s.plan));
+        if !may_pay && let Some(x) = inputs.as_mut() {
+            to = off_credits(x, &s.panes[i], &accts, s.now, to);
+        }
         if let Some(x) = &inputs {
             a.sched.decide("codex", s.panes[i].p.sid, x, Rule::Bands, to, s.now);
         }
@@ -137,9 +144,24 @@ pub(super) fn decide(a: &mut CodexAlloc, snap: &Snapshot, log: &mut Log) -> Vec<
     tell
 }
 
-fn panes_of<'a>(a: &CodexAlloc, snap: &'a Snapshot) -> Vec<Pane<'a>> {
+/// Where pane `p` goes instead of `to`, decided from `x`, when its move
+/// is one made because of its refusal alone and `to` would spend paid
+/// credits on it: nobody chose that.  Such accounts are closed in `x`,
+/// so its line decides the same again.
+fn off_credits(x: &mut Inputs, p: &Pane, accts: &[Acct], now: i64, to: Option<(u8, Why)>) -> Option<(u8, Why)> {
+    let need = need(crate::plugins::claudecode::allocation_level2::limits::current().dwell_h, p.rate());
+    let pays = |id: u8| accts.iter().any(|c| c.profile == id && c.would_pay(now, need));
+    if p.confirmed_refused_at.is_none() || !to.is_some_and(|(t, _)| pays(t)) {
+        return to;
+    }
+    for q in &mut x.accounts {
+        q.open &= !pays(q.id);
+    }
+    x.decide(&plan(&x.accounts, x.b_f, x.b_n, None))
+}
+
+fn panes_of<'a>(a: &CodexAlloc, snap: &'a Snapshot, accts: &[Acct]) -> Vec<Pane<'a>> {
     let now = snap.now;
-    let accts = super::credits::accounts(snap, &a.limits, &a.credit_seen);
     snap.panes
         .iter()
         .map(|p| {
@@ -157,10 +179,10 @@ fn panes_of<'a>(a: &CodexAlloc, snap: &'a Snapshot) -> Vec<Pane<'a>> {
 }
 
 /// Everything a decision reads, hashed, with the time to the minute.
-fn key_of(a: &CodexAlloc, snap: &Snapshot, panes: &[Pane]) -> u64 {
+fn key_of(a: &CodexAlloc, snap: &Snapshot, panes: &[Pane], may_pay: bool) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    (snap.now / DECIDE_EVERY_S, snap.feed_at).hash(&mut h);
+    (snap.now / DECIDE_EVERY_S, snap.feed_at, may_pay).hash(&mut h);
     for ac in &snap.accounts {
         (ac.profile, ac.week_used.to_bits(), ac.week_renews, ac.spark.map(|(u, at)| (u.to_bits(), at)), ac.open, ac.measured_at).hash(&mut h);
         a.limits.get(&ac.profile).map(|(at, used, renews)| (*at, used.to_bits(), *renews)).hash(&mut h);
