@@ -34,8 +34,36 @@ private final class SilentPeer {
     }
 }
 
+// a P-256 test root and a leaf it issued for relay.marspot.test, valid
+// from 2026-12-13 for a year (DER, base64)
+private let testRoot = Data(base64Encoded:
+    "MIIBezCCASKgAwIBAgIUZtkWLXHgqOxD0mqoJAfbxpcdoVAwCgYIKoZIzj0EAwIwHDEaMBgGA1UEAwwRTWFyc3BvdCBUZXN0" +
+    "IFJvb3QwHhcNMjYxMjEzMjM1MDA2WhcNMzYxMjEwMjM1MDA2WjAcMRowGAYDVQQDDBFNYXJzcG90IFRlc3QgUm9vdDBZMBMG" +
+    "ByqGSM49AgEGCCqGSM49AwEHA0IABJY/vz/rNLwvEeDNo112NiveJeDSVd42tmDyd9PVDb/bRQp+BP2ZhWaquH4wdBS5WcD8" +
+    "vc5tnXo4gF+a1lwB9h6jQjBAMB0GA1UdDgQWBBSpovSxALw9mxZ5jnrUE9UlIEcFODAPBgNVHRMBAf8EBTADAQH/MA4GA1Ud" +
+    "DwEB/wQEAwIBBjAKBggqhkjOPQQDAgNHADBEAiBMHBw0Cb6kxQZ3I15uhsJ32iaKcuXC0e/lZBUAtgwKoAIgKZ36XmcXzDH0" +
+    "TeHKhTrYeFs+DjbNy3FAc6uGvGnCH9s="
+)!
+private let testLeaf = Data(base64Encoded:
+    "MIIBkDCCATWgAwIBAgIUa9ge2jFRaoL0BT8J+WAJhm1ehMcwCgYIKoZIzj0EAwIwHDEaMBgGA1UEAwwRTWFyc3BvdCBUZXN0" +
+    "IFJvb3QwHhcNMjYxMjEzMjM1MDA2WhcNMjcxMjEzMjM1MDA2WjAdMRswGQYDVQQDDBJyZWxheS5tYXJzcG90LnRlc3QwWTAT" +
+    "BgcqhkjOPQIBBggqhkjOPQMBBwNCAARSoZ9doO0WsOgP1af6tll0+ncZHDxvhwsjBQemQwI8nRhOrkEjt7zR6/8btzRXVKO+" +
+    "UBYhEqQes+3iiXy55Px8o1QwUjAdBgNVHREEFjAUghJyZWxheS5tYXJzcG90LnRlc3QwEwYDVR0lBAwwCgYIKwYBBQUHAwEw" +
+    "DgYDVR0PAQH/BAQDAgeAMAwGA1UdEwEB/wQCMAAwCgYIKoZIzj0EAwIDSQAwRgIhAI4m6dqFJnp5AjsLCSPqGCCrnfcm1F7n" +
+    "1Gej+pIuBostAiEAilN20hn8mQejBt6faxxen7jCar5tJVcZ25C8tctNH6I="
+)!
+
 @MainActor
 final class RelayLinkTests: XCTestCase {
+    func testPlatformTrustChecksTheHostNameOnAChainItTrusts() {
+        let trust = PlatformTrust(anchors: [testRoot], at: Date(timeIntervalSince1970: 1_812_000_000))
+        XCTAssertNil(trust.verify(chain: [testLeaf], host: "relay.marspot.test"))
+        let other = trust.verify(chain: [testLeaf], host: "other.marspot.test")
+        XCTAssertTrue(other?.hasPrefix("iOS does not trust the relay's certificate") == true, other ?? "trusted")
+        let system = PlatformTrust().verify(chain: [testLeaf], host: "relay.marspot.test")
+        XCTAssertTrue(system?.hasPrefix("iOS does not trust the relay's certificate") == true, system ?? "trusted")
+    }
+
     func testCancellingAReceiveClosesTheLinkInsteadOfWaitingForIt() async throws {
         let silent = try SilentPeer()
         let studio = RemoteStudio(relay: "127.0.0.1:\(silent.port)", route: Data(repeating: 1, count: 16),

@@ -42,7 +42,20 @@ public struct RemoteLinkError: LocalizedError, Sendable {
 /// Judges the relay's certificate chain with the system trust store and an
 /// SSL policy for the relay's host name, as any TLS connection on iOS is.
 public struct PlatformTrust: Sendable {
-    public init() {}
+    private let anchors: [Data]
+    private let date: Date?
+
+    public init() {
+        anchors = []
+        date = nil
+    }
+
+    /// Trusts only the roots in `anchors` (DER) and judges validity at `date`;
+    /// the host name check is the same.
+    init(anchors: [Data], at date: Date) {
+        self.anchors = anchors
+        self.date = date
+    }
 
     /// Nil when `chain` (DER, leaf first) is trusted for `host`; otherwise why not.
     public func verify(chain: [Data], host: String) -> String? {
@@ -58,6 +71,14 @@ public struct PlatformTrust: Sendable {
         let status = SecTrustCreateWithCertificates(certificates as CFArray, policy, &trust)
         guard status == errSecSuccess, let trust else {
             return "iOS could not check the relay's certificate (\(status))"
+        }
+        if !anchors.isEmpty {
+            let roots = anchors.compactMap { SecCertificateCreateWithData(nil, $0 as CFData) }
+            SecTrustSetAnchorCertificates(trust, roots as CFArray)
+            SecTrustSetAnchorCertificatesOnly(trust, true)
+        }
+        if let date {
+            SecTrustSetVerifyDate(trust, date as CFDate)
         }
         var error: CFError?
         if SecTrustEvaluateWithError(trust, &error) { return nil }

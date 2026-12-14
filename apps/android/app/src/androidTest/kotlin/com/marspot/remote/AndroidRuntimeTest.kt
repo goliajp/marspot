@@ -2,6 +2,7 @@ package com.marspot.remote
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.net.http.X509TrustManagerExtensions
 import android.util.Base64
 import android.view.WindowManager
 import androidx.test.core.app.ActivityScenario
@@ -13,6 +14,8 @@ import java.net.InetAddress
 import java.nio.ByteBuffer
 import java.security.KeyPairGenerator
 import java.security.KeyStore
+import java.security.cert.X509Certificate
+import javax.net.ssl.X509TrustManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -29,6 +32,31 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+
+// a P-256 leaf for relay.marspot.test, issued by a test root (DER, base64)
+private const val TEST_LEAF =
+    "MIIBkDCCATWgAwIBAgIUa9ge2jFRaoL0BT8J+WAJhm1ehMcwCgYIKoZIzj0EAwIwHDEaMBgGA1UEAwwRTWFyc3BvdCBUZXN0" +
+    "IFJvb3QwHhcNMjYxMjEzMjM1MDA2WhcNMjcxMjEzMjM1MDA2WjAdMRswGQYDVQQDDBJyZWxheS5tYXJzcG90LnRlc3QwWTAT" +
+    "BgcqhkjOPQIBBggqhkjOPQMBBwNCAARSoZ9doO0WsOgP1af6tll0+ncZHDxvhwsjBQemQwI8nRhOrkEjt7zR6/8btzRXVKO+" +
+    "UBYhEqQes+3iiXy55Px8o1QwUjAdBgNVHREEFjAUghJyZWxheS5tYXJzcG90LnRlc3QwEwYDVR0lBAwwCgYIKwYBBQUHAwEw" +
+    "DgYDVR0PAQH/BAQDAgeAMAwGA1UdEwEB/wQCMAAwCgYIKoZIzj0EAwIDSQAwRgIhAI4m6dqFJnp5AjsLCSPqGCCrnfcm1F7n" +
+    "1Gej+pIuBostAiEAilN20hn8mQejBt6faxxen7jCar5tJVcZ25C8tctNH6I="
+
+/** Accepts any chain, so that only the host name check can refuse one. */
+class AcceptingTrustManager : X509TrustManager {
+    var checked = 0
+
+    override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = Unit
+    override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) = Unit
+    override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+
+    // the form X509TrustManagerExtensions calls
+    @Suppress("unused")
+    fun checkServerTrusted(chain: Array<X509Certificate>, authType: String, host: String): List<X509Certificate> {
+        checked++
+        return chain.toList()
+    }
+}
 
 @RunWith(AndroidJUnit4::class)
 class AndroidRuntimeTest {
@@ -162,6 +190,16 @@ class AndroidRuntimeTest {
         } finally {
             store.deleteEntry(alias)
         }
+    }
+
+    @Test
+    fun platformTrustChecksTheHostNameOnAChainItTrusts() {
+        val accepting = AcceptingTrustManager()
+        val trust = PlatformTrust(X509TrustManagerExtensions(accepting))
+        val chain = arrayOf(Base64.decode(TEST_LEAF, Base64.DEFAULT))
+        assertNull(trust.verify(chain, "relay.marspot.test"))
+        assertEquals("The relay's certificate is not issued for other.marspot.test", trust.verify(chain, "other.marspot.test"))
+        assertEquals(2, accepting.checked)
     }
 
     @Test
