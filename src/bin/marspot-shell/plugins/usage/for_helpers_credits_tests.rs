@@ -82,9 +82,37 @@ fn run_held_spendable_refused_with_hint() {
     fixture::write(&[fixture::row("Codex", 2 * 3600, 0.1, &fixture::spendable(60))]);
     assert!(run_pick().is_err(), "a stale reading");
 
+    // nothing enforces a run's stop: a week with room does not let it in
     fixture::write(&[fixture::row("Codex", 60, 0.5, &fixture::spendable(60))]);
+    let refused = run_pick().expect_err("a run with no stop that is watched, on credits that would pay");
+    assert!(refused.contains("no stop before paid credits") && refused.contains("Settings"), "{refused}");
+}
+
+/// A run on P2, its week at 94% read a minute ago: a helper would be let
+/// in under a stop, but nothing stops a run, so with credits that would
+/// pay it is refused and told how to allow them; with a wallet read a
+/// minute ago that is switched off, it starts.
+#[test]
+fn credits_held_run_on_p2_with_week_left_starts_only_where_credits_cannot_pay() {
+    use crate::plugins::usage::login_read::signed_in::fixture::log_in;
+    let dir = TempDir::new("run-held-week-left");
+    let home = dir.join("home");
+    let mut env = EnvGuard::new();
+    env.set("HOME", &home).set("MARSPOT_STATE_DIR", dir.join("state"));
+    let p2 = home.join(".codex-profile-2");
+    std::fs::create_dir_all(&p2).unwrap();
+    log_in(Agent::Codex, &p2, "p2");
+    fixture::install_cli(&p2);
+    marspot::settings::set_for_thread(marspot::settings::parse(""));
+
+    fixture::write(&[fixture::row("Codex 2", 60, 0.94, &fixture::spendable(60))]);
+    let refused = run_pick().expect_err("a run on P2 with credits that would pay");
+    assert!(refused.contains("A helper could run on paid credits there (P2)") && refused.contains("Settings"), "{refused}");
+
+    let off = format!(r#"{{"enabled":false,"balance":12,"spend":"auto","observed_at":{}}}"#, unix_now() - 60);
+    fixture::write(&[fixture::row("Codex 2", 60, 0.94, &off)]);
     let picked = run_pick().unwrap_or_else(|r| panic!("{r}"));
-    assert_eq!(picked.get("profile").and_then(marspot_peer::json::Value::i64), Some(0), "{}", picked.to_json());
+    assert_eq!(picked.get("profile").and_then(marspot_peer::json::Value::i64), Some(2), "{}", picked.to_json());
 }
 
 /// Once a person chose credits, a run starts on the only home though

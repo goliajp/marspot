@@ -54,24 +54,36 @@ pub(super) fn mark(r: &mut [Recovery], homes: &[(u8, PathBuf)], model: Option<&s
 /// for by its number, a resumed conversation's, or the only one there
 /// is.  Work whose credits are held passes only on an account known to
 /// leave them alone: a fresh week reading with enough left for its
-/// hours, or a balance of 0.
+/// hours, or a balance of 0.  Work whose stop nothing watches (a run, a
+/// kept pane opened again) passes only on the second: a week with room
+/// now can still be used up and go on to paid credits.
 pub(in crate::plugins) fn held_on(agent: Agent, n: u8, model: Option<&str>, want: &Want) -> Option<Recovery> {
     if agent != Agent::Codex || want.credits != Credits::Held {
         return None;
     }
     let now = unix_now();
     let body = std::fs::read_to_string(marspot::cc_usage::own_codex_feed_path()).ok();
-    let (pays, why) = crate::plugins::codex::would_pay(body.as_deref(), n, want.hours, RHO0, now, super::super::codex::polled(n))?;
+    let (limit, why) = match crate::plugins::codex::would_pay(body.as_deref(), n, want.hours, RHO0, now, super::super::codex::polled(n)) {
+        Some((pays, why)) => (limit_of(pays), why),
+        // the stop a week with room would give it is never looked at again
+        None if want.stop_unwatched() && crate::plugins::codex::wallet(body.as_deref(), n, now) != Spendable::No => {
+            (Limit::NoStop, "nothing would stop the work there before its week is used up, and its credits are not read as unable to pay".to_string())
+        }
+        None => return None,
+    };
     let model = feed_model(agent, model);
     let usage = body.as_deref().and_then(marspot::cc_usage::parse_codex);
     let r = recoveries(&codex_accounts(&[n], usage, now), model.as_deref(), now).into_iter().next()?;
-    let limit = match pays {
+    Some(Recovery { why: Some(why), limit, credits: true, ..r })
+}
+
+fn limit_of(pays: Pays) -> Limit {
+    match pays {
         Pays::Unread => Limit::Unread,
         Pays::Unreadable => Limit::Unreadable,
         Pays::Stale => Limit::Stale,
         Pays::Week => Limit::UsedUp,
-    };
-    Some(Recovery { why: Some(why), limit, credits: true, ..r })
+    }
 }
 
 /// The stop work as `want` says runs to on account `n` of `agent`, where

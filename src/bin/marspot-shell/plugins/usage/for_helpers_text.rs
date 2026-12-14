@@ -30,6 +30,9 @@ pub(in crate::plugins) enum Limit {
     /// Under the highest stop, but the room under it is taken by the
     /// helpers and runs marspot placed there.
     Booked,
+    /// Its week has room, but nothing would stop the work before it is
+    /// used up and paid credits would be left to pay.
+    NoStop,
 }
 
 impl Limit {
@@ -44,6 +47,7 @@ impl Limit {
             Limit::Refused => "refused by the API",
             Limit::AskedStop => "at the stop you asked for",
             Limit::Booked => "room under 95% taken by helpers/runs marspot placed",
+            Limit::NoStop => "no stop before paid credits",
         }
     }
 }

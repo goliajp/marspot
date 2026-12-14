@@ -40,6 +40,9 @@ pub(in crate::plugins) struct Want {
     /// A batch command's id: counted where it goes for `hours` only,
     /// until it says it ended, rather than as a pane.
     pub run: Option<u64>,
+    /// Nothing looks at a stop it is given once it started: a pane the
+    /// keeper opens again.
+    pub unwatched: bool,
 }
 
 impl Want {
@@ -47,7 +50,12 @@ impl Want {
     /// for it, that may do with paid credits what `credits` says; no
     /// stop, no batch.
     pub fn new(credits: Credits, hours: f64, named: bool) -> Want {
-        Want { credits, hours, stop_at: None, prefer: None, claimable: Vec::new(), named, cwd: None, run: None }
+        Want { credits, hours, stop_at: None, prefer: None, claimable: Vec::new(), named, cwd: None, run: None, unwatched: false }
+    }
+
+    /// Nothing enforces a stop it is given: a run only prints its stop.
+    pub fn stop_unwatched(&self) -> bool {
+        self.unwatched || self.run.is_some()
     }
 }
 

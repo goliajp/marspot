@@ -135,6 +135,8 @@ fn with_a_fresh_devops_feed_every_reading_is_marspots_own() {
     let log = crate::test_log::open();
     let now = crate::plugins::claudecode::rooms::unix_now();
     two_ways(&home, now);
+    // the rows carry no wallet: a run whose credits are held would be refused on every account
+    marspot::settings::set_for_thread(marspot::settings::parse("sched.credits = last-chosen\n"));
 
     // the panel and the Claude allocation read `cc_usage::read`, the Codex allocation the same file
     let names: Vec<String> = cc_usage::read().expect("own feed").accounts.into_iter().map(|a| a.name).collect();
