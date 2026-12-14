@@ -123,14 +123,19 @@ class Studio:
             s.bind(("127.0.0.1", 0))
             self.inner = s.getsockname()[1]
         self.wire = Wire(a.relay, self.inner)
-        self.relay = None
+        self.shell = self.relay = self.remote = None
         record = self.dir / "record.jsonl"
         record.write_text("")
         self.shell = self.start("shell", self.bin / "examples/fixture_shell", self.dir / "control.sock", record, 0, 100, 20)
-        self.up()
-        self.remote = self.start("remote", self.bin / "marspot-remote", "--dir", self.state, "--control", self.dir / "control.sock",
-                                 "--relay", f"127.0.0.1:{self.inner}", env={"MARSPOT_STATE_DIR": str(self.dir)})
-        self.registered()
+        # a failure from here on would leave the started processes behind
+        try:
+            self.up()
+            self.remote = self.start("remote", self.bin / "marspot-remote", "--dir", self.state, "--control", self.dir / "control.sock",
+                                     "--relay", f"127.0.0.1:{self.inner}", env={"MARSPOT_STATE_DIR": str(self.dir)})
+            self.registered()
+        except BaseException:
+            self.stop()
+            raise
 
     def start(self, name, *command, env=None):
         with open(self.dir / f"{name}.log", "ab") as log:
