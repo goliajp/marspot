@@ -15,13 +15,23 @@ private fun lost() = LinkException(24, "wt: connection lost", retryable = true)
 
 private fun studio() = PairedStudio(StudioEndpoint("relay.example:4433", ByteArray(16) { 1 }, ByteArray(32) { 2 }), byteArrayOf(9, 9), "alias-1")
 
-/** A connection that hands out its messages, then fails with [end]. */
-private class FakeConnection(val name: String, private val messages: List<String>, private val end: Exception) : LiveConnection {
+/** The controller's clock in a test: sleeps and connections move it on. */
+private class Clock(var ms: Long = 0)
+
+/** A connection that hands out its messages, then fails with [end] after staying up [upMs] on [clock]. */
+private class FakeConnection(
+    val name: String,
+    private val messages: List<String>,
+    private val end: Exception,
+    private val clock: Clock? = null,
+    private val upMs: Long = 0,
+) : LiveConnection {
     private var next = 0
     var closed = false
 
     override suspend fun receive(): String {
         if (next < messages.size) return messages[next++]
+        clock?.let { it.ms += upMs }
         throw end
     }
 
@@ -77,7 +87,7 @@ private class ScriptedAccess(
     }
 }
 
-private class Harness(access: ScriptedAccess, store: StudioStore, attempts: Int = 3) {
+private class Harness(access: ScriptedAccess, store: StudioStore, attempts: Int = 3, clock: Clock = Clock()) {
     val phases = mutableListOf<Phase>()
     val waits = mutableListOf<Long>()
     val messages = mutableListOf<String>()
@@ -85,10 +95,15 @@ private class Harness(access: ScriptedAccess, store: StudioStore, attempts: Int 
         access = access,
         store = store,
         delayFor = { attempt -> if (attempt < attempts) 100L shl attempt else null },
-        sleep = { waits += it },
+        sleep = {
+            waits += it
+            clock.ms += it
+        },
         describe = { (it as? LinkException)?.let(::linkFailureText) ?: it.message },
         onPhase = { phases += it },
         onMessage = { messages += it },
+        now = { clock.ms },
+        stableMs = 30_000,
     )
 }
 
@@ -162,10 +177,11 @@ class RemoteControllerTest {
 
     @Test
     fun aDroppedLinkResumesTheSameConnectionWithoutAFreshProof() = runBlocking {
-        val first = FakeConnection("first", listOf("one"), lost())
+        val clock = Clock()
+        val first = FakeConnection("first", listOf("one"), lost(), clock, upMs = 60_000)
         val second = FakeConnection("second", listOf("two"), refused())
         val access = ScriptedAccess(opens = mutableListOf(first), resumes = mutableListOf(offline(), second))
-        val h = Harness(access, MemoryStore(studio()))
+        val h = Harness(access, MemoryStore(studio()), clock = clock)
         h.controller.unlock()
 
         assertEquals(listOf("open", "resume first", "resume first"), access.calls)
@@ -173,6 +189,36 @@ class RemoteControllerTest {
         assertEquals(listOf(100L), h.waits)
         assertTrue(Phase.Reconnecting(0) in h.phases && Phase.Reconnecting(1) in h.phases)
         assertTrue(second.closed)
+    }
+
+    @Test
+    fun aLinkThatDropsAsSoonAsItResumesBacksOffAndStops() = runBlocking {
+        val clock = Clock()
+        val first = FakeConnection("first", listOf("one"), lost(), clock, upMs = 10)
+        val flaps = List(3) { FakeConnection("r$it", listOf("again"), lost(), clock, upMs = 10) }
+        val access = ScriptedAccess(opens = mutableListOf(first), resumes = flaps.toMutableList())
+        val h = Harness(access, MemoryStore(studio()), attempts = 3, clock = clock)
+        h.controller.unlock()
+
+        assertEquals(listOf("open", "resume first", "resume r0", "resume r1"), access.calls)
+        assertEquals(listOf(100L, 200L, 400L), h.waits)
+        assertEquals(Phase.Failed("The connection to your Mac ended: wt: connection lost"), h.controller.phase)
+        assertTrue(flaps.last().closed)
+    }
+
+    @Test
+    fun aConnectionThatStayedUpStartsTheCountAgain() = runBlocking {
+        val clock = Clock()
+        val first = FakeConnection("first", emptyList(), lost(), clock, upMs = 10)
+        val steady = FakeConnection("steady", emptyList(), lost(), clock, upMs = 60_000)
+        val last = FakeConnection("last", emptyList(), refused())
+        val access = ScriptedAccess(opens = mutableListOf(first), resumes = mutableListOf(steady, last))
+        val h = Harness(access, MemoryStore(studio()), clock = clock)
+        h.controller.unlock()
+
+        assertEquals(listOf("open", "resume first", "resume steady"), access.calls)
+        assertEquals(listOf(100L), h.waits)
+        assertTrue(Phase.Reconnecting(1) in h.phases && Phase.Reconnecting(0) in h.phases)
     }
 
     @Test

@@ -52,7 +52,10 @@ internal interface StudioAccess<C : LiveConnection> {
  * paired studio; [unlock] opens it, retrying what a wait can mend with the
  * bounded backoff [delayFor] (null once the attempts are used up). A link
  * that drops is resumed the same way; one that cannot be resumed goes back
- * to [Phase.Locked] or [Phase.Failed].
+ * to [Phase.Locked] or [Phase.Failed]. The attempt count runs on across
+ * resumes and starts over only once a connection stayed up [stableMs] by
+ * [now], so a link that connects and drops at once still backs off and
+ * stops.
  */
 internal class RemoteController<C : LiveConnection>(
     private val access: StudioAccess<C>,
@@ -62,6 +65,8 @@ internal class RemoteController<C : LiveConnection>(
     private val describe: (Throwable) -> String?,
     private val onPhase: (Phase) -> Unit,
     private val onMessage: (String) -> Unit = {},
+    private val now: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val stableMs: Long = STABLE_MS,
 ) {
     var studio: PairedStudio? = store.load()
         private set
@@ -103,7 +108,7 @@ internal class RemoteController<C : LiveConnection>(
         if (busy) return
         busy = true
         try {
-            val connection = retrying(Phase::Connecting) { access.open(paired) } ?: return
+            val (connection, _) = retrying(Phase::Connecting) { access.open(paired) } ?: return
             serve(paired, connection)
         } finally {
             busy = false
@@ -122,8 +127,11 @@ internal class RemoteController<C : LiveConnection>(
 
     private suspend fun serve(paired: PairedStudio, first: C) {
         var connection = first
+        // failed attempts and short-lived connections since one last stayed up
+        var retry = 0
         while (true) {
             phase = Phase.Connected
+            val upSince = now()
             val ended = try {
                 receiveAll(connection)
             } catch (error: CancellationException) {
@@ -139,10 +147,31 @@ internal class RemoteController<C : LiveConnection>(
                 return
             }
             val previous = connection
-            connection = retrying(Phase::Reconnecting) { access.resume(previous, paired) } ?: run {
+            if (now() - upSince >= stableMs) {
+                retry = 0
+            } else {
+                val wait = delayFor(retry)
+                if (wait == null) {
+                    previous.close()
+                    phase = failure(ended)
+                    return
+                }
+                retry++
+                phase = Phase.Waiting(retry, wait, describe(ended) ?: ended.toString())
+                try {
+                    sleep(wait)
+                } catch (error: CancellationException) {
+                    previous.close()
+                    phase = Phase.Locked
+                    throw error
+                }
+            }
+            val (next, tries) = retrying(Phase::Reconnecting, retry) { access.resume(previous, paired) } ?: run {
                 previous.close()
                 return
             }
+            connection = next
+            retry = tries
         }
     }
 
@@ -152,15 +181,16 @@ internal class RemoteController<C : LiveConnection>(
 
     /**
      * Run [attempt] until it succeeds, waiting between tries while the
-     * failure can mend. Null after a failure that cannot, or once the
-     * retries are used up, with the phase saying why.
+     * failure can mend, counting retries from [first]. The result and the
+     * count it reached, or null after a failure that cannot mend, or once
+     * the retries are used up, with the phase saying why.
      */
-    private suspend fun <T> retrying(trying: (Int) -> Phase, attempt: suspend () -> T): T? {
-        var retry = 0
+    private suspend fun <T> retrying(trying: (Int) -> Phase, first: Int = 0, attempt: suspend () -> T): Pair<T, Int>? {
+        var retry = first
         while (true) {
             phase = trying(retry)
             try {
-                return attempt()
+                return attempt() to retry
             } catch (error: CancellationException) {
                 phase = Phase.Locked
                 throw error
@@ -181,6 +211,9 @@ internal class RemoteController<C : LiveConnection>(
 
     private fun canMend(error: Throwable) = error is LinkException && error.retryable
 }
+
+/** How long a connection must stay up before reconnects count from zero again. */
+private const val STABLE_MS = 30_000L
 
 private val refusals = mapOf(
     "pairing-closed" to "the code has expired, was used already, or a newer one replaced it: make a new one on your Mac",

@@ -105,7 +105,9 @@ public protocol StudioAccess: AnyObject {
 /// studio; `unlock` opens it, retrying what a wait can mend with a bounded
 /// backoff (`delayFor` gives nil once the attempts are used up). A link that
 /// drops is resumed the same way; one that cannot be goes back to `.locked`
-/// or `.failed`.
+/// or `.failed`. The attempt count runs on across resumes and starts over
+/// only once a connection stayed up `stableMs` by `now`, so a link that
+/// connects and drops at once still backs off and stops.
 @MainActor
 @Observable
 public final class RemoteController<Access: StudioAccess> {
@@ -119,6 +121,8 @@ public final class RemoteController<Access: StudioAccess> {
     @ObservationIgnored private let sleep: (Int64) async throws -> Void
     @ObservationIgnored private let describe: (Error) -> String?
     @ObservationIgnored private let onMessage: (Data) -> Void
+    @ObservationIgnored private let now: () -> Int64
+    @ObservationIgnored private let stableMs: Int64
     @ObservationIgnored private var busy = false
 
     public init(
@@ -127,7 +131,9 @@ public final class RemoteController<Access: StudioAccess> {
         delayFor: @escaping (Int) -> Int64? = RemoteDefaults.coreDelay,
         sleep: @escaping (Int64) async throws -> Void = { try await Task.sleep(for: .milliseconds($0)) },
         describe: @escaping (Error) -> String? = RemoteDefaults.describe,
-        onMessage: @escaping (Data) -> Void = { _ in }
+        onMessage: @escaping (Data) -> Void = { _ in },
+        now: @escaping () -> Int64 = { Int64(ProcessInfo.processInfo.systemUptime * 1000) },
+        stableMs: Int64 = RemoteDefaults.stableMs
     ) {
         self.access = access
         self.store = store
@@ -135,6 +141,8 @@ public final class RemoteController<Access: StudioAccess> {
         self.sleep = sleep
         self.describe = describe
         self.onMessage = onMessage
+        self.now = now
+        self.stableMs = stableMs
         let kept = store.load()
         studio = kept
         phase = kept == nil ? .unpaired : .locked
@@ -169,8 +177,8 @@ public final class RemoteController<Access: StudioAccess> {
         guard let paired = studio, !busy else { return }
         busy = true
         defer { busy = false }
-        guard let connection = await retrying(RemotePhase.connecting, { try await self.access.open(paired) }) else { return }
-        await serve(paired, connection)
+        guard let opened = await retrying(RemotePhase.connecting, { try await self.access.open(paired) }) else { return }
+        await serve(paired, opened.0)
     }
 
     /// Drop the pairing; the next start shows the pairing form.
@@ -185,8 +193,11 @@ public final class RemoteController<Access: StudioAccess> {
 
     private func serve(_ paired: PairedStudio, _ first: Access.Connection) async {
         var connection = first
+        // failed attempts and short-lived connections since one last stayed up
+        var retry = 0
         while true {
             phase = .connected
+            let upSince = now()
             let ended: Error
             do {
                 while true {
@@ -204,23 +215,48 @@ public final class RemoteController<Access: StudioAccess> {
                 return
             }
             let previous = connection
-            guard let next = await retrying(RemotePhase.reconnecting, { try await self.access.resume(previous, paired) }) else {
+            if now() - upSince >= stableMs {
+                retry = 0
+            } else {
+                guard let wait = delayFor(retry) else {
+                    access.close(previous)
+                    phase = failure(ended)
+                    return
+                }
+                retry += 1
+                phase = .waiting(attempt: retry, delayMs: wait, reason: describe(ended) ?? "\(ended)")
+                do {
+                    try await sleep(wait)
+                } catch {
+                    access.close(previous)
+                    phase = .locked
+                    return
+                }
+            }
+            guard let resumed = await retrying(RemotePhase.reconnecting, from: retry, {
+                try await self.access.resume(previous, paired)
+            }) else {
                 access.close(previous)
                 return
             }
-            connection = next
+            (connection, retry) = resumed
         }
     }
 
     /// Run `attempt` until it succeeds, waiting between tries while the
-    /// failure can mend. Nil after a failure that cannot, or once the
-    /// retries are used up, with the phase saying why.
-    private func retrying<T>(_ trying: (Int) -> RemotePhase, _ attempt: () async throws -> T) async -> T? {
-        var retry = 0
+    /// failure can mend, counting retries from `first`. The result and the
+    /// count it reached, or nil after a failure that cannot mend, or once
+    /// the retries are used up, with the phase saying why.
+    private func retrying<T>(
+        _ trying: (Int) -> RemotePhase,
+        from first: Int = 0,
+        _ attempt: () async throws -> T
+    ) async -> (T, Int)? {
+        var retry = first
         while true {
             phase = trying(retry)
             do {
-                return try await attempt()
+                return (try await attempt(), retry)
             } catch is CancellationError {
                 phase = .locked
                 return nil
@@ -252,6 +288,9 @@ public final class RemoteController<Access: StudioAccess> {
 
 /// The defaults the app's controller uses.
 public enum RemoteDefaults {
+    /// How long a connection must stay up before reconnects count from zero again.
+    public static let stableMs: Int64 = 30_000
+
     /// The core's bounded backoff, spread at random.
     public static func coreDelay(_ attempt: Int) -> Int64? {
         let wait = reconnectDelay(attempt: attempt, spread: Double.random(in: 0..<1))

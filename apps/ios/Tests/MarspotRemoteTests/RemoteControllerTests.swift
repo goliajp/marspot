@@ -22,18 +22,29 @@ private func lost() -> RemoteLinkError {
 private let kept = PairedStudio(relay: "relay.example:4433", route: Data(repeating: 1, count: 16),
                                 identity: Data(repeating: 2, count: 32), deviceID: UUID())
 
-/// A connection that hands out its messages, then fails with `end`.
+/// The controller's clock in a test: sleeps and connections move it on.
+@MainActor
+private final class Clock {
+    var ms: Int64 = 0
+}
+
+/// A connection that hands out its messages, then fails with `end` after
+/// staying up `upMs` on `clock`.
 @MainActor
 private final class FakeConnection {
     let name: String
     var messages: [String]
     let end: Error
+    let clock: Clock?
+    let upMs: Int64
     var closed = false
 
-    init(_ name: String, _ messages: [String], end: Error) {
+    init(_ name: String, _ messages: [String], end: Error, clock: Clock? = nil, upMs: Int64 = 0) {
         self.name = name
         self.messages = messages
         self.end = end
+        self.clock = clock
+        self.upMs = upMs
     }
 }
 
@@ -67,7 +78,10 @@ private final class ScriptedAccess: StudioAccess {
     }
 
     func receive(_ connection: FakeConnection) async throws -> Data? {
-        guard !connection.messages.isEmpty else { throw connection.end }
+        guard !connection.messages.isEmpty else {
+            connection.clock?.ms += connection.upMs
+            throw connection.end
+        }
         return Data(connection.messages.removeFirst().utf8)
     }
 
@@ -104,13 +118,23 @@ private final class MemoryStore: StudioStore {
 final class RemoteControllerTests: XCTestCase {
     private var waits: [Int64] = []
 
-    private func controller(_ access: ScriptedAccess, _ store: MemoryStore, attempts: Int = 3) -> RemoteController<ScriptedAccess> {
+    private func controller(
+        _ access: ScriptedAccess,
+        _ store: MemoryStore,
+        attempts: Int = 3,
+        clock: Clock = Clock()
+    ) -> RemoteController<ScriptedAccess> {
         RemoteController(
             access: access,
             store: store,
             delayFor: { $0 < attempts ? Int64(100 << $0) : nil },
-            sleep: { [unowned self] in waits.append($0) },
-            describe: RemoteDefaults.describe
+            sleep: { [unowned self] in
+                waits.append($0)
+                clock.ms += $0
+            },
+            describe: RemoteDefaults.describe,
+            now: { clock.ms },
+            stableMs: 30_000
         )
     }
 
@@ -173,17 +197,45 @@ final class RemoteControllerTests: XCTestCase {
     }
 
     func testADroppedLinkResumesTheSameConnectionWithoutAFreshProof() async {
-        let first = FakeConnection("first", ["one"], end: lost())
+        let clock = Clock()
+        let first = FakeConnection("first", ["one"], end: lost(), clock: clock, upMs: 60_000)
         let second = FakeConnection("second", ["two"], end: refused())
         let access = ScriptedAccess()
         access.opens = [.connection(first)]
         access.resumes = [.failure(offline()), .connection(second)]
-        let remote = controller(access, MemoryStore(kept))
+        let remote = controller(access, MemoryStore(kept), clock: clock)
         await remote.unlock()
         XCTAssertEqual(access.calls, ["open", "resume first", "resume first"])
         XCTAssertEqual(remote.messages, 2)
         XCTAssertEqual(waits, [100])
         XCTAssertTrue(second.closed)
+    }
+
+    func testALinkThatDropsAsSoonAsItResumesBacksOffAndStops() async {
+        let clock = Clock()
+        let first = FakeConnection("first", ["one"], end: lost(), clock: clock, upMs: 10)
+        let flaps = (0..<3).map { FakeConnection("r\($0)", ["again"], end: lost(), clock: clock, upMs: 10) }
+        let access = ScriptedAccess()
+        access.opens = [.connection(first)]
+        access.resumes = flaps.map(Outcome.connection)
+        let remote = controller(access, MemoryStore(kept), attempts: 3, clock: clock)
+        await remote.unlock()
+        XCTAssertEqual(access.calls, ["open", "resume first", "resume r0", "resume r1"])
+        XCTAssertEqual(waits, [100, 200, 400])
+        XCTAssertEqual(remote.phase, .failed(lost().errorDescription!))
+        XCTAssertTrue(flaps[2].closed)
+    }
+
+    func testAConnectionThatStayedUpStartsTheCountAgain() async {
+        let clock = Clock()
+        let first = FakeConnection("first", [], end: lost(), clock: clock, upMs: 10)
+        let steady = FakeConnection("steady", [], end: lost(), clock: clock, upMs: 60_000)
+        let access = ScriptedAccess()
+        access.opens = [.connection(first)]
+        access.resumes = [.connection(steady), .connection(FakeConnection("last", [], end: refused()))]
+        await controller(access, MemoryStore(kept), clock: clock).unlock()
+        XCTAssertEqual(access.calls, ["open", "resume first", "resume steady"])
+        XCTAssertEqual(waits, [100])
     }
 
     func testAResumeThatCannotMendClosesTheOldConnection() async {
