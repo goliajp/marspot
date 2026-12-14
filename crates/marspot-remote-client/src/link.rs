@@ -5,6 +5,7 @@
 //! the platform's trust store; nothing here trusts a chain on its own.
 
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use grpcx::{Metadata, Method, RpcError, RpcKind, StreamChannel, StreamRx, StreamTx};
@@ -106,6 +107,9 @@ pub struct Link {
     rejected: Arc<Mutex<Option<String>>>,
     channel: Mutex<Option<StreamChannel>>,
     call: OnceLock<(StreamTx, StreamRx)>,
+    /// set by `close`, under the channel lock, so a connect running on
+    /// another thread cannot install a call after it
+    closed: AtomicBool,
 }
 
 /// The TLS name in a relay authority (`host:port`, `[v6]:port`).
@@ -121,7 +125,13 @@ pub fn server_name(relay: &str) -> Option<&str> {
 
 impl Link {
     pub(crate) fn new(check: HostCheck) -> Link {
-        Link { check: Arc::new(check), rejected: Arc::default(), channel: Mutex::new(None), call: OnceLock::new() }
+        Link {
+            check: Arc::new(check),
+            rejected: Arc::default(),
+            channel: Mutex::new(None),
+            call: OnceLock::new(),
+            closed: AtomicBool::new(false),
+        }
     }
 
     /// Resolve the relay, start the connection and open the call for
@@ -150,6 +160,9 @@ impl Link {
         let md = Metadata { headers: vec![(rp::ROUTE.into(), rp::hex(route).into_bytes())] };
         let call = channel.open(&method, &md).map_err(|e| self.ending(&e))?;
         let mut slot = self.channel.lock().unwrap_or_else(|p| p.into_inner());
+        if self.closed.load(Ordering::SeqCst) {
+            return Err((LinkEnd::Transport, "the link was closed".into()));
+        }
         if self.call.set(call).is_err() {
             return Err((LinkEnd::Malformed, "the link is connected already".into()));
         }
@@ -184,10 +197,14 @@ impl Link {
     /// End the call and the connection; a receive or send blocked on
     /// another thread returns.
     pub fn close(&self) {
+        let channel = {
+            let mut slot = self.channel.lock().unwrap_or_else(|p| p.into_inner());
+            self.closed.store(true, Ordering::SeqCst);
+            slot.take()
+        };
         if let Some((tx, _)) = self.call.get() {
             tx.close();
         }
-        let channel = self.channel.lock().unwrap_or_else(|p| p.into_inner()).take();
         drop(channel);
     }
 
@@ -246,6 +263,30 @@ mod tests {
     fn only_ends_a_wait_can_mend_are_retried() {
         assert!(LinkEnd::Offline.retryable() && LinkEnd::Ended.retryable() && LinkEnd::Transport.retryable());
         assert!(!LinkEnd::Refused.retryable() && !LinkEnd::Untrusted.retryable() && !LinkEnd::Malformed.retryable());
+    }
+
+    unsafe extern "C" fn trust_all(
+        _: *mut c_void,
+        _: *const *const u8,
+        _: *const usize,
+        _: usize,
+        _: *const u8,
+        _: usize,
+        _: *mut u8,
+        _: usize,
+        _: *mut usize,
+    ) -> u32 {
+        0
+    }
+
+    #[test]
+    fn a_connect_after_close_installs_no_call() {
+        let link = Link::new(HostCheck::new(trust_all, std::ptr::null_mut()));
+        link.close();
+        let ended = link.connect("127.0.0.1:9", &[7; rp::ROUTE_LEN]).unwrap_err();
+        assert_eq!((ended.0 as u32, ended.1.as_str()), (24, "the link was closed"));
+        assert!(link.call.get().is_none());
+        assert_eq!(link.send(b"x").unwrap_err().0, LinkEnd::Transport);
     }
 
     #[test]

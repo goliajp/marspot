@@ -224,3 +224,25 @@ fn closing_a_link_releases_a_receive_waiting_on_another_thread() {
         assert_eq!(status, 24);
     });
 }
+
+#[test]
+fn a_connect_that_finishes_after_close_leaves_the_link_closed() {
+    let r = relay("link-close-connect", false);
+    let trust = trust(&r, None);
+    // SAFETY: `trust` outlives the link
+    let link = Link(unsafe { mr_link_new(check, &*trust as *const Trust as *mut c_void) });
+    // SAFETY: the link is live
+    unsafe { mr_link_close(link.0) };
+    let route = [9u8; 16];
+    // SAFETY: the inputs are readable for their lengths
+    let status = unsafe { mr_link_connect(link.0, r.wt.as_ptr(), r.wt.len(), route.as_ptr(), route.len()) };
+    let mut len = 0;
+    // SAFETY: only this thread connects and reads the failure
+    let at = unsafe { mr_link_failure(link.0, &mut len) };
+    // SAFETY: the failure text stays put until the next connect or send
+    let why = String::from_utf8(unsafe { slice::from_raw_parts(at, len) }.to_vec()).unwrap();
+    assert_eq!((status, why.as_str()), (24, "the link was closed"));
+    // nothing was installed, so a receive reports the link unconnected
+    let (status, why) = link.receive().unwrap_err();
+    assert_eq!(status, 24, "{why}");
+}
