@@ -87,32 +87,55 @@ public struct PlatformTrust: Sendable {
     }
 }
 
+/// The native calls that decide a link's life; tests put their own in place.
+struct NativeLink: Sendable {
+    var connect: @Sendable (OpaquePointer?, UnsafePointer<UInt8>?, Int, UnsafePointer<UInt8>?, Int) -> UInt32
+    var close: @Sendable (OpaquePointer?) -> Void
+    var free: @Sendable (OpaquePointer?) -> Void
+
+    static let core = NativeLink(
+        connect: { mr_link_connect($0, $1, $2, $3, $4) },
+        close: { mr_link_close($0) },
+        free: { mr_link_free($0) }
+    )
+}
+
 /// Owns the native link; freed once no call holds it any more.
 private final class LinkHandle: @unchecked Sendable {
-    let pointer: OpaquePointer
+    // a cancelled call can outlast the task that made it, and each
+    // direction has one native output buffer, so calls queue per direction
+    let sending = DispatchQueue(label: "com.marspot.relay-link.send", qos: .userInitiated)
+    let receiving = DispatchQueue(label: "com.marspot.relay-link.receive", qos: .userInitiated)
+    private let pointer: OpaquePointer
+    private let native: NativeLink
     private let trust: Unmanaged<TrustBox>
 
-    init(trust: PlatformTrust) throws {
+    init(trust: PlatformTrust, native: NativeLink) throws {
         let box = Unmanaged.passRetained(TrustBox(trust))
         guard let pointer = mr_link_new(checkChain, box.toOpaque()) else {
             box.release()
             throw RemoteError.coreUnavailable
         }
         self.pointer = pointer
+        self.native = native
         self.trust = box
     }
 
     deinit {
-        mr_link_free(pointer)
+        native.free(pointer)
         trust.release()
+    }
+
+    func close() {
+        native.close(pointer)
     }
 
     func connect(_ relay: String, route: Data) throws {
         let relay = Data(relay.utf8)
         let status = relay.withUnsafeBytes { r in
             route.withUnsafeBytes { p in
-                mr_link_connect(pointer, r.bindMemory(to: UInt8.self).baseAddress, r.count,
-                                p.bindMemory(to: UInt8.self).baseAddress, p.count)
+                native.connect(pointer, r.bindMemory(to: UInt8.self).baseAddress, r.count,
+                               p.bindMemory(to: UInt8.self).baseAddress, p.count)
             }
         }
         try check(status, mr_link_failure)
@@ -197,42 +220,51 @@ public final class RelayLink: RemoteLink {
 
     /// Connect to the relay and open the call for the studio's route.
     public static func open(_ studio: RemoteStudio, trust: PlatformTrust = PlatformTrust()) async throws -> RelayLink {
-        let handle = try LinkHandle(trust: trust)
+        try await open(studio, trust: trust, native: .core)
+    }
+
+    static func open(_ studio: RemoteStudio, trust: PlatformTrust, native: NativeLink) async throws -> RelayLink {
+        let handle = try LinkHandle(trust: trust, native: native)
         let (relay, route) = (studio.relay, studio.route)
-        try await blocking(handle) { try handle.connect(relay, route: route) }
+        try await blocking(handle, on: handle.sending) { try handle.connect(relay, route: route) }
         return RelayLink(handle: handle)
     }
 
     public func send(_ message: Data) async throws {
         let handle = handle
-        try await Self.blocking(handle) { try handle.send(message) }
+        try await Self.blocking(handle, on: handle.sending) { try handle.send(message) }
     }
 
     public func next() async throws -> Data {
         let handle = handle
-        return try await Self.blocking(handle) { try handle.receive() }
+        return try await Self.blocking(handle, on: handle.receiving) { try handle.receive() }
     }
 
     /// Ends the call; a send or receive waiting on another thread fails.
     public func close() {
-        mr_link_close(handle.pointer)
+        handle.close()
     }
 
-    /// Run a blocking native call off the main actor. The native call cannot
-    /// see task cancellation, so cancelling closes the link: the call returns
-    /// at once and the task throws `CancellationError`.
+    /// Run a blocking native call off the main actor. Cancelling closes the
+    /// link and throws `CancellationError` at once. The native call may stay
+    /// blocked after that, as a name lookup cannot be interrupted: `work`
+    /// keeps the handle until the call has returned.
     private static func blocking<T: Sendable>(
         _ handle: LinkHandle,
+        on queue: DispatchQueue,
         _ work: @escaping @Sendable () throws -> T
     ) async throws -> T {
+        let first = FirstResult<T>()
         let result = await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
-                DispatchQueue.global(qos: .userInitiated).async {
-                    continuation.resume(returning: Result { try work() })
+                guard first.wait(continuation) else { return }
+                queue.async {
+                    first.settle(Result { try work() })
                 }
             }
         } onCancel: {
-            mr_link_close(handle.pointer)
+            first.settle(.failure(CancellationError()))
+            handle.close()
         }
         try Task.checkCancellation()
         return try result.get()

@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import os
 import XCTest
 @testable import MarspotRemote
 
@@ -82,4 +83,106 @@ final class RelayLinkTests: XCTestCase {
         XCTAssertLessThan(ContinuousClock.now - cancelled, .seconds(5))
         withExtendedLifetime(silent) {}
     }
+
+    func testForgettingEndsWhileAConnectIsStillBlockedAndTheLateLinkIsFreed() async throws {
+        let blocked = BlockedConnect()
+        let store = MemoryStore(kept)
+        let remote = RemoteController(access: LinkOnlyAccess(native: blocked.native), store: store)
+        remote.startUnlock()
+        try await blocked.reach("connect")
+
+        let forgetting = ContinuousClock.now
+        await remote.stopAndForget()
+        XCTAssertLessThan(ContinuousClock.now - forgetting, .seconds(5))
+        XCTAssertEqual(remote.phase, .unpaired)
+        XCTAssertNil(store.saved)
+        XCTAssertEqual(blocked.calls, ["connect", "close"])
+
+        blocked.release()
+        try await blocked.reach("free")
+        XCTAssertEqual(blocked.calls, ["connect", "close", "connected", "free"])
+    }
+
+    func testACancelledTaskDoesNotStartAConnect() async throws {
+        let blocked = BlockedConnect()
+        blocked.release()
+        let opening = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            _ = try await RelayLink.open(kept.studio, trust: PlatformTrust(), native: blocked.native)
+        }
+        do {
+            try await opening.value
+            XCTFail("a cancelled open returned a link")
+        } catch {
+            XCTAssertTrue(error is CancellationError, "\(error)")
+        }
+        try await blocked.reach("free")
+        XCTAssertEqual(blocked.calls, ["close", "free"])
+    }
+}
+
+/// Stands in for a connect whose name lookup lasts until `release`, or 20
+/// seconds, and then succeeds; records the calls that decide the link's life.
+private final class BlockedConnect: Sendable {
+    private let recorded = OSAllocatedUnfairLock(initialState: [String]())
+    private let resolved = DispatchSemaphore(value: 0)
+
+    var calls: [String] { recorded.withLock { $0 } }
+
+    var native: NativeLink {
+        NativeLink(
+            connect: { [self] _, _, _, _, _ in
+                record("connect")
+                _ = resolved.wait(timeout: .now() + 20)
+                record("connected")
+                return 0
+            },
+            close: { [self] in
+                record("close")
+                NativeLink.core.close($0)
+            },
+            free: { [self] in
+                record("free")
+                NativeLink.core.free($0)
+            }
+        )
+    }
+
+    func release() {
+        resolved.signal()
+    }
+
+    func reach(_ call: String) async throws {
+        for _ in 0..<500 where !calls.contains(call) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(calls.contains(call), "no \(call) in \(calls)")
+    }
+
+    private func record(_ call: String) {
+        recorded.withLock { $0.append(call) }
+    }
+}
+
+/// Opens only the relay link, as the app does before it asks for a signature.
+@MainActor
+private final class LinkOnlyAccess: StudioAccess {
+    private let native: NativeLink
+
+    init(native: NativeLink) {
+        self.native = native
+    }
+
+    func pair(code: String) async throws -> (PairedStudio, RelayLink) { throw refused() }
+    func open(_ studio: PairedStudio) async throws -> RelayLink {
+        try await RelayLink.open(studio.studio, trust: PlatformTrust(), native: native)
+    }
+    func resume(
+        _ previous: RelayLink,
+        _ studio: PairedStudio,
+        resumed: (RelayLink) -> Void
+    ) async throws -> RelayLink { throw refused() }
+    func receive(_ connection: RelayLink) async throws -> Data? { try await connection.next() }
+    func close(_ connection: RelayLink) { connection.close() }
+    func forget(_ studio: PairedStudio) {}
 }
