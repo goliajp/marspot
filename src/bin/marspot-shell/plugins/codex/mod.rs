@@ -76,9 +76,9 @@ pub(crate) mod standin_support_tests;
 #[cfg(test)]
 mod quit_first_l3_tests;
 pub(crate) use credit_scan::account_of as account_id_of;
-pub(in crate::plugins) use credits::{Pays, would_pay};
+pub(in crate::plugins) use credits::{Pays, Spendable, wallet, would_pay};
 #[cfg(test)]
-pub(in crate::plugins) use credits::{Spendable, spendable};
+pub(in crate::plugins) use credits::spendable;
 pub(crate) use update::{install as install_cli, installed_cli, path_with_local_bin, tail};
 
 use marspot_term::id_hash::{IdMap, IdSet};

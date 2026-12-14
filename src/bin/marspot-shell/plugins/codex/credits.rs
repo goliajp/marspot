@@ -250,6 +250,13 @@ fn row_of(feed: Option<&json::Value>, profile: u8) -> Option<&json::Value> {
     feed?.get("accounts")?.arr().iter().find(|r| r.str_at("name") == Some(name.as_str()))
 }
 
+/// What account `profile`'s wallet in the codex usage feed `body` says
+/// of spending at `now`.
+pub(in crate::plugins) fn wallet(body: Option<&str>, profile: u8, now: i64) -> Spendable {
+    let feed = body.and_then(|b| json::parse(b).ok());
+    spendable(row_of(feed.as_ref(), profile).and_then(|r| r.get("credits")), now)
+}
+
 /// `seconds` as `N min` under an hour, else `N h`.
 fn age(seconds: i64) -> String {
     if seconds < 3600 { format!("{} min", seconds.max(0) / 60) } else { format!("{} h", seconds / 3600) }

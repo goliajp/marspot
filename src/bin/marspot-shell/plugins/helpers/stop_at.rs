@@ -125,4 +125,27 @@ mod tests {
         assert!(check(&s).is_empty(), "a helper being closed is not stopped twice");
         std::fs::remove_dir_all(&dir).unwrap();
     }
+
+    /// A codex helper on the default home, started with no model named,
+    /// is stopped at its stop as one on a numbered account is: the
+    /// feed's `Codex` row is that home's.
+    #[test]
+    fn helpers_a_helper_on_the_default_home_is_stopped_at_its_stop() {
+        let mut sb = marspot_term::test_env::sandbox_state_dir();
+        let home = marspot_term::test_env::TempDir::new("stop-at-default-home");
+        sb.env.set("HOME", home.path());
+        let at = crate::plugins::usage::iso_utc(crate::plugins::claudecode::rooms::unix_now());
+        let feed = format!(r#"{{"generated_at":"{at}","accounts":[{{"name":"Codex","status":"allowed","utilization_7d":0.97,"reset_7d":4102444800,"collected_at":"{at}","model_limits":[]}}]}}"#);
+        std::fs::create_dir_all(sb.path().join("usage")).unwrap();
+        std::fs::write(sb.path().join("usage/codex-usage.json"), feed).unwrap();
+
+        let dir = temp("stop-at-default");
+        let (s, _rx) = shared_at(&dir);
+        s.record(1, Event::started(Started { account: "default".into(), stop_at: Some(95), ..started(10, "claude", AgentKind::Codex) }));
+        s.record(1, Event::TaskDelivered);
+        let stopped = check(&s);
+        assert!(matches!(stopped.as_slice(), [Job::Stopped { sid: 1, stop: Stop::AtLimit, .. }]), "{:?}", stopped.iter().map(Job::name).collect::<Vec<_>>());
+        assert!(take_why(&s, 1).is_some_and(|w| w.contains("account default read 97%")));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

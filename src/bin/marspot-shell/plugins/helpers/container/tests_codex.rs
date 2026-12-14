@@ -303,7 +303,8 @@ fn container_codex_default_home_is_an_account() {
 }
 
 /// On the default home, with no numbered accounts, a helper keeps the
-/// stop it asks for.
+/// stop it asks for; one that asks none, its credits held and their
+/// wallet unread, stops at the highest stop, below the end of the week.
 #[test]
 fn container_codex_default_home_keeps_the_helpers_stop() {
     let dir = temp("container-codex-default-stop");
@@ -316,7 +317,7 @@ fn container_codex_default_home_keeps_the_helpers_stop() {
     let (a, _, own) = pick(Some(0.6)).unwrap_or_else(|r| panic!("{}", r.message));
     assert_eq!((a.n, own), (0, Some(0.6)));
     let (_, _, none) = pick(None).unwrap_or_else(|r| panic!("{}", r.message));
-    assert_eq!(none, None);
+    assert_eq!(none, Some(marspot_agent::quota::allowance::STOP_MOST));
     drop(env);
     std::fs::remove_dir_all(&dir).unwrap();
 }

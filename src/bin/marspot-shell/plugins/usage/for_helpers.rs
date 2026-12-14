@@ -95,9 +95,12 @@ pub(in crate::plugins) fn pick_among(agent: Agent, mut homes: Vec<(u8, PathBuf)>
     let now = unix_now();
     if homes.is_empty() && matches!(agent, Agent::Claude | Agent::Codex) {
         let home = default_home(agent);
-        return match &home {
-            Pick::Account(a) => credits::held_on(agent, a.number, model, &want).map_or(home, |r| Pick::NoAccount(vec![r])),
-            Pick::NoAccount(_) => home,
+        return match home {
+            Pick::Account(a) => match credits::held_on(agent, a.number, model, &want) {
+                Some(r) => Pick::NoAccount(vec![r]),
+                None => Pick::Account(HelperAccount { stop_at: credits::held_stop(agent, a.number, &want, a.stop_at), ..a }),
+            },
+            home @ Pick::NoAccount(_) => home,
         };
     }
     let mut paying = Vec::new();
@@ -147,7 +150,7 @@ pub(in crate::plugins) fn pick_among(agent: Agent, mut homes: Vec<(u8, PathBuf)>
             r.extend(paying);
             Pick::NoAccount(r)
         }
-        picked => picked,
+        Pick::Account(a) => Pick::Account(HelperAccount { stop_at: credits::held_stop(agent, a.number, &want, a.stop_at), ..a }),
     }
 }
 

@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1676"  # a held codex start says when marspot cannot read the account's usage
+shell   = "0.7.1677"  # a held codex start let in on its week left stops below the week's end
 core    = "0.12.1001"  # the Japanese credits cost line says only panes on credits move
 session = "0.11.570"  # marspot-term: an unset sched.credits acts as last (not used by session)

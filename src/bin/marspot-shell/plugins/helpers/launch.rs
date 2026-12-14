@@ -56,7 +56,8 @@ pub(super) fn pick_account(agent: AgentKind, asked: Option<u8>, model: Option<&s
     if let Some(n) = asked {
         let a = named_account(agent, n)?;
         credits_allow(agent, &a, model, &want)?;
-        return Ok((a, want.stop_at, None));
+        let stop = for_helpers::credits::held_stop(agent_of(agent), a.n, &want, want.stop_at);
+        return Ok((a, stop, None));
     }
     match for_helpers::pick_account(agent_of(agent), model, want) {
         Pick::Account(a) => Ok((Account { n: a.number, home: a.dir }, a.stop_at, a.past_stop)),
@@ -364,6 +365,42 @@ mod default_model_tests {
         assert_eq!(a.profile, Some(2));
         let err = pick_account(a.agent, a.profile, None, want_of(&a, false)).expect_err("P2 pays with credits");
         assert!(err.message.contains("A helper could run on paid credits there (P2)") && err.message.contains("Settings"), "{}", err.message);
+    }
+
+    /// A held start let in on the week it has left stops below the end
+    /// of that week, on an asked account and on the default home alike,
+    /// so a long helper does not use the week up and go on to credits;
+    /// a lower stop asked stays.  A wallet read fresh that cannot pay
+    /// leaves the stop alone, as does a person's choice of credits.
+    #[test]
+    fn held_start_with_week_left_stops_below_its_end() {
+        use marspot_agent::quota::allowance::STOP_MOST;
+        use crate::plugins::usage::for_helpers::credits::fixture;
+        use crate::plugins::usage::login_read::signed_in::fixture::log_in;
+        let dir = marspot_term::test_env::TempDir::new("held-stop");
+        let mut env = marspot_term::test_env::EnvGuard::new();
+        env.set("HOME", dir.path()).set("MARSPOT_STATE_DIR", dir.join("state"));
+        let stop = |asked, credits, stop_at| {
+            let want = Want { stop_at, ..Want::new(credits, 0.5, false) };
+            pick_account(AgentKind::Codex, asked, None, want).map(|(a, s, _)| (a.n, s)).map_err(|r| r.message)
+        };
+        let off = format!(r#"{{"enabled":false,"balance":12,"spend":"auto","observed_at":{}}}"#, unix_now() - 60);
+
+        fixture::write(&[fixture::row("Codex", 60, 0.94, &fixture::spendable(60))]);
+        assert_eq!(stop(None, Credits::Held, None), Ok((0, Some(STOP_MOST))), "the default home");
+        assert_eq!(stop(None, Credits::Allowed, None), Ok((0, None)), "credits a person chose");
+        fixture::write(&[fixture::row("Codex", 60, 0.94, &off)]);
+        assert_eq!(stop(None, Credits::Held, None), Ok((0, None)), "a wallet that cannot pay");
+
+        let two = dir.join(".codex-profile-2");
+        std::fs::create_dir_all(&two).unwrap();
+        log_in(Agent::Codex, &two, "two");
+        fixture::write(&[fixture::row("Codex 2", 60, 0.94, &fixture::spendable(60))]);
+        assert_eq!(stop(Some(2), Credits::Held, None), Ok((2, Some(STOP_MOST))), "P2 asked for");
+        assert_eq!(stop(Some(2), Credits::Held, Some(0.5)), Ok((2, Some(0.5))), "a lower stop asked");
+        assert_eq!(stop(Some(2), Credits::Allowed, None), Ok((2, None)), "credits a person chose");
+        fixture::write(&[fixture::row("Codex 2", 60, 0.94, &off)]);
+        assert_eq!(stop(Some(2), Credits::Held, None), Ok((2, None)), "a wallet that cannot pay");
     }
 
     /// Only a Claude helper with no model, no account and no container

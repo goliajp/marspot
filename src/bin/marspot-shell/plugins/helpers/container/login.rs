@@ -123,7 +123,8 @@ pub(super) fn pick(agent: AgentKind, asked: Option<u8>, model: Option<&str>, wan
         Some((n, home)) if asked.is_some() || *n == 0 => {
             let a = Account { n: *n, home: home.clone() };
             credits_allow(agent, &a, model, &want)?;
-            (a, want.stop_at)
+            let stop = for_helpers::credits::held_stop(agent_of(agent), a.n, &want, want.stop_at);
+            (a, stop)
         }
         Some(_) => match for_helpers::pick_among(agent_of(agent), homes, model, want) {
             Pick::Account(a) => (Account { n: a.number, home: a.dir }, a.stop_at),

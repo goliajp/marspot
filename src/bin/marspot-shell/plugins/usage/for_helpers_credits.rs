@@ -8,7 +8,8 @@ use marspot::ui::strings::{Msg, t};
 
 use super::{Limit, Recovery, Want, codex, codex_accounts, feed_model, recoveries, recoveries_text};
 use crate::plugins::allocation::RHO0;
-use crate::plugins::codex::Pays;
+use marspot_agent::quota::allowance::STOP_MOST;
+use crate::plugins::codex::{Pays, Spendable};
 use crate::plugins::claudecode::rooms::unix_now;
 use crate::plugins::handoff::Agent;
 
@@ -71,6 +72,23 @@ pub(in crate::plugins) fn held_on(agent: Agent, n: u8, model: Option<&str>, want
         Pays::Week => Limit::UsedUp,
     };
     Some(Recovery { why: Some(why), limit, credits: true, ..r })
+}
+
+/// The stop work as `want` says runs to on account `n` of `agent`, where
+/// it would otherwise run to `stop`.  A start whose credits are held
+/// that passed on the week it has left can still use that week up and
+/// go on to paid credits, so it stops below the end of the week: at
+/// [`STOP_MOST`], or the stop asked where that is lower.  Only a wallet
+/// read fresh that cannot pay leaves it as it is.
+pub(in crate::plugins) fn held_stop(agent: Agent, n: u8, want: &Want, stop: Option<f64>) -> Option<f64> {
+    if agent != Agent::Codex || want.credits != Credits::Held {
+        return stop;
+    }
+    let body = std::fs::read_to_string(marspot::cc_usage::own_codex_feed_path()).ok();
+    if crate::plugins::codex::wallet(body.as_deref(), n, unix_now()) == Spendable::No {
+        return stop;
+    }
+    Some(stop.map_or(STOP_MOST, |s| s.min(STOP_MOST)))
 }
 
 /// Why account `r`, asked for by its number, is refused.
