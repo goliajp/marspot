@@ -157,7 +157,7 @@ private fun reconnectDelay(attempt: Int): Long? =
     reconnectDelayMs(attempt, spread.nextDouble()).takeIf { it >= 0 }
 
 /** Null when the person cancelled and nothing needs saying. */
-private fun failureText(context: Context, error: Throwable): String? = when (error) {
+internal fun failureText(context: Context, error: Throwable): String? = when (error) {
     is BiometricAuthenticationException -> when {
         error.wasCancelled -> null
         error.isLockedOut -> context.getString(R.string.biometric_locked)
@@ -168,6 +168,7 @@ private fun failureText(context: Context, error: Throwable): String? = when (err
     )
     is KeyPermanentlyInvalidatedException, is DeviceKeyUnavailableException ->
         context.getString(R.string.device_key_unavailable)
+    is SecureHardwareUnavailableException -> context.getString(R.string.secure_hardware_unavailable)
     is LinkException -> linkFailureText(error)
     is RemoteClientException -> when (error.status) {
         1 -> context.getString(R.string.pairing_code_invalid)

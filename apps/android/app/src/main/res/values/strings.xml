@@ -9,6 +9,7 @@
     <string name="connection_waiting">%1$s. Trying again in %2$d s</string>
     <string name="connection_failed">Could not connect to Studio</string>
     <string name="device_key_unavailable">Pair this device again from Studio</string>
+    <string name="secure_hardware_unavailable">This device cannot keep its key in secure hardware</string>
     <string name="biometric_unavailable">Strong biometrics unavailable</string>
     <string name="biometric_locked">Biometrics are locked by Android</string>
     <string name="biometric_failed">Biometric authentication failed</string>

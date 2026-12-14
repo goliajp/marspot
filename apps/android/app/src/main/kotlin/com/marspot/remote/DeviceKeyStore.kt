@@ -18,7 +18,10 @@ import java.security.spec.ECGenParameterSpec
 
 internal class DeviceKeyUnavailableException : GeneralSecurityException("Device key unavailable")
 
-internal class DeviceKeyStore(context: Context) {
+/** The device keeps no keys in secure hardware, so it cannot be paired. */
+internal class SecureHardwareUnavailableException : GeneralSecurityException("No secure hardware for the device key")
+
+internal class DeviceKeyStore(context: Context, private val acceptsSoftware: Boolean = acceptsSoftwareKeys) {
     private val hasStrongBox = context.packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE)
     private val store = KeyStore.getInstance(PROVIDER).apply { load(null) }
 
@@ -28,11 +31,12 @@ internal class DeviceKeyStore(context: Context) {
         val key = generate(alias)
         val info = KeyFactory.getInstance(KeyProperties.KEY_ALGORITHM_EC, PROVIDER)
             .getKeySpec(key.private, KeyInfo::class.java)
-        if (info.securityLevel != KeyProperties.SECURITY_LEVEL_STRONGBOX &&
+        if (!acceptsSoftware &&
+            info.securityLevel != KeyProperties.SECURITY_LEVEL_STRONGBOX &&
             info.securityLevel != KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT
         ) {
             store.deleteEntry(alias)
-            throw DeviceKeyUnavailableException()
+            throw SecureHardwareUnavailableException()
         }
         return p256PublicKey(key.public as ECPublicKey)
     }

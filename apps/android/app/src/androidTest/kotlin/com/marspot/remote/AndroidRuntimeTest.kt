@@ -260,6 +260,19 @@ class AndroidRuntimeTest {
         }
     }
 
+    /** The test run enrols a fingerprint on an emulator, whose keys are in software. */
+    @Test
+    fun aKeyOutsideSecureHardwareIsRefusedAndDropped() {
+        val arguments = InstrumentationRegistry.getArguments()
+        assumeTrue("no fingerprint enrolled", arguments.getString("fingerprint") == "enrolled" && acceptsSoftwareKeys)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val alias = "marspot-test-software"
+        val keys = DeviceKeyStore(context, acceptsSoftware = false)
+        val refused = assertThrows(SecureHardwareUnavailableException::class.java) { keys.enroll(alias) }
+        assertEquals("This device cannot keep its key in secure hardware", failureText(context, refused))
+        assertThrows(DeviceKeyUnavailableException::class.java) { keys.publicKey(alias) }
+    }
+
     @Test
     fun theCoreBacksOffBoundedly() {
         assertEquals(250L, reconnectDelayMs(0, 0.0))
