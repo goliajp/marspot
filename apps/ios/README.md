@@ -64,3 +64,14 @@ cd apps/ios
 xcodebuild -scheme MarspotRemote -destination 'platform=iOS Simulator,name=<device>' \
   -derivedDataPath Artifacts/xcode-simulator ARCHS=arm64 CODE_SIGNING_ALLOWED=NO test
 ```
+
+`bin/test-mobile-ios.sh` runs the whole client in a simulator it creates and
+deletes: a relay and `marspot-remote` on the same Mac, a relay certificate
+from a throwaway root that only that simulator trusts, and Face ID answered
+through the simulator. It covers pairing, cold start, resuming after the relay
+restarts or the network drops packets, and Face ID approved, refused,
+cancelled and dismissed by the app. The simulator does not make keys that
+need biometrics, so there the host app (`E2E/`) signs with a key that is not
+in the Secure Enclave after asking for Face ID itself; a physical device is
+still needed to check the Secure Enclave key.
+

@@ -1,7 +1,7 @@
 import javax.inject.Inject
 plugins {
-    id("com.android.application") version "9.3.1"
-    id("org.jetbrains.kotlin.plugin.compose") version "2.4.10"
+    id("com.android.application")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 val androidApi = 33
