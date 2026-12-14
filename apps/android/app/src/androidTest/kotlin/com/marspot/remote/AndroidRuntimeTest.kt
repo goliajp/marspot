@@ -8,10 +8,17 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.IOException
+import java.net.DatagramSocket
+import java.net.InetAddress
 import java.nio.ByteBuffer
 import java.security.KeyPairGenerator
 import java.security.KeyStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -175,6 +182,22 @@ class AndroidRuntimeTest {
         }
         val closed = assertThrows(LinkException::class.java) { runBlocking { transport.receive() } }
         assertTrue(!closed.retryable)
+    }
+
+    @Test
+    fun cancellingAReceiveClosesTheLinkInsteadOfWaitingForIt() = runBlocking {
+        // a peer that never answers keeps the native receive blocked
+        DatagramSocket(0, InetAddress.getByName("127.0.0.1")).use { silent ->
+            val endpoint = StudioEndpoint("127.0.0.1:${silent.localPort}", ByteArray(16), ByteArray(32))
+            val transport = RelayTransport.open(endpoint, PlatformTrust())
+            val receiving = async(Dispatchers.Default) { runCatching { transport.receive() } }
+            delay(300)
+            assertTrue("the receive ended before the cancel", receiving.isActive)
+            withTimeout(5_000) { receiving.cancelAndJoin() }
+            assertTrue(receiving.isCancelled)
+            val closed = assertThrows(LinkException::class.java) { runBlocking { transport.receive() } }
+            assertTrue(!closed.retryable)
+        }
     }
 
     /** The test run starts a relay with a self-signed certificate on the host. */

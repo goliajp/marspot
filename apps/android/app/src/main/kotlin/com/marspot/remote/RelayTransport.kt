@@ -1,7 +1,8 @@
 package com.marspot.remote
 
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.asExecutor
+import kotlinx.coroutines.suspendCancellableCoroutine
 
 /**
  * The relay call from the native core: WebTransport to the relay in the
@@ -13,13 +14,9 @@ internal class RelayTransport private constructor(private val handle: Long) : Re
     private var users = 0
     private var closed = false
 
-    override suspend fun send(message: ByteArray) = withContext(Dispatchers.IO) {
-        use { LinkJni.send(it, message) }
-    }
+    override suspend fun send(message: ByteArray) = blocking { LinkJni.send(it, message) }
 
-    override suspend fun receive(): ByteArray = withContext(Dispatchers.IO) {
-        use { LinkJni.receive(it) }
-    }
+    override suspend fun receive(): ByteArray = blocking { LinkJni.receive(it) }
 
     /** Ends the call; a send or receive waiting on another thread fails. */
     override fun close() {
@@ -33,6 +30,16 @@ internal class RelayTransport private constructor(private val handle: Long) : Re
         } finally {
             release()
         }
+    }
+
+    /**
+     * Run a blocking native call on the IO pool. The native call cannot see
+     * coroutine cancellation, so cancelling closes the link: the call
+     * returns at once and the coroutine resumes with the cancellation.
+     */
+    private suspend fun <T> blocking(call: (Long) -> T): T = suspendCancellableCoroutine { waiting ->
+        waiting.invokeOnCancellation { close() }
+        Dispatchers.IO.asExecutor().execute { waiting.resumeWith(runCatching { use(call) }) }
     }
 
     private inline fun <T> use(call: (Long) -> T): T {
@@ -59,15 +66,16 @@ internal class RelayTransport private constructor(private val handle: Long) : Re
     companion object {
         private const val CLOSED = 24
 
-        suspend fun open(studio: StudioEndpoint, trust: PlatformTrust): RelayTransport = withContext(Dispatchers.IO) {
-            val handle = LinkJni.create(trust)
+        /** A connect that fails or is cancelled closes and frees the link. */
+        suspend fun open(studio: StudioEndpoint, trust: PlatformTrust): RelayTransport {
+            val transport = RelayTransport(LinkJni.create(trust))
             try {
-                LinkJni.connect(handle, studio.relay.encodeToByteArray(), studio.route)
+                transport.blocking { LinkJni.connect(it, studio.relay.encodeToByteArray(), studio.route) }
             } catch (error: Throwable) {
-                LinkJni.free(handle)
+                transport.close()
                 throw error
             }
-            RelayTransport(handle)
+            return transport
         }
     }
 }

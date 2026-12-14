@@ -178,18 +178,18 @@ public final class RelayLink: RemoteLink {
     public static func open(_ studio: RemoteStudio, trust: PlatformTrust = PlatformTrust()) async throws -> RelayLink {
         let handle = try LinkHandle(trust: trust)
         let (relay, route) = (studio.relay, studio.route)
-        try await blocking { try handle.connect(relay, route: route) }
+        try await blocking(handle) { try handle.connect(relay, route: route) }
         return RelayLink(handle: handle)
     }
 
     public func send(_ message: Data) async throws {
         let handle = handle
-        try await Self.blocking { try handle.send(message) }
+        try await Self.blocking(handle) { try handle.send(message) }
     }
 
     public func next() async throws -> Data {
         let handle = handle
-        return try await Self.blocking { try handle.receive() }
+        return try await Self.blocking(handle) { try handle.receive() }
     }
 
     /// Ends the call; a send or receive waiting on another thread fails.
@@ -197,11 +197,23 @@ public final class RelayLink: RemoteLink {
         mr_link_close(handle.pointer)
     }
 
-    private static func blocking<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
-        try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                continuation.resume(with: Result { try work() })
+    /// Run a blocking native call off the main actor. The native call cannot
+    /// see task cancellation, so cancelling closes the link: the call returns
+    /// at once and the task throws `CancellationError`.
+    private static func blocking<T: Sendable>(
+        _ handle: LinkHandle,
+        _ work: @escaping @Sendable () throws -> T
+    ) async throws -> T {
+        let result = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    continuation.resume(returning: Result { try work() })
+                }
             }
+        } onCancel: {
+            mr_link_close(handle.pointer)
         }
+        try Task.checkCancellation()
+        return try result.get()
     }
 }
