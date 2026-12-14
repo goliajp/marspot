@@ -71,12 +71,18 @@ fn codex_resets(a: &CxAccount) -> Resets {
 /// wallet: the account whose credits run out first, where an end is
 /// known, then the one with the fewest helpers placed.
 pub(super) fn credit_profile(body: &str, homes: &[(u8, std::path::PathBuf)], model: Option<&str>, placed: &super::Placed, now: i64) -> Option<u8> {
+    on_credits(body, homes, model, now).into_iter().map(|(n, end)| (end, placed.count(n), n)).min().map(|(_, _, n)| n)
+}
+
+/// The accounts of `homes` with no plan left for a helper that would go
+/// on spending credits, each with when those end.
+pub(super) fn on_credits(body: &str, homes: &[(u8, std::path::PathBuf)], model: Option<&str>, now: i64) -> Vec<(u8, i64)> {
     use marspot_agent::types::account::{Spend, Unit, Wallet};
     use crate::plugins::allocation::{allowance::STALE_S, room::same_model};
 
-    let feed = marspot::cc_usage::parse_codex(body)?;
-    let data = marspot_peer::json::parse(body).ok()?;
-    let rows = data.get("accounts")?.arr();
+    let Some(feed) = marspot::cc_usage::parse_codex(body) else { return Vec::new() };
+    let Ok(data) = marspot_peer::json::parse(body) else { return Vec::new() };
+    let rows = data.get("accounts").map_or(&[][..], |v| v.arr());
     homes.iter().filter_map(|(n, _)| {
         let name = if *n == 0 { "Codex".to_string() } else { format!("Codex {n}") };
         let row = feed.accounts.iter().find(|a| a.name == name)?;
@@ -93,8 +99,8 @@ pub(super) fn credit_profile(body: &str, homes: &[(u8, std::path::PathBuf)], mod
             || wallet.cap.as_ref().is_some_and(|c| c.reached == Some(true) || c.remaining_percent.is_some_and(|p| p <= 0.0) || c.reached_type.is_some()) {
             return None;
         }
-        Some((known_end(&wallet).unwrap_or(i64::MAX), placed.count(*n), *n))
-    }).min().map(|(_, _, n)| n)
+        Some((*n, known_end(&wallet).unwrap_or(i64::MAX)))
+    }).collect()
 }
 
 /// When the first of `w`'s lots with credits left ends, where the end

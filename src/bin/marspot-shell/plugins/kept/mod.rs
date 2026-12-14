@@ -295,3 +295,6 @@ mod stop_tests;
 
 #[cfg(test)]
 mod tick_tests;
+
+#[cfg(test)]
+mod credits_tests;

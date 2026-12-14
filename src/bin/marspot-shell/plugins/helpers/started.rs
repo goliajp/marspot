@@ -29,9 +29,12 @@ pub(super) struct Started {
     /// build started it.
     pub root: Option<u64>,
     /// The reading of its model on its account, in percent, at which
-    /// it is stopped; None: never for that (an older build, a container,
-    /// a model not weighed by what it can still use).
+    /// it is stopped; None: never for that (an older build, a model not
+    /// weighed by what it can still use).
     pub stop_at: Option<u8>,
+    /// `stop_at` keeps it off paid credits nobody chose: it is stopped
+    /// as well where its account's usage has no fresh reading.
+    pub held_stop: bool,
     /// The permission class its flags run it in; None: one they leave
     /// to a config marspot cannot read, or an older build started it.
     pub class: Option<Mode>,
@@ -110,6 +113,7 @@ impl Started {
         v.extend(self.conv.clone().map(|c| ("conv", c)));
         v.extend(self.root.map(|r| ("root", r.to_string())));
         v.extend(self.stop_at.map(|p| ("stop_at", p.to_string())));
+        v.extend(self.held_stop.then(|| ("stop_held", "1".to_string())));
         v.extend(self.class.map(|c| ("class", c.as_str().to_string())));
         v.extend(self.cwd.clone().map(|c| ("cwd", c)));
         v.extend(Some(self.pane.clone()).filter(|p| !p.is_empty()).map(|p| ("pane", p)));
@@ -135,6 +139,7 @@ impl Started {
             conv: get("conv"),
             root: get("root").and_then(|r| r.parse().ok()),
             stop_at: get("stop_at").and_then(|p| p.parse().ok()),
+            held_stop: get("stop_held").is_some_and(|v| v == "1"),
             class: get("class").as_deref().and_then(Mode::parse),
             cwd: get("cwd"),
             pane: get("pane").unwrap_or_default(),

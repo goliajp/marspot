@@ -17,6 +17,8 @@ pub(in crate::plugins) enum Limit {
     Stale,
     /// The feed gives no reading of the model there.
     Unread,
+    /// Nothing reads its usage: there will be no reading.
+    Unreadable,
     /// The model's quota there is used up.
     UsedUp,
     /// Its login is gone: a person has to log in again.
@@ -28,6 +30,9 @@ pub(in crate::plugins) enum Limit {
     /// Under the highest stop, but the room under it is taken by the
     /// helpers and runs marspot placed there.
     Booked,
+    /// Its week has room, but nothing would stop the work before it is
+    /// used up and paid credits would be left to pay.
+    NoStop,
 }
 
 impl Limit {
@@ -36,11 +41,13 @@ impl Limit {
             Limit::Unknown => "refused",
             Limit::Stale => "usage reading too old",
             Limit::Unread => "no reading",
+            Limit::Unreadable => "usage not readable",
             Limit::UsedUp => "quota used up",
             Limit::Login => "login needed",
             Limit::Refused => "refused by the API",
             Limit::AskedStop => "at the stop you asked for",
             Limit::Booked => "room under 95% taken by helpers/runs marspot placed",
+            Limit::NoStop => "no stop before paid credits",
         }
     }
 }
@@ -107,7 +114,7 @@ pub(super) fn recoveries(accounts: &Accounts, model: Option<&str>, now: i64) -> 
         let r = accounts.resets.iter().find(|(h, _)| *h == n).map_or(&none, |(_, r)| r);
         helper_pick::recovers_at(room, r, model, now)
     };
-    accounts.rooms.iter().map(|(n, room)| Recovery { number: *n, at: at(*n, room), why: None, limit: Limit::Unknown }).collect()
+    accounts.rooms.iter().map(|(n, room)| Recovery { number: *n, at: at(*n, room), why: None, limit: Limit::Unknown, credits: false }).collect()
 }
 
 /// `P1 at 2026-11-23T14:00:00+00:00, P2 at an unknown time`.
@@ -124,8 +131,13 @@ pub(in crate::plugins) fn recoveries_text(r: &[Recovery]) -> String {
 }
 
 /// Why no account of `agent` takes work on `model`, each with when it
-/// takes work again.
+/// takes work again, and that paid credits are held where they are all
+/// that is left.
 pub(in crate::plugins) fn no_account_text(agent: &str, model: Option<&str>, r: &[Recovery]) -> String {
+    refusal_text(agent, model, r) + &super::credits::held_text(r)
+}
+
+fn refusal_text(agent: &str, model: Option<&str>, r: &[Recovery]) -> String {
     let model = model.unwrap_or("the default model");
     match r {
         [] => format!("{agent} has no account on this machine"),

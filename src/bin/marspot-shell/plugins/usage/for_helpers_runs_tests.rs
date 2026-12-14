@@ -41,7 +41,7 @@ fn pick(a: &Accounts, want: &Want, placed: &mut Placed) -> Pick {
 }
 
 fn run(id: u64) -> Want {
-    Want { run: Some(id), ..Want::new(RUN_H, true) }
+    Want { run: Some(id), ..Want::new(Credits::Held, RUN_H, true) }
 }
 
 /// How the gate judges P5 with `placed` counted.
@@ -79,8 +79,8 @@ fn runs_helpers_keep_the_pane_horizon() {
     let _state = marspot_term::test_env::sandbox_state_dir();
     let a = accounts(vec![(5, room(0.91))]);
     let mut placed = Placed::default();
-    assert!(matches!(pick(&a, &Want::new(RUN_H, true), &mut placed), Pick::Account(_)));
-    match pick(&a, &Want::new(RUN_H, true), &mut placed) {
+    assert!(matches!(pick(&a, &Want::new(Credits::Held, RUN_H, true), &mut placed), Pick::Account(_)));
+    match pick(&a, &Want::new(Credits::Held, RUN_H, true), &mut placed) {
         Pick::Account(acct) => assert!(acct.past_stop.as_deref().is_some_and(|w| w.contains("its stop is 74%")), "{acct:?}"),
         other => panic!("{other:?}"),
     }

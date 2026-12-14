@@ -71,20 +71,33 @@ fn settings_sched_row_defaults_to_balanced_and_names_the_three_profiles() {
     }
 }
 
-/// The credits row lights last resort for a file without the line,
-/// since that is what acts, and a click on a segment writes that choice,
-/// the lit one too.
+/// The credits row lights nothing until a person chose, also for the bare
+/// `last` older builds wrote by themselves, and a click on a segment then
+/// records that choice on its own line.
 #[test]
-fn settings_credits_row_lights_last_until_decided_and_a_click_changes_it() {
-    let s = crate::settings::parse("");
-    let Control::Segmented { options, chosen } = Row::SchedCredits.control(&s) else { panic!("the credits row is a segmented control") };
+fn settings_credits_row_lights_nothing_until_decided_and_a_click_records_it() {
+    use crate::settings::{self, SchedCredits};
+    let lit = |s: &Settings| match Row::SchedCredits.control(s) {
+        Control::Segmented { options, chosen } => (options, chosen),
+        _ => panic!("the credits row is a segmented control"),
+    };
     let zh = table(marspot_term::language::LangId::ZhHans);
-    let words: Vec<&str> = options.iter().map(|m| (zh.text)(*m)).collect();
+    let words: Vec<&str> = lit(&settings::parse("")).0.iter().map(|m| (zh.text)(*m)).collect();
     assert_eq!(words, ["保留", "最后再用", "不限"]);
-    assert_eq!(chosen, 1, "undecided lights last resort, which acts");
-    let next = Row::SchedCredits.apply(&s, 0).expect("a change");
-    assert_eq!(next.sched.credits, crate::settings::SchedCredits::Hold);
-    let last = Row::SchedCredits.apply(&s, 1).expect("a click on the lit default writes it");
-    assert_eq!(last.sched.credits, crate::settings::SchedCredits::Last);
-    assert!(Row::SchedCredits.apply(&last, 1).is_none(), "the chosen one changes nothing");
+    let dir = marspot_term::test_env::TempDir::new("settings-credits-row");
+    let mut env = marspot_term::test_env::EnvGuard::new();
+    env.set("MARSPOT_STATE_DIR", dir.path());
+    for (seg, want, line) in [(0, SchedCredits::Hold, "hold"), (1, SchedCredits::Last, "last-chosen"), (2, SchedCredits::Free, "free")] {
+        let file = "reclaim.enabled=off\nsched.credits = last\n# kept";
+        std::fs::write(settings::path(), file).unwrap();
+        let s = settings::parse(file);
+        assert!(lit(&s).1 >= words.len(), "undecided lights none");
+        let next = Row::SchedCredits.apply(&s, seg).expect("a change");
+        Row::SchedCredits.save(&next).unwrap();
+        let got = std::fs::read_to_string(settings::path()).unwrap();
+        assert_eq!(got, file.replace("= last", &format!("= {line}")));
+        let back = settings::parse(&got);
+        assert_eq!((back.sched.credits, lit(&back).1), (want, seg));
+        assert!(Row::SchedCredits.apply(&back, seg).is_none(), "the chosen one changes nothing");
+    }
 }

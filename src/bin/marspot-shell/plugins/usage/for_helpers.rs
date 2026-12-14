@@ -31,6 +31,9 @@ pub(in crate::plugins) use gate::{HELPER_HOURS, Want, reading_now};
 #[path = "for_helpers_codex.rs"]
 mod codex;
 pub(in crate::plugins) use codex::codex_accounts;
+#[path = "for_helpers_credits.rs"]
+pub(in crate::plugins) mod credits;
+pub(in crate::plugins) use credits::Credits;
 #[path = "for_helpers_readings.rs"]
 pub(in crate::plugins) mod readings;
 pub(in crate::plugins) use readings::feed_model;
@@ -47,6 +50,9 @@ pub(in crate::plugins) struct HelperAccount {
     /// The reading of its model it stops at there; `None` where its
     /// model is not weighed by what it can still use.
     pub stop_at: Option<f64>,
+    /// `stop_at` keeps a start whose credits are held off paid credits
+    /// (`credits::Stop::held`).
+    pub held_stop: bool,
     /// What the feed read of it when it was picked.
     pub readings: readings::Readings,
     /// Why it was taken past its default stop, where it was.
@@ -71,6 +77,9 @@ pub(in crate::plugins) struct Recovery {
     pub why: Option<String>,
     /// Which limit turns it away.
     pub limit: Limit,
+    /// It has paid credits that would take the work, held until a person
+    /// allows them.
+    pub credits: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -81,10 +90,26 @@ pub(in crate::plugins) enum Pick {
 }
 
 /// [`pick_account`] among `homes` only.
-pub(in crate::plugins) fn pick_among(agent: Agent, homes: Vec<(u8, PathBuf)>, model: Option<&str>, mut want: Want) -> Pick {
+///
+/// Where a Codex start's credits are held, the homes it would pay on are
+/// taken out first, whatever rule would weigh them: each is named in the
+/// refusal, which never falls back to the default home.
+pub(in crate::plugins) fn pick_among(agent: Agent, mut homes: Vec<(u8, PathBuf)>, model: Option<&str>, mut want: Want) -> Pick {
     let now = unix_now();
     if homes.is_empty() && matches!(agent, Agent::Claude | Agent::Codex) {
-        return default_home(agent);
+        let home = default_home(agent);
+        return match home {
+            Pick::Account(a) => match credits::held_on(agent, a.number, model, &want) {
+                Some(r) => Pick::NoAccount(vec![r]),
+                None => Pick::Account(held(agent, &want, a)),
+            },
+            home @ Pick::NoAccount(_) => home,
+        };
+    }
+    let mut paying = Vec::new();
+    homes.retain(|(n, _)| credits::held_on(agent, *n, model, &want).map(|r| paying.push(r)).is_none());
+    if homes.is_empty() {
+        return Pick::NoAccount(paying);
     }
     let numbers: Vec<u8> = homes.iter().map(|(n, _)| *n).collect();
     let model = feed_model(agent, model);
@@ -117,13 +142,25 @@ pub(in crate::plugins) fn pick_among(agent: Agent, homes: Vec<(u8, PathBuf)>, mo
     // another, are weighed one after another, each seeing the last
     let lock = match helper_pick::leases::pick_lock() {
         Ok(lock) => lock,
-        Err(why) => return Pick::NoAccount(vec![Recovery { number: 0, at: None, why: Some(why), limit: Limit::Unknown }]),
+        Err(why) => return Pick::NoAccount(vec![Recovery { number: 0, at: None, why: Some(why), limit: Limit::Unknown, credits: false }]),
     };
     let pick = helper_pick::placed(pool, |placed| choose(agent, &homes, &accounts, &scene, model, &want, placed, now, events.as_deref()));
     if let Some(lock) = &lock {
         helper_pick::leases::flush(pool, lock);
     }
-    pick
+    match pick {
+        Pick::NoAccount(mut r) => {
+            r.extend(paying);
+            Pick::NoAccount(r)
+        }
+        Pick::Account(a) => Pick::Account(held(agent, &want, a)),
+    }
+}
+
+/// Account `a` with the stop it runs to on held credits.
+fn held(agent: Agent, want: &Want, a: HelperAccount) -> HelperAccount {
+    let stop = credits::held_stop(agent, a.number, want, a.stop_at);
+    HelperAccount { stop_at: stop.at, held_stop: stop.held, ..a }
 }
 
 /// The pick among `homes` by what `accounts` says and what the core
@@ -194,7 +231,8 @@ pub(in crate::plugins) fn choose(
         shadow_helper(class, rate, to, now).used_if(|n| open(&n), now, &by)
     });
     let to = routed.or(to);
-    let paid = if to.is_none() && agent == Agent::Codex && want.allow_credits && want.stop_at.is_none() {
+    // a run is held off credits where no plan is left, whatever the setting
+    let paid = if to.is_none() && agent == Agent::Codex && want.credits == Credits::Allowed && want.stop_at.is_none() && want.run.is_none() {
         std::fs::read_to_string(marspot::cc_usage::own_codex_feed_path()).ok()
             .and_then(|body| codex::credit_profile(&body, homes, model, placed, now))
     } else { None };
@@ -210,8 +248,14 @@ pub(in crate::plugins) fn choose(
                 .or_else(|| gate.as_ref().and_then(|g| g.past_stop_text(n, model)));
             Pick::Account(HelperAccount { stop_at: gate.as_ref().and_then(|g| g.stop_at(n)), readings, past_stop, ..account(agent, n, dir) })
         }
-        None if gate.is_some() => Pick::NoAccount(gate.as_ref().map(|g| g.recoveries(accounts, model, want, now)).unwrap_or_default()),
-        None => Pick::NoAccount(recoveries(accounts, model, now)),
+        None => {
+            let mut r = gate.as_ref().map_or_else(|| recoveries(accounts, model, now), |g| g.recoveries(accounts, model, want, now));
+            // a helper that asked for a stop is never placed on credits
+            if agent == Agent::Codex && want.credits == Credits::Held && want.stop_at.is_none() {
+                credits::mark(&mut r, homes, model, now);
+            }
+            Pick::NoAccount(r)
+        }
     }
 }
 
@@ -264,7 +308,7 @@ pub(in crate::plugins) fn claude_all_refused(model: Option<&str>) -> Option<Vec<
     let (accounts, usage) = helper_pick::claude_accounts(&numbers, now);
     let scene = helper_pick::claude_scene(&numbers, &accounts.rooms, usage.as_ref(), now);
     let model = feed_model(Agent::Claude, model);
-    match choose(Agent::Claude, &homes, &accounts, &scene, model.as_deref(), &Want::new(HELPER_HOURS, true), &mut Placed::default(), now, None) {
+    match choose(Agent::Claude, &homes, &accounts, &scene, model.as_deref(), &Want::new(Credits::now(), HELPER_HOURS, true), &mut Placed::default(), now, None) {
         Pick::NoAccount(r) => Some(r),
         Pick::Account(_) => None,
     }

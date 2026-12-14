@@ -15,12 +15,13 @@ use crate::plugins::claudecode::seen::Resets;
 use crate::plugins::handoff::Agent;
 
 use super::Recovery;
+use super::credits::Credits;
 
 /// What the work asks of an account besides its model.
 #[derive(Debug, Clone, PartialEq)]
 pub(in crate::plugins) struct Want {
-    /// A Codex helper may use its wallet when plan placement fails.
-    pub allow_credits: bool,
+    /// What it may do where only paid credits are left.
+    pub credits: Credits,
     /// How long it is expected to run, hours.
     pub hours: f64,
     /// The reading it stops at, as asked; `None` for each account's default.
@@ -39,13 +40,22 @@ pub(in crate::plugins) struct Want {
     /// A batch command's id: counted where it goes for `hours` only,
     /// until it says it ended, rather than as a pane.
     pub run: Option<u64>,
+    /// Nothing looks at a stop it is given once it started: a pane the
+    /// keeper opens again.
+    pub unwatched: bool,
 }
 
 impl Want {
     /// `hours` of work on a model the caller `named` or one filled in
-    /// for it; no stop, no batch.
-    pub fn new(hours: f64, named: bool) -> Want {
-        Want { allow_credits: false, hours, stop_at: None, prefer: None, claimable: Vec::new(), named, cwd: None, run: None }
+    /// for it, that may do with paid credits what `credits` says; no
+    /// stop, no batch.
+    pub fn new(credits: Credits, hours: f64, named: bool) -> Want {
+        Want { credits, hours, stop_at: None, prefer: None, claimable: Vec::new(), named, cwd: None, run: None, unwatched: false }
+    }
+
+    /// Nothing enforces a stop it is given: a run only prints its stop.
+    pub fn stop_unwatched(&self) -> bool {
+        self.unwatched || self.run.is_some()
     }
 }
 
@@ -241,7 +251,7 @@ impl Gate {
                 if !kinds.is_empty() {
                     why.push_str(&format!("; P{n} has a claimable {} reset, which only a person claims", kinds.join("/")));
                 }
-                Recovery { number: *n, at: at(*n), why: Some(why), limit }
+                Recovery { number: *n, at: at(*n), why: Some(why), limit, credits: false }
             })
             .collect()
     }

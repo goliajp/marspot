@@ -12,6 +12,7 @@ use super::started::{Choice, Started};
 use super::{Shared, caller_kind, container, launch, model_pick, resume};
 use crate::pane_control::helpers_port::Port;
 use crate::plugins::handoff::launch_line::Resume;
+use crate::plugins::usage::for_helpers::credits::Stop;
 
 #[path = "effort.rs"]
 pub(super) mod effort;
@@ -29,7 +30,7 @@ pub(super) struct Place {
     pub choice: Option<resume::Choice>,
     pub boxed: Option<container::Ready>,
     pub account: launch::Account,
-    pub stop_at: Option<f64>,
+    pub stop_at: Stop,
     pub past_stop: Option<String>,
     /// The allocation said a plain model costs less: the parent's Fable
     /// or 1M context is not inherited past that.
@@ -156,7 +157,8 @@ pub(super) fn started(s: &Shared, p: &Place, sh: &Shape, pane: String) -> Starte
         title: a.title.as_deref().map(super::service::first_line).unwrap_or_default(),
         conv: crate::plugins::peerbus::conversation_of(p.parent).map(|c| c.id),
         root: Some(s.root_over(p.parent)),
-        stop_at: p.stop_at.map(|s| (s * 100.0).round() as u8),
+        stop_at: p.stop_at.at.map(|s| (s * 100.0).round() as u8),
+        held_stop: p.stop_at.held,
         class: sh.class,
         cwd: Some(p.cwd.clone()),
         pane,
@@ -180,7 +182,7 @@ pub(super) fn answer(s: &Shared, (p, sh): (&Place, &Shape), (sid, name): (u64, &
         ("result_path", s.result_path(sid).display().to_string().into()),
         ("others_in_cwd", Value::Arr(others::others_in(&p.cwd, &[sh.parent_name.clone(), name.to_string()]))),
     ]);
-    if let Some(stop) = p.stop_at {
+    if let Some(stop) = p.stop_at.at {
         v.set("stop_at", ((stop * 100.0).round() as i64).into());
     }
     if let Some(past) = &p.past_stop {

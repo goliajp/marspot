@@ -39,7 +39,7 @@ fn text(m: Msg) -> &'static str {
         Msg::CostCircledDigitsWide => "宽度与中日韩文字一致，但换行位置可能提前一列",
         Msg::CostClaudeCodeReportsModel => "在 Claude Code 的设置中添加状态行；原有的状态行继续生效，关闭此项后恢复原状",
         Msg::CostClaudeCodeGuardModel => "窗格里敲的 /model 发送前再确认一次；程序代发的 /model 不发送",
-        Msg::CostCodexSchedCredits => "未选也按「最后再用」：所有账号周额度用完才用 credits；有套餐额度时窗格通知 1 分钟后换过去",
+        Msg::CostCodexSchedCredits => "未选或「保留」时，帮手不用 credits；未选或「最后再用」时，有账号剩套餐额度，在用 credits 的窗格会提前 1 分钟收到通知再换过去",
         Msg::CostClaudeCodeSchedProfile => "按检查分步上线；每次切换提前 1 分钟通知会话，要重读整段对话；越积极切换越多，作废的 Fable 越少",
         Msg::CostWheelSpeed => "越快越省滑动次数，但也越容易滚过头",
 

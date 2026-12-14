@@ -32,7 +32,7 @@ pub(super) fn started(parent: u64, caller: &str, agent: AgentKind) -> Started {
         task_sha: "ab".repeat(32),
         label: String::new(),
         title: String::new(),
-        conv: None, root: None, stop_at: None,
+        conv: None, root: None, stop_at: None, held_stop: false,
         class: Some(marspot_peer::envelope::Mode::Prompting),
         cwd: None, pane: String::new(),
         choice: Default::default(),

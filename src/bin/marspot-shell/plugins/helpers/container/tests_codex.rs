@@ -9,7 +9,8 @@ use super::super::notify::Stop;
 use super::super::table::Event;
 use super::super::tests::{shared_at, temp};
 use super::tests::{boxed, written};
-use crate::plugins::usage::for_helpers::Want;
+use crate::plugins::usage::for_helpers::{Credits, Want};
+use crate::plugins::usage::for_helpers::credits::Stop as HeldStop;
 use super::*;
 
 const ACCESS_SIG: &str = "ACCESS-SIG-0123";
@@ -277,14 +278,24 @@ fn container_codex_login_without_an_end_is_not_handed_over() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A fresh usage feed with most of the default home's week left: a
+/// helper there is known not to run on paid credits.
+fn week_left_on_default() {
+    let feed = marspot::cc_usage::own_codex_feed_path();
+    std::fs::create_dir_all(feed.parent().unwrap()).unwrap();
+    let at = crate::plugins::usage::iso_utc(crate::plugins::claudecode::rooms::unix_now());
+    std::fs::write(&feed, format!(r#"{{"generated_at":"{at}","accounts":[{{"name":"Codex","status":"allowed","utilization_7d":0.1,"reset_7d":99999999999,"collected_at":"{at}"}}]}}"#)).unwrap();
+}
+
 #[test]
 fn container_codex_default_home_is_an_account() {
     let dir = temp("container-codex-default");
     account(&dir.join(".codex"));
     let mut env = marspot_term::test_env::EnvGuard::new();
-    env.set("HOME", dir.display().to_string());
+    env.set("HOME", dir.display().to_string()).set("MARSPOT_STATE_DIR", dir.join("state"));
+    week_left_on_default();
     let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    let (a, l, _) = login::pick(AgentKind::Codex, None, None, Want::new(0.5, true), 30, until).unwrap_or_else(|r| panic!("{}", r.message));
+    let (a, l, _) = login::pick(AgentKind::Codex, None, None, Want::new(Credits::Held, 0.5, true), 30, until).unwrap_or_else(|r| panic!("{}", r.message));
     assert_eq!((a.n, a.home.clone()), (0, dir.join(".codex")));
     assert!(l.expires_at().is_some());
     assert!(login::of_label(AgentKind::Codex, &a.label()).is_some(), "found again by its label");
@@ -293,19 +304,56 @@ fn container_codex_default_home_is_an_account() {
 }
 
 /// On the default home, with no numbered accounts, a helper keeps the
-/// stop it asks for.
+/// stop it asks for; one that asks none, its credits held and their
+/// wallet unread, stops at the highest stop, below the end of the week.
+/// Both stops are held ones: the helper's stop watch stops it where its
+/// account's usage has no fresh reading.
 #[test]
 fn container_codex_default_home_keeps_the_helpers_stop() {
     let dir = temp("container-codex-default-stop");
     account(&dir.join(".codex"));
     let mut env = marspot_term::test_env::EnvGuard::new();
-    env.set("HOME", dir.display().to_string());
+    env.set("HOME", dir.display().to_string()).set("MARSPOT_STATE_DIR", dir.join("state"));
+    week_left_on_default();
     let until = || std::time::Instant::now() + std::time::Duration::from_secs(5);
-    let pick = |stop_at| login::pick(AgentKind::Codex, None, None, Want { stop_at, ..Want::new(0.5, true) }, 30, until());
+    let pick = |stop_at| login::pick(AgentKind::Codex, None, None, Want { stop_at, ..Want::new(Credits::Held, 0.5, true) }, 30, until());
     let (a, _, own) = pick(Some(0.6)).unwrap_or_else(|r| panic!("{}", r.message));
-    assert_eq!((a.n, own), (0, Some(0.6)));
+    assert_eq!((a.n, own), (0, HeldStop { at: Some(0.6), held: true }));
     let (_, _, none) = pick(None).unwrap_or_else(|r| panic!("{}", r.message));
-    assert_eq!(none, None);
+    assert_eq!(none, HeldStop { at: Some(marspot_agent::quota::allowance::STOP_MOST), held: true });
+    drop(env);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A container helper whose credits are held, on the default home with
+/// its week used up and credits that would pay: refused, with the hint.
+#[test]
+fn held_container_default_home_spendable_is_refused() {
+    use crate::plugins::usage::for_helpers::credits::fixture;
+    let dir = temp("container-codex-held-default");
+    account(&dir.join(".codex"));
+    let mut env = marspot_term::test_env::EnvGuard::new();
+    env.set("HOME", dir.display().to_string()).set("MARSPOT_STATE_DIR", dir.join("state"));
+    fixture::write(&[fixture::row("Codex", 60, 1.0, &fixture::spendable(60))]);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let e = login::pick(AgentKind::Codex, None, None, Want::new(Credits::Held, 0.5, true), 30, until).err().expect("the default home pays with credits");
+    assert!(e.message.contains("A helper could run on paid credits there (default)") && e.message.contains("Settings"), "{}", e.message);
+    drop(env);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The same for P2, asked for by its number.
+#[test]
+fn held_container_asked_profile_spendable_is_refused() {
+    use crate::plugins::usage::for_helpers::credits::fixture;
+    let dir = temp("container-codex-held-asked");
+    account(&dir.join(".codex-profile-2"));
+    let mut env = marspot_term::test_env::EnvGuard::new();
+    env.set("HOME", dir.display().to_string()).set("MARSPOT_STATE_DIR", dir.join("state"));
+    fixture::write(&[fixture::row("Codex 2", 60, 1.0, &fixture::spendable(60))]);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let e = login::pick(AgentKind::Codex, Some(2), None, Want::new(Credits::Held, 0.5, true), 30, until).err().expect("P2 pays with credits");
+    assert!(e.message.contains("A helper could run on paid credits there (P2)") && e.message.contains("Settings"), "{}", e.message);
     drop(env);
     std::fs::remove_dir_all(&dir).unwrap();
 }

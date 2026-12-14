@@ -157,6 +157,7 @@ mod tests {
                 conv: None,
                 root: None,
                 stop_at: None,
+                held_stop: false,
                 class: None,
                 cwd: None,
                 pane: String::new(),

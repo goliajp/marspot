@@ -38,6 +38,7 @@ use std::time::{Duration, Instant};
 use marspot_peer::control::{AgentKind, ErrorCode, HelperStartArgs, Isolation, Reject};
 
 use super::launch::{self, Account};
+use crate::plugins::usage::for_helpers::credits::Stop;
 use super::table::Helper;
 use super::{Shared, records};
 
@@ -83,7 +84,7 @@ pub(super) struct Ready {
     pub image_there: bool,
     pub account: Account,
     /// The reading of its model it stops at on `account`.
-    pub stop_at: Option<f64>,
+    pub stop_at: Stop,
     login: Option<login::Login>,
     binds: Vec<creds::Bind>,
     /// The working directory's real path.

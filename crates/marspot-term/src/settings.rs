@@ -25,7 +25,6 @@
 //! [`get`] hands out a cheap `Arc` snapshot: on a hot path, one per
 //! frame, not per cell.  [`reload_if_changed`] is the sweep's `stat`.
 
-use std::io::{self, Write};
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock, atomic::{AtomicU8, Ordering}};
 use std::time::SystemTime;
@@ -36,6 +35,7 @@ use values::{fmt_f32, parse_bool, parse_f32, split_kv};
 
 mod agent_allocation;
 mod cc_model;
+mod file;
 pub mod font;
 mod install_consent;
 mod rebalance;
@@ -43,6 +43,7 @@ mod sched_profile;
 mod values;
 
 pub use {agent_allocation::AgentAllocation, cc_model::CcModel, rebalance::Rebalance};
+pub use file::{write, write_credits};
 pub use sched_profile::{SchedCredits, SchedProfile, SchedSettings};
 pub use install_consent::{InstallConsent, InstallConsents, CLIS as INSTALL_CLIS};
 
@@ -374,7 +375,6 @@ const KEYS: &[&str] = &[
     "claudecode.statusline_hook",
     "claude.model",
     "sched.profile",
-    "sched.credits",
     "agents.install.claude",
     "agents.install.codex",
     "agents.install.gemini",
@@ -455,7 +455,8 @@ const HEADER: &str = "\
 ///
 /// Known keys are rewritten **in place**, so a user's comments and
 /// ordering survive a write from the panel.  Keys the file does not
-/// have are appended.
+/// have are appended.  `sched.credits` is left as it is, or absent: only
+/// [`write_credits`] writes it.
 pub fn render(s: &Settings, existing: &str) -> String {
     let mut out = String::with_capacity(existing.len() + 256);
     let mut written: Vec<&str> = Vec::new();
@@ -478,31 +479,11 @@ pub fn render(s: &Settings, existing: &str) -> String {
         }
     }
     for k in KEYS {
-        // an undecided credits line stays absent: only a choice is written
-        if !written.contains(k) && !(*k == "sched.credits" && s.sched.credits == SchedCredits::Undecided) {
+        if !written.contains(k) {
             out.push_str(&format!("{k} = {}\n", value_of(s, k)));
         }
     }
     out
-}
-
-/// Atomic write — `.tmp` + rename, as every other state file does.
-pub fn write(s: &Settings) -> io::Result<()> {
-    let p = path();
-    if let Some(parent) = p.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let existing = std::fs::read_to_string(&p).unwrap_or_default();
-    let body = render(s, &existing);
-    let mut tmp = p.clone();
-    tmp.set_extension("toml.tmp");
-    {
-        let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(body.as_bytes())?;
-        f.sync_all().ok();
-    }
-    std::fs::rename(&tmp, &p)?;
-    Ok(())
 }
 
 #[cfg(test)]
@@ -682,7 +663,7 @@ reclaim.enabled = true
     fn a_fresh_file_explains_itself() {
         let out = render(&Settings::default(), "");
         assert!(out.starts_with("# marspot settings"), "{out}");
-        for k in KEYS.iter().filter(|k| **k != "sched.credits") {
+        for k in KEYS {
             assert!(out.contains(k), "missing {k}:\n{out}");
         }
         assert_eq!(parse(&out), Settings::default());
