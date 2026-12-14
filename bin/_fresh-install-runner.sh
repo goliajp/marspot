@@ -22,6 +22,7 @@ STATE="$FRESH/Library/Application Support/marspot"
 LOG="$FRESH/Library/Logs/Marspot/marspot.log"
 CLAUDE_CONFIG="$FRESH/.claude"
 SETTINGS="$CLAUDE_CONFIG/settings.json"
+TCC_STREAM="$TOOLS/_tcc-stream.sh"
 TCC_PROMPTS="$TOOLS/_tcc-prompts.sh"
 fail=0
 unmeasured=0
@@ -46,6 +47,7 @@ cleanup() {
   trap - EXIT
   # shellcheck disable=SC2046 # pids
   run_stop $(run_pairs "$STATE/sessions")
+  "$TCC_STREAM" drop "$TOOLS/run"
   hdiutil detach "$MNT" -quiet 2>/dev/null
   "$TOOLS/_lsregister.sh" drop "$FRESH" "$REAL" >/dev/null
   rm -rf "${FRESH:?}" "${DMG:?}"
@@ -170,6 +172,9 @@ if [ "$VENDOR" != 1 ]; then
   SEAM=("MARSPOT_DEV_AGENTS_FROM=$FIXTURES" "MARSPOT_STATE_DIR=$STATE")
   LOG="$STATE/logs/marspot.log"
 fi
+# the longest the run can take from here: the question, the installs and
+# what follows them
+tcc_start="$("$TCC_STREAM" start "$TOOLS/run.tcc" $((WAIT + 600)))"
 STARTED="$(date '+%Y-%m-%d %H:%M:%S')"
 env -i HOME="$FRESH" USER="$(id -un)" LOGNAME="$(id -un)" SHELL="$FRESH/pane-shell" \
   PATH=/usr/bin:/bin:/usr/sbin:/sbin TMPDIR="$FRESH/tmp" LANG=en_US.UTF-8 "$EXTRA" ${SEAM[@]+"${SEAM[@]}"} \
@@ -246,14 +251,15 @@ echo "==> what is on screen"
 app_windows | sed 's/^/  /'
 echo "==> system permission requests since $STARTED"
 # the log names the app's copy by its real path, /private/tmp/...
-"$TCC_PROMPTS" "$STARTED" "$(cd "$FRESH" && pwd -P)/" > "$FRESH/prompts" 2>&1
+tcc_end="$("$TCC_STREAM" end "$TOOLS/run.tcc")"
+"$TCC_PROMPTS" "$TOOLS/run.tcc" "$tcc_start" "$tcc_end" "$REAL/" > "$FRESH/prompts" 2>&1
 tcc_rc=$?
 sed '/^requests=/d' "$FRESH/prompts" | sed 's/^/  /'
 tally="$(grep '^requests=' "$FRESH/prompts" || true)"
 prompts="$(sed -n 's/.*prompts=\([0-9]*\).*/\1/p' <<<"$tally")"
 stored="$(sed -n 's/.*stored=\([0-9]*\).*/\1/p' <<<"$tally")"
 prompt_windows | comm -13 "$FRESH/prompt-windows.before" - > "$FRESH/prompt-windows.new"
-echo "  ${tally:-no tally} (unified log, tccd AUTHREQ_*; exit $tcc_rc);" \
+echo "  ${tally:-no tally} (live capture of tccd AUTHREQ_*; exit $tcc_rc);" \
   "$(grep -c . "$FRESH/prompt-windows.new") new system dialogs on screen"
 sed 's/^/  new dialog: /' "$FRESH/prompt-windows.new"
 echo "==> what it did"
@@ -304,7 +310,7 @@ if [[ $prompts =~ ^[0-9]+$ ]] && (( prompts > 1 )); then
   echo "  FAIL  at most one system permission prompt ($prompts asked)"; fail=1
 elif [[ $tcc_rc != 0 || ! $prompts =~ ^[0-9]+$ ]]; then
   echo "  NOT MEASURED  at most one system permission prompt" \
-    "(the log cannot be read, or tccd logged nothing readable: the instrument cannot see)"
+    "(the capture of tccd's log is not whole: the instrument cannot see)"
   unmeasured=1
 elif (( stored > 0 )); then
   echo "  NOT MEASURED  at most one system permission prompt ($prompts asked;" \

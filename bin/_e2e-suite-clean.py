@@ -116,9 +116,9 @@ def snap(d, me):
         own = self_cmd(st, me)
         if own is not None:
             out.append("self_cmd=" + own)
-    if read(d, "probe-dock.log") is not None or read(d, "probe-tcc.ndjson") is not None:
+    if read(d, "probe-dock.log") is not None:
         out.append("dock_live=%d" % bool(dock.tile_lines(read(d, "probe-dock.log"))))
-        out.append("tcc_live=%d" % bool(tcc.tcc_requests(read(d, "probe-tcc.ndjson"))))
+    out += ["tcc_start=" + l for l in (read(d, "tcc-start.txt") or "").splitlines()]
     print("\n".join(out))
 
 
@@ -222,7 +222,7 @@ def check(d, before, lrc, lout, me, most, prefixes):
         left += ["leftover: " + l for l in lout.splitlines()]
     elif lrc != 0:
         unread.append("leftovers: " + (lout.strip() or "exit %d" % lrc))
-    tcc.check(read(d, "tcc.ndjson"), b, under, ours, left, wide, unread)
+    tcc.check(read(d, "tcc.ndjson"), b.get("tcc_start"), read(d, "tcc-end.txt"), under, ours, left, wide, unread)
     info = []
     lsreg.check(read(d, "lsreg.txt"), json.loads(b["lsreg"]) if "lsreg" in b else None, prefixes, kind, left, info, unread)
     lsreg.alive(read(d, "alive.txt"), left, unread)

@@ -45,11 +45,6 @@ echo "$HEADER" >"$T/dead-dock/in/dock.log"
 sed -i '' 's/^dock_live=1/dock_live=0/' "$T/dead-dock/before"
 expect dead-dock 2 "unread: dock log: no tile line in the suite nor in the 24 h probe"
 
-base dead-tcc
-printf '{"count":0,"finished":1}\n' >"$T/dead-tcc/in/tcc.ndjson"
-sed -i '' 's/^tcc_live=1/tcc_live=0/' "$T/dead-tcc/before"
-expect dead-tcc 2 "unread: tcc log: no request in the suite nor in the 24 h probe"
-
 base persistent
 tiles A >"$T/persistent/in/persistent.txt"
 expect persistent 1 "left: persistent tile gone: /Applications/B.app/"
@@ -126,36 +121,35 @@ expect unknown-window-app 2 "window: unknown (lock status at check unread)" \
   "unread: foreground app added, whose cannot be told (window unknown): jp.golia.madpdf /Applications/MadPDF.app"
 
 base tcc
-printf '%s\n%s\n{"count":4,"finished":1}\n' "$TCC_OTHER" "$TCC_OURS" >"$T/tcc/in/tcc.ndjson"
+capture "$TCC_OTHER" "$TCC_OURS" >"$T/tcc/in/tcc.ndjson"
 expect tcc 1 "left: tcc: kTCCServiceAppleEvents $BUILD $OTHER /System/Library"
 
 base tcc-accessing
-printf '%s\n%s\n{"count":4,"finished":1}\n' "$TCC_OTHER" "$TCC_ACCESSING" >"$T/tcc-accessing/in/tcc.ndjson"
+capture "$TCC_OTHER" "$TCC_ACCESSING" >"$T/tcc-accessing/in/tcc.ndjson"
 expect tcc-accessing 1 "left: tcc: kTCCServiceListenEvent $OTHER ${LANDER#/private}"
 
 base listen-preflight
-printf '%s\n%s\n{"count":5,"finished":1}\n' "$TCC_OTHER" "$TCC_LISTEN" >"$T/listen-preflight/in/tcc.ndjson"
-expect listen-preflight 0 "tcc: requests=2 ours=1 listen_event_preflights=1 screen_capture_preflights=0 developer_tool_preflights=0" "info: tcc: kTCCServiceListenEvent $OTHER $BUILD"
+capture "$TCC_OTHER" "$TCC_LISTEN" >"$T/listen-preflight/in/tcc.ndjson"
+expect listen-preflight 0 "tcc: requests=4 ours=1 listen_event_preflights=1 screen_capture_preflights=0 developer_tool_preflights=0" "info: tcc: kTCCServiceListenEvent $OTHER $BUILD"
 
 base listen-prompt
-printf '%s\n%s\n{"count":6,"finished":1}\n' "$TCC_OTHER" "$TCC_LISTEN_PROMPT" >"$T/listen-prompt/in/tcc.ndjson"
+capture "$TCC_OTHER" "$TCC_LISTEN_PROMPT" >"$T/listen-prompt/in/tcc.ndjson"
 expect listen-prompt 1 "left: tcc: kTCCServiceListenEvent $OTHER $BUILD"
 
 base listen-ask
-printf '%s\n%s\n{"count":6,"finished":1}\n' "$TCC_OTHER" "$TCC_LISTEN_ASK" >"$T/listen-ask/in/tcc.ndjson"
+capture "$TCC_OTHER" "$TCC_LISTEN_ASK" >"$T/listen-ask/in/tcc.ndjson"
 expect listen-ask 1 "left: tcc: kTCCServiceListenEvent $OTHER $BUILD"
 
 # a second request under the same msgID (pid.counter wraps) is never folded into a preflight
 base listen-collide
-printf '%s\n%s\n%s\n{"count":8,"finished":1}\n' "$TCC_OTHER" "$TCC_LISTEN" "${TCC_LISTEN_ASK//405.1/403.1}" \
+capture "$TCC_OTHER" "$TCC_LISTEN" "${TCC_LISTEN_ASK//405.1/403.1}" \
   >"$T/listen-collide/in/tcc.ndjson"
 expect listen-collide 1 "left: tcc: kTCCServiceListenEvent $OTHER $BUILD"
 
 # the window server's screen-recording preflight before the shell captures its own window
 base capture-preflight
-ndjson "$(ctx 175.2117 kTCCServiceScreenCapture)" "$(attribution 175.2117 "$OTHER" "$BUILD")" "$(result 175.2117)" \
+capture "$(ndjson "$(ctx 175.2117 kTCCServiceScreenCapture)" "$(attribution 175.2117 "$OTHER" "$BUILD")" "$(result 175.2117)")" \
   >"$T/capture-preflight/in/tcc.ndjson"
-echo '{"count":3,"finished":1}' >>"$T/capture-preflight/in/tcc.ndjson"
 expect capture-preflight 0 "screen_capture_preflights=1" "info: tcc: kTCCServiceScreenCapture $OTHER $BUILD"
 
 # Gatekeeper asks whether a bundle of this run is a developer tool when it first runs a new binary
@@ -165,30 +159,29 @@ devtool() { # msgID, accessing path
     "$(result "$1")"
 }
 base devtool-ours
-{ devtool 274.1 "$LANDER"; echo '{"count":3,"finished":1}'; } >"$T/devtool-ours/in/tcc.ndjson"
+capture "$(devtool 274.1 "$LANDER")" >"$T/devtool-ours/in/tcc.ndjson"
 expect devtool-ours 0 "developer_tool_preflights=1"
 base devtool-elsewhere
-{ devtool 274.2 "$BUILD"; echo '{"count":3,"finished":1}'; } >"$T/devtool-elsewhere/in/tcc.ndjson"
+capture "$(devtool 274.2 "$BUILD")" >"$T/devtool-elsewhere/in/tcc.ndjson"
 expect devtool-elsewhere 1 "left: tcc: kTCCServiceDeveloperTool"
 base devtool-build-tree
-{ devtool 274.3 "$BUILD"; echo '{"count":3,"finished":1}'; } >"$T/devtool-build-tree/in/tcc.ndjson"
+capture "$(devtool 274.3 "$BUILD")" >"$T/devtool-build-tree/in/tcc.ndjson"
 expect devtool-build-tree 0 "developer_tool_preflights=1" -- /Users/u/work/e2e-marspot/
 
 # the same client reuses its msgID for a second preflight seconds later (seen on a runner)
 base listen-reuse
-printf '%s\n%s\n%s\n{"count":8,"finished":1}\n' "$TCC_OTHER" "$TCC_LISTEN" "$TCC_LISTEN" >"$T/listen-reuse/in/tcc.ndjson"
+capture "$TCC_OTHER" "$TCC_LISTEN" "$TCC_LISTEN" >"$T/listen-reuse/in/tcc.ndjson"
 expect listen-reuse 0 "listen_event_preflights=2"
 
 # two requests under one msgID, interleaved: the one left without its own lines still fails
 base listen-interleave
-ndjson "$(ctx 403.1 kTCCServiceListenEvent)" \
+capture "$(ndjson "$(ctx 403.1 kTCCServiceListenEvent)" \
   "AUTHREQ_CTX: msgID=403.1, function=<private>, service=kTCCServiceListenEvent, preflight=no, query=1," \
-  "$(attribution 403.1 "$OTHER" "$BUILD")" "$(result 403.1)" >"$T/listen-interleave/in/tcc.ndjson"
-echo '{"count":4,"finished":1}' >>"$T/listen-interleave/in/tcc.ndjson"
+  "$(attribution 403.1 "$OTHER" "$BUILD")" "$(result 403.1)")" >"$T/listen-interleave/in/tcc.ndjson"
 expect listen-interleave 1 "left: tcc: kTCCServiceListenEvent $OTHER $BUILD"
 
 base prompt-no-id
-printf '%s\n%s\n{"count":3,"finished":1}\n' "$TCC_OTHER" "$(ndjson "AUTHREQ_PROMPTING: service=kTCCServiceCamera")" \
+capture "$TCC_OTHER" "$(ndjson "AUTHREQ_PROMPTING: service=kTCCServiceCamera")" \
   >"$T/prompt-no-id/in/tcc.ndjson"
 expect prompt-no-id 1 "left: tcc: kTCCServiceCamera"
 
@@ -203,13 +196,13 @@ expect unread-ls 2 "unread: lsappinfo: no list of the console login (no Dock in 
 base left-wins
 rm "${T:?}/left-wins/in/tcc.ndjson"
 tiles A B Other >"$T/left-wins/in/persistent.txt"
-expect left-wins 1 "unread: tcc log: log show did not finish"
+expect left-wins 1 "unread: tcc capture: there is none"
 
 # another holder: the machine-wide counts are shown, not judged
 base shared
 printf '%s\n%s\n' "$ME" "$SOMEONE" >"$T/shared/in/status.txt"
 { opened "$APP_URL" 05.996; launch 06.000; remove 07.000; } >>"$T/shared/in/dock.log"
-printf '%s\n%s\n{"count":4,"finished":1}\n' "$TCC_OTHER" "$TCC_OURS" >"$T/shared/in/tcc.ndjson"
+capture "$TCC_OTHER" "$TCC_OURS" >"$T/shared/in/tcc.ndjson"
 expect shared 0 "window: shared-window (holding at check: 5000)" "dock: inserts=2 removal_lines=2" \
   "info: tcc: kTCCServiceAppleEvents $BUILD"
 
@@ -221,7 +214,7 @@ expect shared-log 2 "window: shared-window (1 lock take/release in the window)" 
 base shared-ours
 sed -i '' 's/^others_snap=$/others_snap=5000/' "$T/shared-ours/before"
 printf '%s\n%s\n' "$DOCK" "$MARSPOT" >"$T/shared-ours/in/lsappinfo.txt"
-printf '%s\n%s\n{"count":4,"finished":1}\n' "$TCC_OTHER" "$TCC_ACCESSING" >"$T/shared-ours/in/tcc.ndjson"
+capture "$TCC_OTHER" "$TCC_ACCESSING" >"$T/shared-ours/in/tcc.ndjson"
 expect shared-ours 1 "window: shared-window (holding at snap: 5000)" \
   "left: leftover: BackgroundOnly pid=4242 /tmp/msp-e2e-1-1-lander/Marspot.app" "left: tcc: kTCCServiceListenEvent"
 
@@ -235,12 +228,12 @@ expect shared-tile 1 "window: shared-window (holding at check: 5000)" \
 # no other holder seen but a lock source unread: the machine-wide findings are not judged either way
 base status-unread
 rm "${T:?}/status-unread/in/status.txt"
-printf '%s\n%s\n{"count":4,"finished":1}\n' "$TCC_OTHER" "$TCC_OURS" >"$T/status-unread/in/tcc.ndjson"
+capture "$TCC_OTHER" "$TCC_OURS" >"$T/status-unread/in/tcc.ndjson"
 expect status-unread 2 "window: unknown (lock status at check unread)" "unread: tcc: kTCCServiceAppleEvents"
 
 base log-unread
 rm "${T:?}/log-unread/in/lock.log"
-printf '%s\n%s\n{"count":4,"finished":1}\n' "$TCC_OTHER" "$TCC_OURS" >"$T/log-unread/in/tcc.ndjson"
+capture "$TCC_OTHER" "$TCC_OURS" >"$T/log-unread/in/tcc.ndjson"
 expect log-unread 2 "window: unknown (lock log unread)" "unread: tcc: kTCCServiceAppleEvents"
 
 # our own took line can fall in the snap's second; the log has no pid, so it is told by the command
@@ -255,18 +248,18 @@ expect other-same-second 0 "window: shared-window (1 lock take/release in the wi
 
 base own-mismatch
 printf '1700000000\theavy\t0\ttook\tsh -c something else\t/w\n' >"$T/own-mismatch/in/lock.log"
-printf '%s\n%s\n{"count":4,"finished":1}\n' "$TCC_OTHER" "$TCC_OURS" >"$T/own-mismatch/in/tcc.ndjson"
+capture "$TCC_OTHER" "$TCC_OURS" >"$T/own-mismatch/in/tcc.ndjson"
 expect own-mismatch 2 "our own lock take not found in the lock log" "unread: tcc: kTCCServiceAppleEvents"
 
 base own-too-early
 printf '1699999994\theavy\t0\ttook\tsh -c stopped=; ...\t/w\n' >"$T/own-too-early/in/lock.log"
-printf '%s\n%s\n{"count":4,"finished":1}\n' "$TCC_OTHER" "$TCC_OURS" >"$T/own-too-early/in/tcc.ndjson"
+capture "$TCC_OTHER" "$TCC_OURS" >"$T/own-too-early/in/tcc.ndjson"
 expect own-too-early 2 "our own lock take not found in the lock log" "unread: tcc: kTCCServiceAppleEvents"
 
 base own-unknown
 printf '1700000000\theavy\t0\ttook\tsh -c stopped=; ...\t/w\n' >"$T/own-unknown/in/lock.log"
 rm "${T:?}/own-unknown/in/status.txt"
-printf '%s\n%s\n{"count":4,"finished":1}\n' "$TCC_OTHER" "$TCC_OURS" >"$T/own-unknown/in/tcc.ndjson"
+capture "$TCC_OTHER" "$TCC_OURS" >"$T/own-unknown/in/tcc.ndjson"
 expect own-unknown 2 "1 lock take in the start second, not told apart from ours" "unread: tcc: kTCCServiceAppleEvents"
 
 # snap: the before state, the probes' answer kept for the run, then reused
@@ -277,17 +270,17 @@ cp "$T/clean/in/persistent.txt" "$T/clean/in/recent.txt" "$d/in/"
 probed 37 >"$d/in/probe-start.txt"
 printf '%s\n%s\n' "$ME" "$SOMEONE" >"$d/in/status.txt"
 cp "$T/clean/in/dock.log" "$d/in/probe-dock.log"
-printf '%s\n' "$TCC_OTHER" >"$d/in/probe-tcc.ndjson"
+echo witness=8001 >"$d/in/tcc-start.txt"
 E2E_CLEAN_INPUTS="$d/in" "$ROOT/bin/_e2e-suite-clean.sh" snap "$d/before" --lock-pid 4000 --live "$d/live"
-rm "${d:?}/in/probe-dock.log" "${d:?}/in/probe-tcc.ndjson"
+rm "${d:?}/in/probe-dock.log"
 E2E_CLEAN_INPUTS="$d/in" "$ROOT/bin/_e2e-suite-clean.sh" snap "$d/before2" --lock-pid 4000 --live "$d/live"
 E2E_CLEAN_INPUTS="$d/in" "$ROOT/bin/_e2e-suite-clean.sh" snap "$d/before3" --lock-pid 4000
 ok=1
-for l in fg=1 persistent=2 recent=1 "known=4242:/tmp/msp-e2e-1-1-lander/Marspot.app" others_snap=5000 dock_live=1 tcc_live=1 \
+for l in fg=1 persistent=2 recent=1 "known=4242:/tmp/msp-e2e-1-1-lander/Marspot.app" others_snap=5000 dock_live=1 tcc_start=witness=8001 \
   "self_cmd=sh -c stopped=; ..." probe_dock_pid=726 probe_index=37 "recent_entries=[[\"/Applications/C.app/\", \"com.x.C\", \"C\"]]"; do
   grep -qxF -- "$l" "$d/before" && grep -qxF -- "$l" "$d/before2" || ok=0
 done
-grep -qx 'dock_live=1' "$d/live" && grep -qx 'tcc_live=1' "$d/live" && ! grep -qx 'dock_live=1' "$d/before3" || ok=0
+grep -qx 'dock_live=1' "$d/live" && ! grep -qx 'dock_live=1' "$d/before3" || ok=0
 grep -q '^start_epoch=[0-9]*$' "$d/before" && grep -qxF "fg_paths={\"com.apple.finder\": [\"$FINDER_PATH\", \"$FINDER_PATH/Contents/MacOS/Finder\"]}" "$d/before" || ok=0
 # the Dock probe not run is said, never left out
 rm "${d:?}/in/probe-start.txt"

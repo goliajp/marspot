@@ -3,17 +3,20 @@
 # the runner?  Run inside the host's lock, in the console login session,
 # once before the suite and once after its sandbox was stopped.
 #
-#   snap BEFORE [--lock-pid N] [--live CACHE] [--probe DIR]
-#       first the Dock probe (bin/_dock-probe.sh, built once in DIR): the
-#       index the Dock puts a new tile at, and the Dock's pid, a second
-#       after the Dock logged the probe's tile removed; then the
+#   snap BEFORE [--lock-pid N] [--live CACHE] [--probe DIR] [--tcc-secs N]
+#       first a live capture of tccd's requests (bin/_tcc-stream.sh) is
+#       started into BEFORE.tcc, for N seconds at most (default 1800), and
+#       left running for check to stop; then the Dock probe
+#       (bin/_dock-probe.sh, built once in DIR): the index the Dock puts a
+#       new tile at, and the Dock's pid, a second after the Dock logged the
+#       probe's tile removed; then the
 #       Foreground record count, the Dock's kept and recent tiles, the
 #       marspot records already listed, the bundles LaunchServices has
 #       registered, the other holders of the lock
 #       and this holder's command (N is this suite's holder) and the start
-#       time, written to BEFORE.  Also proves the Dock and tccd log
-#       queries still match anything (24 h back); a positive answer is
-#       kept in CACHE for the rest of the run.
+#       time, written to BEFORE.  Also proves the Dock log query still
+#       matches anything (24 h back); a positive answer is kept in CACHE
+#       for the rest of the run.
 #   check BEFORE RESULT [--suite-rc N] [--lock-pid N] [--probe DIR] [--dock-max N] [--alive FILE] [--known PID:PATH]... PREFIX...
 #       after the suite, with records given up to ten seconds to go:
 #       - the Dock probe, run again, lands where it did before under the
@@ -34,7 +37,9 @@
 #       - lsappinfo lists no marspot executable or bundle that was not
 #         there before (or --known)
 #       - bin/_ls-leftovers.sh finds nothing under the PREFIXes
-#       - tccd logged no request from a marspot build or msp- scratch
+#       - tccd logged no request from a marspot build or msp- scratch in
+#         the capture since snap, quiet preflights aside; the capture counts
+#         as read only with the request made for it at each end whole in it
 #       - LaunchServices has no bundle registered under the PREFIXes, nor
 #         under our other /tmp prefixes (marspot-, msp-e2e) in a window
 #         alone; one registered before the suite (BEFORE has the list) is
@@ -55,7 +60,7 @@
 #
 # E2E_CLEAN_INPUTS=DIR reads saved inputs from DIR instead of the live
 # sources (lsappinfo.txt, probe-start.txt, probe-end.txt, persistent.txt, recent.txt, dock.log,
-# tcc.ndjson, status.txt, lock.log, ps.txt, probe-dock.log, probe-tcc.ndjson, lsreg.txt,
+# tcc.ndjson, status.txt, lock.log, ps.txt, tcc-start.txt, tcc-end.txt, probe-dock.log, lsreg.txt,
 # alive.txt; a missing file is a source that could not be read, alive.txt
 # one that was not asked for).
 set -uo pipefail
@@ -64,7 +69,6 @@ mode=${1:?usage: snap BEFORE ... | check BEFORE RESULT ...}
 before=${2:?before file}
 # with loginwindow's line naming each app launched: whose tile the Dock inserts next
 DOCK_PRED='(process == "Dock" AND subsystem == "com.apple.dock" AND category == "dock-tiles") OR (process == "loginwindow" AND eventMessage CONTAINS "Got App URL")'
-TCC_PRED='process == "tccd" AND eventMessage BEGINSWITH "AUTHREQ_"'
 LOCK_LOG=/Users/Shared/bench-lock.log
 
 # grab NAME CMD...: $w/NAME holds CMD's output, and is absent when CMD failed
@@ -85,8 +89,6 @@ dock_key() {
   return 0
 }
 logwin() { /usr/bin/log show --start "$start" --end "$(date -v+1S '+%Y-%m-%d %H:%M:%S')" "$@"; }
-# empty output is a dead query, which the decision reads as such
-tcc_probe() { /usr/bin/log show --last 24h --style ndjson --predicate "$TCC_PRED" | head -n 200; return 0; }
 # from a few seconds before the snap (LOOKBACK in _e2e-suite-clean.py):
 # our own take is logged just before it
 lock_lines() { /usr/bin/awk -F'\t' -v s="$start_epoch" '$1 >= s - 5' "$LOCK_LOG"; }
@@ -146,14 +148,17 @@ trap 'rm -rf "${w:?}"' EXIT
 lock_pid=""
 live=""
 probe_dir=""
+tcc_secs=1800
 if [[ $mode == snap ]]; then
   shift 2
   while [[ $# -ge 2 ]]; do
-    case $1 in --lock-pid) lock_pid=$2 ;; --live) live=$2 ;; --probe) probe_dir=$2 ;; *) break ;; esac
+    case $1 in --lock-pid) lock_pid=$2 ;; --live) live=$2 ;; --probe) probe_dir=$2 ;; --tcc-secs) tcc_secs=$2 ;; *) break ;; esac
     shift 2
   done
   start_epoch=$(date +%s)
-  # first: the probe's record is gone from the state read after it
+  # before the probe, whose own requests are then in the capture
+  grab tcc-start.txt "$here/_tcc-stream.sh" start "$before.tcc" "$tcc_secs"
+  # first of the state: the probe's record is gone from what is read after it
   grab probe-start.txt start_probe
   grab_state
   # shellcheck source=bin/_lsregister.sh
@@ -161,18 +166,17 @@ if [[ $mode == snap ]]; then
   grab lsreg.txt ls_dump
   grab status.txt /usr/local/bin/bench-lock status
   cached=""
-  if [[ -n $live && -f $live ]] && grep -qx dock_live=1 "$live" && grep -qx tcc_live=1 "$live"; then
+  if [[ -n $live && -f $live ]] && grep -qx dock_live=1 "$live"; then
     cached="$(cat "$live")"
   else
     grab probe-dock.log /usr/bin/log show --last 24h --style compact --predicate "$DOCK_PRED"
-    grab probe-tcc.ndjson tcc_probe
   fi
   { echo "start=$(date -r "$start_epoch" '+%Y-%m-%d %H:%M:%S')"
     echo "start_epoch=$start_epoch"
     /usr/bin/python3 "$here/_e2e-suite-clean.py" snap "$w" "$lock_pid"
     [[ -z $cached ]] || echo "$cached"; } >"$before.tmp" && mv "$before.tmp" "$before"
-  if [[ -n $live && -z $cached ]] && grep -qx dock_live=1 "$before" && grep -qx tcc_live=1 "$before"; then
-    grep -E '^(dock|tcc)_live=' "$before" >"$live.tmp" && mv "$live.tmp" "$live"
+  if [[ -n $live && -z $cached ]] && grep -qx dock_live=1 "$before"; then
+    grep '^dock_live=' "$before" >"$live.tmp" && mv "$live.tmp" "$live"
   fi
   exit 0
 fi
@@ -221,7 +225,8 @@ while :; do
   sleep 1
 done
 # requests are not withdrawn and the lock is read once more: both only at the end
-[[ -z $start ]] || grab tcc.ndjson logwin --style ndjson --predicate "$TCC_PRED"
+grab tcc-end.txt "$here/_tcc-stream.sh" end "$before.tcc"
+grab tcc.ndjson cat "$before.tcc"
 grab_lock
 out="$head$(CLEAN_KNOWN="$known" /usr/bin/python3 "$here/_e2e-suite-clean.py" check "$w" "$before" "$lrc" "$lout" "$lock_pid" "$most" "$@")"
 clean=${out##*clean=}

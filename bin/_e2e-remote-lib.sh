@@ -91,10 +91,11 @@ stop_remote() {
     fi" </dev/null >/dev/null 2>&1 || true
 }
 
-# Stops the processes the suite's sandbox recorded, and only those.
+# Stops the processes the suite's sandbox recorded and its capture of
+# tccd's log, and only those.
 reap_sandbox() {
   ssh "${SSH_CLEANUP[@]}" "$HOST" \
-    "cd ~/$REMOTE_DIR && bin/_bounded.sh 30 bin/kill-sandbox-marspot.sh --state-dir $1" </dev/null || true
+    "cd ~/$REMOTE_DIR && bin/_bounded.sh 30 bin/kill-sandbox-marspot.sh --state-dir $1; bin/_bounded.sh 20 bin/_tcc-stream.sh drop $1.before" </dev/null || true
 }
 
 # A suite's state dir and its scratch (dev_tmp, under the same prefix),
@@ -236,6 +237,9 @@ stopped_from_outside() {
 # suite's holder) and writes STATE_DIR.clean, which the command prints
 # between CLEAN_BEGIN and CLEAN_END, still holding the lock; it then gives
 # 4 when something was left and 5 when that could not be read.
+# The capture of tccd's log that the snapshot starts (bin/_tcc-stream.sh)
+# is stopped and deleted on every way out; a killed hold's ends by itself
+# after $tcc seconds, the longest the hold can last.
 # A stopped run signals the whole remote group, bench-lock and this sh
 # included: bench-lock lets go only once its command returns, so the sh
 # waits for _bounded.sh to stop what runs and still runs the cleanup, but
@@ -244,26 +248,29 @@ stopped_from_outside() {
 # so the cleanup cannot die of SIGPIPE.
 locked_cmd() {
   local sd=$1 lock=$2 run=$3 pre=$4 env=$5 most=$6
+  # beside the suite: the snapshot, the stop, the unregistering and the check
+  local tcc=$((SUITE_TIMEOUT + 480)) drop="bin/_bounded.sh 20 bin/_tcc-stream.sh drop $1.before"
+  [[ $run != bin/_build_then.sh* ]] || tcc=$((tcc + BUILD_TIMEOUT))
   printf '%s' "cd ~/$REMOTE_DIR && sd=$sd && rm -rf \"\${sd:?}\" \"\${sd:?}\".before \"\${sd:?}\".clean \"\${sd:?}\".alive && \
     env MARSPOT_STATE_DIR=$sd$env /usr/local/bin/bench-lock $lock \
     sh -c 'stopped=; trap \"stopped=1; exec >/dev/null 2>&1\" TERM INT HUP; \
     bin/_bounded.sh 30 /usr/bin/python3 bin/_e2e-own-jobs.py --self \$PPID || { [ -n \"\$stopped\" ] && exit 143; exit $OWN_JOB_RC; }; \
     mkdir -p $sd; \
-    bin/_bounded.sh 60 bin/_e2e-suite-clean.sh snap $sd.before --lock-pid \$PPID --live /tmp/msp-e2e-$RUN_ID-live --probe /tmp/msp-e2e-$RUN_ID-dockprobe; \
+    bin/_bounded.sh 60 bin/_e2e-suite-clean.sh snap $sd.before --lock-pid \$PPID --live /tmp/msp-e2e-$RUN_ID-live --probe /tmp/msp-e2e-$RUN_ID-dockprobe --tcc-secs $tcc; \
     if [ -z \"\$stopped\" ]; then $run; rc=\$?; else rc=143; fi; $pre\
     bin/_bounded.sh 30 bin/kill-sandbox-marspot.sh --state-dir $sd 2>$sd.alive || echo kill_rc=\$? >>$sd.alive; \
     bin/_bounded.sh 60 bin/_lsregister.sh drop $sd >/dev/null; \
-    [ -n \"\$stopped\" ] && exit \$rc; \
+    [ -n \"\$stopped\" ] && { $drop; exit \$rc; }; \
     bin/_bounded.sh 150 bin/_e2e-suite-clean.sh check $sd.before $sd.clean --probe /tmp/msp-e2e-$RUN_ID-dockprobe \
       --dock-max $most --suite-rc \$rc --lock-pid \$PPID --alive $sd.alive$KNOWN_ARGS \$HOME/$REMOTE_DIR/ /tmp/msp-e2e-$RUN_ID- >/dev/null; \
-    crc=\$?; echo $CLEAN_BEGIN; cat $sd.clean 2>&1; echo $CLEAN_END; \
+    crc=\$?; $drop; echo $CLEAN_BEGIN; cat $sd.clean 2>&1; echo $CLEAN_END; \
     case \$crc in 0) exit \$rc ;; 1) exit 4 ;; *) exit 5 ;; esac'"
 }
 
-# The run's cached answer of whether the log queries still match anything,
-# and its Dock probe.
+# The run's cached answer of whether the Dock log query still matches
+# anything, its Dock probe, and a capture of tccd's log no hold got to stop.
 drop_run_files() {
-  ssh "${SSH_CLEANUP[@]}" "$HOST" "rm -rf /tmp/msp-e2e-${RUN_ID:?}-live /tmp/msp-e2e-${RUN_ID:?}-dockprobe" </dev/null || true
+  ssh "${SSH_CLEANUP[@]}" "$HOST" "cd ~/$REMOTE_DIR && bin/_bounded.sh 20 bin/_tcc-stream.sh drop /tmp/msp-e2e-${RUN_ID:?}-; rm -rf /tmp/msp-e2e-${RUN_ID:?}-live /tmp/msp-e2e-${RUN_ID:?}-dockprobe" </dev/null || true
 }
 
 # One suite's verdict from suite_rc and left_rc (with left_why): appended

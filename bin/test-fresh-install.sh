@@ -83,7 +83,7 @@ HOLD="+2m"
 rj_begin "$TOOLS"
 rj_ssh "mkdir -p $TOOLS" || { rj_drop; exit 1; }
 scp -q "$DMG" "$HOST:$TOOLS/marspot.dmg" || { rj_drop; exit 1; }
-scp -q "${RJ_TOOLS[@]/#/$BIN/}" "$BIN/_fresh-install-runner.sh" "$BIN/_tcc-prompts.sh" "$HOST:$TOOLS/" \
+scp -q "${RJ_TOOLS[@]/#/$BIN/}" "$BIN/_fresh-install-runner.sh" "$BIN/_tcc-prompts.sh" "$BIN/_tcc-stream.sh" "$BIN/_e2e_tcc.py" "$HOST:$TOOLS/" \
   || { rj_drop; exit 1; }
 
 if ! rj_wait_own "$MAX_WAIT"; then
