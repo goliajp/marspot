@@ -11,11 +11,11 @@ an Xcode installation with both iOS SDKs. From the repository root, build the
 static core and then the Swift package:
 
 ```sh
-studio-build apps/ios/bin/build-core.sh
+apps/ios/bin/build-core.sh
 cd apps/ios
-studio-build xcodebuild -scheme MarspotRemote -destination 'generic/platform=iOS' \
+xcodebuild -scheme MarspotRemote -destination 'generic/platform=iOS' \
   -derivedDataPath Artifacts/xcode-device CODE_SIGNING_ALLOWED=NO build
-studio-build xcodebuild -scheme MarspotRemote -destination 'generic/platform=iOS Simulator' \
+xcodebuild -scheme MarspotRemote -destination 'generic/platform=iOS Simulator' \
   -derivedDataPath Artifacts/xcode-simulator ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
 ```
 
