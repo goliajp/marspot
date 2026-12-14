@@ -20,7 +20,8 @@ fn held(hours: f64) -> Want {
 fn credits_an_unweighed_account_passes_only_where_it_would_not_pay() {
     let dir = TempDir::new("held-on");
     let mut env = EnvGuard::new();
-    env.set("MARSPOT_STATE_DIR", dir.path());
+    env.set("HOME", dir.join("home")).set("MARSPOT_STATE_DIR", dir.path());
+    fixture::install_cli(&dir.join("home/.codex-profile-2"));
     let on = |want: &Want| held_on(Agent::Codex, 2, None, want);
 
     write_feed("Codex 2", 2 * 3600, 0.1, 12.0);
@@ -167,10 +168,12 @@ fn codex_world(tag: &str, profiles: &[u8]) -> (TempDir, EnvGuard) {
     let mut env = EnvGuard::new();
     env.set("HOME", &home).set("MARSPOT_STATE_DIR", dir.join("state"));
     std::fs::create_dir_all(home.join(".codex")).unwrap();
+    fixture::install_cli(&home.join(".codex"));
     for n in profiles {
         let p = home.join(format!(".codex-profile-{n}"));
         std::fs::create_dir_all(&p).unwrap();
         log_in(Agent::Codex, &p, &format!("p{n}"));
+        fixture::install_cli(&p);
     }
     marspot::settings::set_for_thread(marspot::settings::parse(""));
     (dir, env)
@@ -261,4 +264,26 @@ fn held_helper_all_profiles_would_pay_is_refused_with_hint_not_default_home() {
     fixture::write(&[fixture::row("Codex", 60, 0.1, &wallet), fixture::row("Codex 1", 60, 1.0, &wallet), fixture::row("Codex 2", 60, 1.0, &wallet)]);
     let why = refusal(held_pick());
     assert!(why.contains("A helper could run on paid credits there (P1, P2)") && why.contains("Settings"), "{why}");
+}
+
+/// An account whose home has no CLI of codex's own installer (a codex
+/// from brew or npm) is never read by the usage collector: with no
+/// reading of P2, the refusal says marspot cannot read it, never that it
+/// has not been read yet, and how a person lets a helper start there.
+#[test]
+fn held_helper_unpollable_home_says_its_usage_cannot_be_read() {
+    let (dir, _env) = codex_world("held-unpollable", &[2]);
+    let cli = dir.join("home/.codex-profile-2/packages");
+    std::fs::remove_dir_all(&cli).unwrap();
+    fixture::write(&[fixture::row("Codex 1", 60, 0.1, &fixture::spendable(60))]);
+    let r = held_on(Agent::Codex, 2, None, &held(0.5)).expect("an unread account may pay");
+    assert_eq!((r.limit, r.credits), (Limit::Unreadable, true), "{r:?}");
+    let why = refusal(held_pick());
+    assert!(why.contains("marspot cannot read this account's usage") && !why.contains("not been read yet"), "{why}");
+    assert!(why.contains("Marspot cannot read the usage of P2") && why.contains("\"Last resort\" or \"Unlimited\" for \"Codex paid credits\""), "{why}");
+    assert!(why.contains("do not change the setting yourself") && !why.contains("could run on paid credits there"), "{why}");
+
+    fixture::install_cli(&dir.join("home/.codex-profile-2"));
+    let why = refusal(held_pick());
+    assert!(why.contains("it has not been read yet") && why.contains("A helper could run on paid credits there (P2)"), "{why}");
 }

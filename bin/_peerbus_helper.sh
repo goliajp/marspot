@@ -25,7 +25,9 @@ send_once "$P2" "cd $SB/proj && codex"
 RP="$(wait_record "$P2" "" 60)" || fail "the helper's parent in pane $P2 never got an inbox"
 HPARENT="$(cut -f1 <<<"$(wait_name "$P2" '^proj#[1-9][0-9]{3}$' 25)")"
 [[ "$HPARENT" =~ ^proj#[1-9][0-9]{3}$ ]] || fail "pane $P2 does not show a full name: $HPARENT"
-helper() { MARSPOT_STATE_DIR="$MARSPOT_STATE_DIR" "$PEER_BIN" helper "$@"; }
+# the usage feed a real machine would have, read just before each call
+source "$ROOT/bin/_codex-feed.sh"
+helper() { codex_feed_fresh Codex "Codex 1"; MARSPOT_STATE_DIR="$MARSPOT_STATE_DIR" "$PEER_BIN" helper "$@"; }
 helper_field() { python3 -c 'import json,sys; v=json.load(sys.stdin); print(v.get("result",v).get(sys.argv[1], ""))' "$1" 2>/dev/null; }
 HJSON="$(helper start --json --agent codex --parent "$P2" --cwd "$SB/proj" --budget 10 --mode '-c model_reasoning_effort=medium' "Send $HPARENT the text PEERBUS-HELPER-ONE")"
 HSID="$(helper_field id <<<"$HJSON")"; HNAME="$(helper_field name <<<"$HJSON")"
@@ -71,6 +73,7 @@ ok "another session of the helper's class is heard by it"
 
 # Start a second helper through the MCP service while the first one still
 # shares its cwd. Read the returned UUID before choosing a challenge.
+codex_feed_fresh Codex "Codex 1"
 MJSON="$(python3 - "$PEER_BIN" "$P2" "$SB/proj" <<'PYTHON'
 import json, subprocess, sys
 args = {"agent": "codex", "parent": sys.argv[2], "cwd": sys.argv[3],

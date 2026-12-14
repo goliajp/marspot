@@ -17,6 +17,8 @@ pub(in crate::plugins) enum Limit {
     Stale,
     /// The feed gives no reading of the model there.
     Unread,
+    /// Nothing reads its usage: there will be no reading.
+    Unreadable,
     /// The model's quota there is used up.
     UsedUp,
     /// Its login is gone: a person has to log in again.
@@ -36,6 +38,7 @@ impl Limit {
             Limit::Unknown => "refused",
             Limit::Stale => "usage reading too old",
             Limit::Unread => "no reading",
+            Limit::Unreadable => "usage not readable",
             Limit::UsedUp => "quota used up",
             Limit::Login => "login needed",
             Limit::Refused => "refused by the API",

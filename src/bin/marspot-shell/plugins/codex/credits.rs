@@ -190,6 +190,9 @@ pub(super) fn feed_balances(body: &str) -> Option<(i64, Vec<(u8, f64)>)> {
 pub(in crate::plugins) enum Pays {
     /// The feed has no week reading for the account, or none with its time.
     Unread,
+    /// The same, for an account the usage collector never reads: its home
+    /// has no CLI of codex's own installer.
+    Unreadable,
     /// Its week reading is too old to say.
     Stale,
     /// Its week has too little left for the helper, or none.
@@ -240,6 +243,13 @@ pub(in crate::plugins) fn spendable(credits: Option<&json::Value>, now: i64) -> 
     }
 }
 
+/// The row of account `profile` (`Codex`, `Codex N`) in the codex usage
+/// feed `feed`.
+fn row_of(feed: Option<&json::Value>, profile: u8) -> Option<&json::Value> {
+    let name = if profile == 0 { "Codex".to_string() } else { format!("Codex {profile}") };
+    feed?.get("accounts")?.arr().iter().find(|r| r.str_at("name") == Some(name.as_str()))
+}
+
 /// `seconds` as `N min` under an hour, else `N h`.
 fn age(seconds: i64) -> String {
     if seconds < 3600 { format!("{} min", seconds.max(0) / 60) } else { format!("{} h", seconds / 3600) }
@@ -250,12 +260,13 @@ fn age(seconds: i64) -> String {
 /// codex usage feed `body`; None where it would not: its wallet, read
 /// fresh, says it cannot spend, or its week, read fresh, has enough left
 /// for those hours (`need`, never under 5%).  The week's age is the row's
-/// own `collected_at`, never the feed's `generated_at`.
-pub(in crate::plugins) fn would_pay(body: Option<&str>, profile: u8, hours: f64, rate: f64, now: i64) -> Option<(Pays, String)> {
+/// own `collected_at`, never the feed's `generated_at`.  An account the
+/// usage collector does not read (`polled` false) is never read fresh
+/// again, and is said to be so.
+pub(in crate::plugins) fn would_pay(body: Option<&str>, profile: u8, hours: f64, rate: f64, now: i64, polled: bool) -> Option<(Pays, String)> {
     use crate::plugins::claudecode::quota::Room;
     let feed = body.and_then(|b| json::parse(b).ok());
-    let name = if profile == 0 { "Codex".to_string() } else { format!("Codex {profile}") };
-    let row = feed.as_ref().and_then(|v| v.get("accounts")).and_then(|a| a.arr().iter().find(|r| r.str_at("name") == Some(name.as_str())));
+    let row = row_of(feed.as_ref(), profile);
     let credits = row.and_then(|r| r.get("credits"));
     let wallet = spendable(credits, now);
     if wallet == Spendable::No {
@@ -269,8 +280,13 @@ pub(in crate::plugins) fn would_pay(body: Option<&str>, profile: u8, hours: f64,
         _ => None,
     });
     let need = super::stop_paying::need(hours, rate);
+    let fresh = read_at.is_some_and(|at| now - at <= FRESH_S);
     let (pays, why) = match (week, read_at) {
-        (Some(used), Some(at)) if now - at <= FRESH_S && 1.0 - used >= need => return None,
+        (Some(used), Some(_)) if fresh && 1.0 - used >= need => return None,
+        _ if !polled && !(fresh && week.is_some()) => {
+            let why = "marspot cannot read this account's usage: it reads usage only through a Codex CLI that codex's own installer put in the account's home, and this home has none, so paid credits are not ruled out";
+            return Some((Pays::Unreadable, why.to_string()));
+        }
         (Some(_), Some(at)) if now - at > FRESH_S => (Pays::Stale, format!("its last reading is {} old, too old to rule out paid credits", age(now - at))),
         (None, _) | (_, None) => (Pays::Unread, "it has not been read yet, so paid credits are not ruled out".to_string()),
         (Some(used), Some(_)) if used >= SPENT => (Pays::Week, "its week is used up".to_string()),

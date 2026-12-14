@@ -146,9 +146,12 @@ pane_gone() { # sid, seconds
   done
   return 1
 }
+# the usage feed a real machine would have, read just before each start
+source "$ROOT/bin/_codex-feed.sh"
 start_helper() { # agent, budget, task… → the answer's JSON; in $HELPER_CWD when set
   local agent=$1 budget=$2
   shift 2
+  MARSPOT_STATE_DIR="$SD" codex_feed_fresh "Codex 1"
   hc start --json --agent "$agent" --parent "$P1" --cwd "${HELPER_CWD:-$SB/proj}" --budget "$budget" "$@"
 }
 

@@ -60,6 +60,15 @@ fn cli(codex_home: &Path) -> Option<PathBuf> {
     Some(codex_home.join("packages/standalone/current/bin/codex"))
 }
 
+/// Whether a pass asks codex account `profile` (`~/.codex-profile-N`,
+/// `~/.codex` for 0): its home has the CLI [`poll`] asks through.  One
+/// that is not asked never gets a reading.
+pub(super) fn polled(profile: u8) -> bool {
+    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else { return false };
+    let dir = if profile == 0 { home.join(".codex") } else { home.join(format!(".codex-profile-{profile}")) };
+    cli(&dir).is_some()
+}
+
 /// The two answers wanted from one app-server, as whole messages.
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Replies {

@@ -60,12 +60,13 @@ pub(in crate::plugins) fn held_on(agent: Agent, n: u8, model: Option<&str>, want
     }
     let now = unix_now();
     let body = std::fs::read_to_string(marspot::cc_usage::own_codex_feed_path()).ok();
-    let (pays, why) = crate::plugins::codex::would_pay(body.as_deref(), n, want.hours, RHO0, now)?;
+    let (pays, why) = crate::plugins::codex::would_pay(body.as_deref(), n, want.hours, RHO0, now, super::super::codex::polled(n))?;
     let model = feed_model(agent, model);
     let usage = body.as_deref().and_then(marspot::cc_usage::parse_codex);
     let r = recoveries(&codex_accounts(&[n], usage, now), model.as_deref(), now).into_iter().next()?;
     let limit = match pays {
         Pays::Unread => Limit::Unread,
+        Pays::Unreadable => Limit::Unreadable,
         Pays::Stale => Limit::Stale,
         Pays::Week => Limit::UsedUp,
     };
@@ -81,18 +82,31 @@ pub(in crate::plugins) fn held_there_text(agent: &str, model: Option<&str>, r: &
 /// After a refusal: that the work could run on the paid credits of the
 /// marked accounts of `r`, where a person allows it, and that it is
 /// theirs to allow; empty where none is marked.
+///
+/// An account whose usage marspot cannot read is never weighed again, so
+/// it is named apart: a helper starts there only once the person chose.
 pub(in crate::plugins) fn held_text(r: &[Recovery]) -> String {
-    let on: Vec<String> = r.iter().filter(|x| x.credits).map(|x| if x.number == 0 { "default".into() } else { format!("P{}", x.number) }).collect();
-    if on.is_empty() {
-        return String::new();
+    let label = |x: &Recovery| if x.number == 0 { "default".to_string() } else { format!("P{}", x.number) };
+    let names = |blind: bool| r.iter().filter(|x| x.credits && (x.limit == Limit::Unreadable) == blind).map(label).collect::<Vec<_>>();
+    let (on, blind) = (names(false), names(true));
+    let (last, free, row) = (t(Msg::CreditsLast), t(Msg::CreditsFree), t(Msg::CodexSchedCredits));
+    let mut out = String::new();
+    if !on.is_empty() {
+        out += &format!(
+            ". A helper could run on paid credits there ({}), and a helper spends those only after the person has chosen \"{last}\" or \"{free}\" for \"{row}\" in Marspot's Settings; neither is chosen now",
+            on.join(", ")
+        );
     }
-    format!(
-        ". A helper could run on paid credits there ({}), and a helper spends those only after the person has chosen \"{last}\" or \"{free}\" for \"{row}\" in Marspot's Settings; neither is chosen now. That choice is the person's: tell them, and do not change the setting yourself",
-        on.join(", "),
-        last = t(Msg::CreditsLast),
-        free = t(Msg::CreditsFree),
-        row = t(Msg::CodexSchedCredits),
-    )
+    if !blind.is_empty() {
+        out += &format!(
+            ". Marspot cannot read the usage of {}, so it cannot rule out paid credits there, and a helper starts there only after the person has chosen \"{last}\" or \"{free}\" for \"{row}\" in Marspot's Settings; neither is chosen now",
+            blind.join(", ")
+        );
+    }
+    if !out.is_empty() {
+        out += ". That choice is the person's: tell them, and do not change the setting yourself";
+    }
+    out
 }
 
 /// Codex usage feeds for the tests of what a start may do with credits.
@@ -113,6 +127,14 @@ pub(in crate::plugins) mod fixture {
         let status = if used >= 1.0 { "rejected" } else { "allowed" };
         let at = iso_utc(unix_now() - age);
         format!(r#"{{"name":"{name}","status":"{status}","utilization_7d":{used},"reset_7d":99999999999,"collected_at":"{at}","credits":{credits}}}"#)
+    }
+
+    /// A codex home at `dir` with a CLI as codex's own installer lays one
+    /// out, which is what the usage collector reads an account through.
+    pub(in crate::plugins) fn install_cli(dir: &std::path::Path) {
+        let pkg = dir.join("packages/standalone");
+        std::fs::create_dir_all(&pkg).unwrap();
+        std::os::unix::fs::symlink(pkg.join("releases/0.171.0-aarch64-apple-darwin"), pkg.join("current")).unwrap();
     }
 
     /// The feed of `rows`, written now.
