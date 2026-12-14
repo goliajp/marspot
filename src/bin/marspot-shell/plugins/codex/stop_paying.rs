@@ -37,7 +37,7 @@ pub(super) const MOVES_PER_HOUR: usize = 4;
 pub(super) const COOL_DOWN: Duration = Duration::from_secs(10 * 60);
 
 /// A target's week reading must be at most this old.
-pub(super) const FRESH_S: i64 = 30 * 60;
+pub(in crate::plugins) const FRESH_S: i64 = 30 * 60;
 
 /// How long a pane whose ordered move did not start is left alone.
 pub(super) const RETRY_S: i64 = 5 * 60;

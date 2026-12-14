@@ -15,6 +15,7 @@ use super::super::launch::{Account, agent_of, credits_allow};
 use super::{codex_auth, records};
 use crate::plugins::handoff;
 use crate::plugins::usage::for_helpers::{self, Pick, Want};
+use crate::plugins::usage::for_helpers::credits::Stop;
 
 pub(super) use crate::plugins::usage::for_helpers::Login as ClaudeLogin;
 
@@ -100,7 +101,7 @@ fn read(agent: AgentKind, home: &Path, within: Duration) -> Option<Login> {
 /// The account for a helper of `agent` (claude or codex) of `budget_min`
 /// on `model`, its login, and the reading it stops at there, chosen as a
 /// host helper's is by `want`.
-pub(super) fn pick(agent: AgentKind, asked: Option<u8>, model: Option<&str>, want: Want, budget_min: u32, until: Instant) -> Result<(Account, Login, Option<f64>), Reject> {
+pub(super) fn pick(agent: AgentKind, asked: Option<u8>, model: Option<&str>, want: Want, budget_min: u32, until: Instant) -> Result<(Account, Login, Stop), Reject> {
     let name = agent.as_str();
     let mut homes = homes(agent);
     if let Some(n) = asked {
@@ -127,7 +128,7 @@ pub(super) fn pick(agent: AgentKind, asked: Option<u8>, model: Option<&str>, wan
             (a, stop)
         }
         Some(_) => match for_helpers::pick_among(agent_of(agent), homes, model, want) {
-            Pick::Account(a) => (Account { n: a.number, home: a.dir }, a.stop_at),
+            Pick::Account(a) => (Account { n: a.number, home: a.dir }, Stop { at: a.stop_at, held: a.held_stop }),
             Pick::NoAccount(r) => {
                 let what = model.unwrap_or("the default model");
                 let when = for_helpers::recoveries_text(&r);

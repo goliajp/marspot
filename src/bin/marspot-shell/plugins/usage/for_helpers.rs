@@ -50,6 +50,9 @@ pub(in crate::plugins) struct HelperAccount {
     /// The reading of its model it stops at there; `None` where its
     /// model is not weighed by what it can still use.
     pub stop_at: Option<f64>,
+    /// `stop_at` keeps a start whose credits are held off paid credits
+    /// (`credits::Stop::held`).
+    pub held_stop: bool,
     /// What the feed read of it when it was picked.
     pub readings: readings::Readings,
     /// Why it was taken past its default stop, where it was.
@@ -98,7 +101,7 @@ pub(in crate::plugins) fn pick_among(agent: Agent, mut homes: Vec<(u8, PathBuf)>
         return match home {
             Pick::Account(a) => match credits::held_on(agent, a.number, model, &want) {
                 Some(r) => Pick::NoAccount(vec![r]),
-                None => Pick::Account(HelperAccount { stop_at: credits::held_stop(agent, a.number, &want, a.stop_at), ..a }),
+                None => Pick::Account(held(agent, &want, a)),
             },
             home @ Pick::NoAccount(_) => home,
         };
@@ -150,8 +153,14 @@ pub(in crate::plugins) fn pick_among(agent: Agent, mut homes: Vec<(u8, PathBuf)>
             r.extend(paying);
             Pick::NoAccount(r)
         }
-        Pick::Account(a) => Pick::Account(HelperAccount { stop_at: credits::held_stop(agent, a.number, &want, a.stop_at), ..a }),
+        Pick::Account(a) => Pick::Account(held(agent, &want, a)),
     }
+}
+
+/// Account `a` with the stop it runs to on held credits.
+fn held(agent: Agent, want: &Want, a: HelperAccount) -> HelperAccount {
+    let stop = credits::held_stop(agent, a.number, want, a.stop_at);
+    HelperAccount { stop_at: stop.at, held_stop: stop.held, ..a }
 }
 
 /// The pick among `homes` by what `accounts` says and what the core

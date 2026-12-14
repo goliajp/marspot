@@ -250,6 +250,16 @@ fn row_of(feed: Option<&json::Value>, profile: u8) -> Option<&json::Value> {
     feed?.get("accounts")?.arr().iter().find(|r| r.str_at("name") == Some(name.as_str()))
 }
 
+/// When account `profile`'s week was last read, by its own row of the
+/// codex usage feed `body`: its `as_of_7d`, else its `collected_at`;
+/// None where the feed has no such row or the row says neither.
+pub(in crate::plugins) fn week_read_at(body: &str, profile: u8) -> Option<i64> {
+    let feed = json::parse(body).ok();
+    let row = row_of(feed.as_ref(), profile)?;
+    let at = |k: &str| row.str_at(k).and_then(|t| marspot::cc_usage::parse_iso_utc(t.to_string()));
+    at("as_of_7d").or_else(|| at("collected_at"))
+}
+
 /// What account `profile`'s wallet in the codex usage feed `body` says
 /// of spending at `now`.
 pub(in crate::plugins) fn wallet(body: Option<&str>, profile: u8, now: i64) -> Spendable {

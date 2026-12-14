@@ -63,11 +63,11 @@ fn container_helper_gets_the_stop_a_host_helper_would() {
     let plain = "claude-opus-4-7";
     let pick = |asked, stop_at| login::pick(AgentKind::Claude, asked, Some(plain), Want { stop_at, ..Want::new(Credits::Held, 0.5, true) }, 30, until());
     let (_, _, planned) = pick(None, None).unwrap_or_else(|r| panic!("{}", r.message));
-    assert!(planned.is_some_and(|s| s > 0.0 && s <= 0.95), "{planned:?}");
+    assert!(planned.at.is_some_and(|s| s > 0.0 && s <= 0.95) && !planned.held, "{planned:?}");
     let (_, _, own) = pick(None, Some(0.6)).unwrap_or_else(|r| panic!("{}", r.message));
-    assert_eq!(own, Some(0.6));
+    assert_eq!(own.at, Some(0.6));
     let (a, _, on_named) = pick(Some(2), Some(0.6)).unwrap_or_else(|r| panic!("{}", r.message));
-    assert_eq!((a.n, on_named), (2, Some(0.6)));
+    assert_eq!((a.n, on_named.at), (2, Some(0.6)));
     let (_, _, none) = pick(Some(2), None).unwrap_or_else(|r| panic!("{}", r.message));
-    assert_eq!(none, None);
+    assert_eq!(none.at, None);
 }

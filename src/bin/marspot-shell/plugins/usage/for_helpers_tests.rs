@@ -63,6 +63,7 @@ fn helpers_go_where_the_allocation_has_a_gap_and_get_its_config_dir() {
         dir: PathBuf::from("/h/.claude-profile-3"),
         env: vec![("CLAUDE_CONFIG_DIR", "/h/.claude-profile-3".to_string())],
         stop_at: None,
+        held_stop: false,
         readings: super::readings::Readings { cap: None, week: Some(0.5) },
         past_stop: None,
     };

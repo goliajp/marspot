@@ -10,6 +10,7 @@ use super::super::table::Event;
 use super::super::tests::{shared_at, temp};
 use super::tests::{boxed, written};
 use crate::plugins::usage::for_helpers::{Credits, Want};
+use crate::plugins::usage::for_helpers::credits::Stop as HeldStop;
 use super::*;
 
 const ACCESS_SIG: &str = "ACCESS-SIG-0123";
@@ -305,6 +306,8 @@ fn container_codex_default_home_is_an_account() {
 /// On the default home, with no numbered accounts, a helper keeps the
 /// stop it asks for; one that asks none, its credits held and their
 /// wallet unread, stops at the highest stop, below the end of the week.
+/// Both stops are held ones: the helper's stop watch stops it where its
+/// account's usage has no fresh reading.
 #[test]
 fn container_codex_default_home_keeps_the_helpers_stop() {
     let dir = temp("container-codex-default-stop");
@@ -315,9 +318,9 @@ fn container_codex_default_home_keeps_the_helpers_stop() {
     let until = || std::time::Instant::now() + std::time::Duration::from_secs(5);
     let pick = |stop_at| login::pick(AgentKind::Codex, None, None, Want { stop_at, ..Want::new(Credits::Held, 0.5, true) }, 30, until());
     let (a, _, own) = pick(Some(0.6)).unwrap_or_else(|r| panic!("{}", r.message));
-    assert_eq!((a.n, own), (0, Some(0.6)));
+    assert_eq!((a.n, own), (0, HeldStop { at: Some(0.6), held: true }));
     let (_, _, none) = pick(None).unwrap_or_else(|r| panic!("{}", r.message));
-    assert_eq!(none, Some(marspot_agent::quota::allowance::STOP_MOST));
+    assert_eq!(none, HeldStop { at: Some(marspot_agent::quota::allowance::STOP_MOST), held: true });
     drop(env);
     std::fs::remove_dir_all(&dir).unwrap();
 }

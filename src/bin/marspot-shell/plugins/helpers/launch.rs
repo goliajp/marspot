@@ -17,6 +17,7 @@ use crate::plugins::pty_command::quotable;
 use crate::plugins::claudecode::quota::helper_pick::{self, Pool};
 use crate::plugins::claudecode::rooms::unix_now;
 use crate::plugins::usage::for_helpers::{self, Credits, Pick, Want};
+use crate::plugins::usage::for_helpers::credits::Stop;
 
 #[path = "parent_class.rs"]
 pub(super) mod parent_class;
@@ -49,10 +50,11 @@ impl Account {
 /// The account a helper runs on: `asked` when given, else the one the
 /// allocation's rule for helpers picks for `model`, for work as `want`
 /// says; with the reading of the model it stops at there, where it is
-/// weighed, and why it went past its default stop, where it did.
+/// weighed (held where it keeps held credits from paying), and why it
+/// went past its default stop, where it did.
 /// Reads profiles and usage feeds from disk: not for the shell's main
 /// loop.
-pub(super) fn pick_account(agent: AgentKind, asked: Option<u8>, model: Option<&str>, want: Want) -> Result<(Account, Option<f64>, Option<String>), Reject> {
+pub(super) fn pick_account(agent: AgentKind, asked: Option<u8>, model: Option<&str>, want: Want) -> Result<(Account, Stop, Option<String>), Reject> {
     if let Some(n) = asked {
         let a = named_account(agent, n)?;
         credits_allow(agent, &a, model, &want)?;
@@ -60,7 +62,7 @@ pub(super) fn pick_account(agent: AgentKind, asked: Option<u8>, model: Option<&s
         return Ok((a, stop, None));
     }
     match for_helpers::pick_account(agent_of(agent), model, want) {
-        Pick::Account(a) => Ok((Account { n: a.number, home: a.dir }, a.stop_at, a.past_stop)),
+        Pick::Account(a) => Ok((Account { n: a.number, home: a.dir }, Stop { at: a.stop_at, held: a.held_stop }, a.past_stop)),
         Pick::NoAccount(r) => Err(Reject::new(ErrorCode::NoAccount, for_helpers::no_account_text(agent.as_str(), model, &r))),
     }
 }
@@ -382,7 +384,7 @@ mod default_model_tests {
         env.set("HOME", dir.path()).set("MARSPOT_STATE_DIR", dir.join("state"));
         let stop = |asked, credits, stop_at| {
             let want = Want { stop_at, ..Want::new(credits, 0.5, false) };
-            pick_account(AgentKind::Codex, asked, None, want).map(|(a, s, _)| (a.n, s)).map_err(|r| r.message)
+            pick_account(AgentKind::Codex, asked, None, want).map(|(a, s, _)| (a.n, s.at)).map_err(|r| r.message)
         };
         let off = format!(r#"{{"enabled":false,"balance":12,"spend":"auto","observed_at":{}}}"#, unix_now() - 60);
 

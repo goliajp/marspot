@@ -49,7 +49,7 @@ pub(in crate::plugins) fn account(agent: Agent, number: u8, dir: PathBuf) -> Hel
         Some(d) if !default => vec![(var, d.to_string())],
         _ => Vec::new(),
     };
-    HelperAccount { number, dir, env, stop_at: None, readings: Default::default(), past_stop: None }
+    HelperAccount { number, dir, env, stop_at: None, held_stop: false, readings: Default::default(), past_stop: None }
 }
 
 /// No profile of `agent` exists: its own default home, which is where
@@ -60,7 +60,7 @@ pub(super) fn default_home(agent: Agent) -> Pick {
         Agent::Codex => std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(".codex"),
         Agent::Gemini | Agent::Kimi => return Pick::NoAccount(Vec::new()),
     };
-    Pick::Account(HelperAccount { number: 0, dir, env: Vec::new(), stop_at: None, readings: Default::default(), past_stop: None })
+    Pick::Account(HelperAccount { number: 0, dir, env: Vec::new(), stop_at: None, held_stop: false, readings: Default::default(), past_stop: None })
 }
 
 static GEMINI_NEXT: AtomicUsize = AtomicUsize::new(0);

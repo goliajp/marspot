@@ -8,8 +8,8 @@ use marspot::ui::strings::{Msg, t};
 
 use super::{Limit, Recovery, Want, codex, codex_accounts, feed_model, recoveries, recoveries_text};
 use crate::plugins::allocation::RHO0;
-use marspot_agent::quota::allowance::STOP_MOST;
-use crate::plugins::codex::{Pays, Spendable};
+use marspot_agent::quota::allowance::{STOP_MOST, reading};
+use crate::plugins::codex::{FRESH_S, Pays, Spendable};
 use crate::plugins::claudecode::rooms::unix_now;
 use crate::plugins::handoff::Agent;
 
@@ -86,21 +86,52 @@ fn limit_of(pays: Pays) -> Limit {
     }
 }
 
+/// The stop a piece of work runs to, and whether held credits set it.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(in crate::plugins) struct Stop {
+    pub at: Option<f64>,
+    /// It keeps a start whose credits are held off paid credits: a
+    /// watched helper with it is stopped where its account's usage has
+    /// no fresh reading ([`held_reading`]).
+    pub held: bool,
+}
+
 /// The stop work as `want` says runs to on account `n` of `agent`, where
 /// it would otherwise run to `stop`.  A start whose credits are held
 /// that passed on the week it has left can still use that week up and
 /// go on to paid credits, so it stops below the end of the week: at
 /// [`STOP_MOST`], or the stop asked where that is lower.  Only a wallet
 /// read fresh that cannot pay leaves it as it is.
-pub(in crate::plugins) fn held_stop(agent: Agent, n: u8, want: &Want, stop: Option<f64>) -> Option<f64> {
+pub(in crate::plugins) fn held_stop(agent: Agent, n: u8, want: &Want, stop: Option<f64>) -> Stop {
     if agent != Agent::Codex || want.credits != Credits::Held {
-        return stop;
+        return Stop { at: stop, held: false };
     }
     let body = std::fs::read_to_string(marspot::cc_usage::own_codex_feed_path()).ok();
     if crate::plugins::codex::wallet(body.as_deref(), n, unix_now()) == Spendable::No {
-        return stop;
+        return Stop { at: stop, held: false };
     }
-    Some(stop.map_or(STOP_MOST, |s| s.min(STOP_MOST)))
+    Stop { at: Some(stop.map_or(STOP_MOST, |s| s.min(STOP_MOST))), held: true }
+}
+
+/// The reading of `model` on Codex account `n` at `now` that a held stop
+/// is compared with.  Its age is the row's own week reading
+/// (`as_of_7d`, else `collected_at`), never the feed's `generated_at`,
+/// which moves on while the account's polls fail and keep the last
+/// numbers.  Err says why there is no reading fresher than [`FRESH_S`].
+pub(in crate::plugins) fn held_reading(n: u8, model: &str, now: i64) -> Result<f64, String> {
+    let label = if n == 0 { "default".to_string() } else { format!("P{n}") };
+    let Ok(body) = std::fs::read_to_string(marspot::cc_usage::own_codex_feed_path()) else {
+        return Err("marspot has no Codex usage feed to read".to_string());
+    };
+    let Some(at) = crate::plugins::codex::week_read_at(&body, n) else {
+        return Err(format!("the Codex usage feed has no reading of account {label}"));
+    };
+    if now - at > FRESH_S {
+        return Err(format!("the last reading of account {label} is {} min old, more than {} min", (now - at) / 60, FRESH_S / 60));
+    }
+    let model = feed_model(Agent::Codex, Some(model));
+    let room = codex_accounts(&[n], marspot::cc_usage::parse_codex(&body), now).rooms.into_iter().next().map(|(_, r)| r);
+    room.and_then(|r| reading(&r, model.as_deref(), 1.0)).ok_or_else(|| format!("the reading of account {label} has no figure for its week"))
 }
 
 /// Why account `r`, asked for by its number, is refused.
