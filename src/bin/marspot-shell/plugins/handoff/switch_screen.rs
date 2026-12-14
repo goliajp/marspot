@@ -86,7 +86,7 @@ pub(super) fn claude_start<'a>(
 pub(super) fn arm_claude(op: PtyOp, start: HandoffStart, copy: Option<CopyTrace>) -> PtyOp {
     let mut op = claudecode::arm_handoff(op, start, copy.clone());
     if let Some(copy) = copy {
-        let at = op.index_of("record_target").unwrap_or(op.steps.len());
+        let at = op.index_of("record_target").expect("the handoff op has a record_target step");
         op.steps.splice(at..at, copy_found(copy));
     }
     op
@@ -136,7 +136,8 @@ pub(super) fn follow_copy(
     copy: Option<&CopyTrace>,
     config: &Path,
 ) -> Option<String> {
-    let id = copy?.copied()?;
+    // `copy_found` did the looking, off the main loop
+    let id = copy?.found()?;
     let path = super::super::history::claude_transcript(config, &id)?;
     let offset = std::fs::metadata(&path).map(|m| m.len()).ok()?;
     next.set(

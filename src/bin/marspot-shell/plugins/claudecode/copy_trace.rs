@@ -170,15 +170,10 @@ impl CopyTrace {
         false
     }
 
-    /// The copy's session id, its transcript's name: looked for as
-    /// [`Self::taken`] does, since a pane that drew at once after the
-    /// Enter never had the trace asked.
-    pub(in crate::plugins) fn copied(&self) -> Option<String> {
-        if !self.taken() {
-            return None;
-        }
+    /// The copy's session id when a look already found it; reads nothing.
+    pub(in crate::plugins) fn found(&self) -> Option<String> {
         let seen = self.seen.lock().unwrap();
-        let name = seen.as_ref()?.copy.as_ref()?;
+        let name = seen.as_ref().filter(|s| s.found)?.copy.as_ref()?;
         Path::new(name).file_stem()?.to_str().map(str::to_string)
     }
 
