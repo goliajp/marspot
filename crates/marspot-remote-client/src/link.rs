@@ -7,6 +7,7 @@
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 use grpcx::{Metadata, Method, RpcError, RpcKind, StreamChannel, StreamRx, StreamTx};
 use grpcx_crypto::{CertRejected, TlsConfig};
@@ -55,6 +56,12 @@ pub type CertCheck = unsafe extern "C" fn(
 ) -> u32;
 
 const REASON_CAP: usize = 512;
+
+/// How long the studio may be silent before the link counts as lost.  It
+/// pings a device it heard nothing from every 20 seconds, so this is two
+/// pings missed.  A phone that lost its network gets no error from it:
+/// without this the app would show a dead connection as connected.
+const SILENT_AFTER: Duration = Duration::from_secs(45);
 
 pub(crate) struct HostCheck {
     check: CertCheck,
@@ -178,12 +185,17 @@ impl Link {
 
     /// The next data message, answering the relay's pings on the way.
     pub fn receive(&self) -> Result<Vec<u8>, (LinkEnd, String)> {
+        self.receive_within(SILENT_AFTER)
+    }
+
+    fn receive_within(&self, silent_after: Duration) -> Result<Vec<u8>, (LinkEnd, String)> {
         let (tx, rx) = self.call.get().ok_or((LinkEnd::Transport, "the link is not connected".into()))?;
         loop {
-            let message = match rx.blocking_recv() {
-                Ok(Some(m)) => m,
-                Ok(None) => return Err((LinkEnd::Ended, "the relay ended the call".into())),
-                Err(e) => return Err(self.ending(&e)),
+            let message = match grpcx_rt::block_on(grpcx_rt::timeout(silent_after, rx.recv())) {
+                Ok(Ok(Some(m))) => m,
+                Ok(Ok(None)) => return Err((LinkEnd::Ended, "the relay ended the call".into())),
+                Ok(Err(e)) => return Err(self.ending(&e)),
+                Err(_) => return Err((LinkEnd::Transport, format!("nothing heard for {} s", silent_after.as_secs()))),
             };
             let Some((&kind, body)) = message.split_first() else { continue };
             match kind {
@@ -248,6 +260,32 @@ mod tests {
 
     fn status(message: &str) -> RpcError {
         RpcError::Status(Status { code: StatusCode::Unavailable, message: message.into() })
+    }
+
+    unsafe extern "C" fn unasked(
+        _: *mut c_void,
+        _: *const *const u8,
+        _: *const usize,
+        _: usize,
+        _: *const u8,
+        _: usize,
+        _: *mut u8,
+        _: usize,
+        _: *mut usize,
+    ) -> u32 {
+        1
+    }
+
+    #[test]
+    fn a_silent_peer_ends_the_receive_as_retryable() {
+        let silent = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let link = Link::new(HostCheck::new(unasked, std::ptr::null_mut()));
+        link.connect(&silent.local_addr().unwrap().to_string(), &[0; rp::ROUTE_LEN]).unwrap();
+        // the connection itself gives up only after ten seconds
+        let started = std::time::Instant::now();
+        let (end, why) = link.receive_within(Duration::from_secs(1)).unwrap_err();
+        assert_eq!((end, why.as_str()), (LinkEnd::Transport, "nothing heard for 1 s"));
+        assert!(end.retryable() && started.elapsed() < Duration::from_secs(5));
     }
 
     #[test]
