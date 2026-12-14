@@ -207,7 +207,7 @@ impl Row {
             },
             Row::SchedCredits => Control::Segmented {
                 options: CREDITS_LABELS,
-                chosen: CREDITS_CHOICES.iter().position(|c| *c == s.sched.credits.in_force()).unwrap_or(usize::MAX),
+                chosen: CREDITS_CHOICES.iter().position(|c| *c == s.sched.credits).unwrap_or(usize::MAX),
             },
             Row::InstallCli(i) => Control::Segmented {
                 options: CONSENT_LABELS,
@@ -287,6 +287,14 @@ impl Row {
             Row::InstallCli(i) => *next.install_consent.0.get_mut(i)? = *CONSENT_CHOICES.get(seg)?,
         }
         (next != *s).then_some(next)
+    }
+
+    /// Write `next`, what a click on this row gave, to the settings file.
+    pub fn save(self, next: &Settings) -> std::io::Result<()> {
+        match self {
+            Row::SchedCredits => crate::settings::write_credits(next.sched.credits),
+            _ => crate::settings::write(next),
+        }
     }
 }
 

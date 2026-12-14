@@ -16,10 +16,14 @@
 //! reads as `off`.  The valuation itself runs and is logged either way.
 //!
 //! `sched.credits` says when a Codex account's paid credits may be
-//! spent: `last` only when no other account has plan allowance left;
-//! `hold` never; `free` without limit.  A missing line, or a word that
-//! names none of them, is `undecided` and acts as `last`; it stays
-//! apart from a written `last` only so that a rewrite adds no line.
+//! spent: `last-chosen` only when no other account has plan allowance
+//! left; `hold` never; `free` without limit.  A missing line, a bare
+//! `last` or any other word is undecided: helpers spend no credits, and a
+//! pane on an account spending them is moved off it as under
+//! `last-chosen`.  `last` is no choice because builds up to 0.25.0 wrote
+//! it as the default into every file they rewrote; those builds read
+//! `last-chosen` as their `last`, and a rewrite by one turns it back into
+//! undecided.  Only [`super::write_credits`] writes the line.
 //!
 //! Two words steer the ladder by which the planner goes live, both
 //! written by hand and kept as written:
@@ -84,35 +88,29 @@ impl SchedCredits {
     fn parse(v: &str) -> Self {
         match v.to_ascii_lowercase().as_str() {
             "hold" => Self::Hold,
-            "last" => Self::Last,
+            "last-chosen" => Self::Last,
             "free" => Self::Free,
             _ => Self::Undecided,
         }
     }
 
-    /// The choice that acts: `last` where none was made.
-    pub fn in_force(self) -> Self {
-        match self {
-            Self::Undecided => Self::Last,
-            c => c,
-        }
-    }
-
-    /// New work may be placed on an account because of its credits.
+    /// New work may be placed on an account because of its credits: only
+    /// a person's choice allows it.
     pub fn places_on_credits(self) -> bool {
-        matches!(self.in_force(), Self::Last | Self::Free)
+        matches!(self, Self::Last | Self::Free)
     }
 
     /// A running pane on a paying account is moved onto plan allowance.
     pub fn moves_off_paying(self) -> bool {
-        self.in_force() == Self::Last
+        matches!(self, Self::Undecided | Self::Last)
     }
 
+    /// The word on its line in the file.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Undecided => "undecided",
             Self::Hold => "hold",
-            Self::Last => "last",
+            Self::Last => "last-chosen",
             Self::Free => "free",
         }
     }
@@ -155,12 +153,18 @@ impl SchedSettings {
             self.codex
         }
     }
+
+    /// A refused pane may be moved to an account that would spend paid
+    /// credits on it: where credits were chosen, or the person turned
+    /// every planned move on.
+    pub fn refusal_moves_may_pay(&self) -> bool {
+        self.codex_explicit || self.credits.places_on_credits()
+    }
 }
 
 pub(super) fn value_of(s: &Settings, key: &str) -> Option<String> {
     match key {
         "sched.profile" => Some(s.sched.profile.as_str().to_string()),
-        "sched.credits" => Some(s.sched.credits.as_str().to_string()),
         "codex.allocation" => Some(s.sched.codex.as_str().to_string()),
         "sched.value_moves" => Some(s.sched.value_moves.as_str().to_string()),
         _ => None,
@@ -224,7 +228,7 @@ fn bounded(v: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::super::*;
-    use super::{SchedCredits, SchedProfile, SchedSettings};
+    use super::{SchedCredits, SchedProfile};
 
     #[test]
     fn sched_profile_reads_and_writes_back_and_an_unknown_word_is_steady() {
@@ -253,28 +257,59 @@ mod tests {
         assert_eq!(SchedProfile::Full.next(), SchedProfile::Steady);
     }
 
+    /// Only a word nothing ever wrote as a default is a choice; every
+    /// line is kept as written by a rewrite.
     #[test]
-    fn sched_credits_reads_and_writes_back_and_an_unknown_word_is_undecided() {
-        assert_eq!(Settings::default().sched.credits, SchedCredits::Undecided);
-        assert_eq!(parse("").sched.credits, SchedCredits::Undecided, "a missing line is undecided");
-        for (word, want) in [("hold", SchedCredits::Hold), ("Free", SchedCredits::Free), ("last", SchedCredits::Last), ("never", SchedCredits::Undecided), ("undecided", SchedCredits::Undecided)] {
+    fn sched_credits_is_undecided_until_a_person_chose() {
+        use SchedCredits::{Free, Hold, Last, Undecided};
+        assert_eq!(parse("").sched.credits, Undecided, "a missing line");
+        for (word, want) in [("hold", Hold), ("Free", Free), ("last-chosen", Last), ("last", Undecided), ("LAST", Undecided), ("never", Undecided), ("undecided", Undecided)] {
             let body = format!("sched.credits = {word}\n");
             let s = parse(&body);
             assert_eq!(s.sched.credits, want, "{word:?}");
             assert!(s.sched.overrides.is_empty(), "not a numeric override");
-            assert_eq!(parse(&render(&s, &body)).sched.credits, want, "{word:?} after a rewrite");
+            let out = render(&s, &body);
+            assert!(out.starts_with(&body), "{word:?} is left as written: {out}");
+            assert_eq!(out.matches("sched.credits").count(), 1);
         }
-        assert_eq!(value_of(&parse("sched.credits = hold\n"), "sched.credits"), "hold");
-        assert!(!render(&Settings::default(), "").contains("sched.credits"), "a write adds no credits line until one is chosen");
-        assert!(!render(&Settings::default(), "reclaim.enabled = true\n").contains("sched.credits"));
-        let chosen = Settings { sched: SchedSettings { credits: SchedCredits::Hold, ..SchedSettings::default() }, ..Settings::default() };
-        assert!(render(&chosen, "").contains("sched.credits = hold\n"), "a choice is written");
-        let places: Vec<bool> = [SchedCredits::Undecided, SchedCredits::Hold, SchedCredits::Last, SchedCredits::Free].map(SchedCredits::places_on_credits).into();
-        assert_eq!(places, [true, false, true, true], "undecided places work on credits as last does; hold never");
-        let moves: Vec<bool> = [SchedCredits::Undecided, SchedCredits::Hold, SchedCredits::Last, SchedCredits::Free].map(SchedCredits::moves_off_paying).into();
-        assert_eq!(moves, [true, false, true, false], "undecided moves running panes as last does");
-        let acts: Vec<SchedCredits> = [SchedCredits::Undecided, SchedCredits::Hold, SchedCredits::Last, SchedCredits::Free].map(SchedCredits::in_force).into();
-        assert_eq!(acts, [SchedCredits::Last, SchedCredits::Hold, SchedCredits::Last, SchedCredits::Free], "a written choice is kept");
+        assert!(!render(&Settings::default(), "").contains("sched.credits"), "a write adds no credits line");
+        for c in [Hold, Last, Free] {
+            assert_eq!(parse(&format!("sched.credits = {}\n", c.as_str())).sched.credits, c);
+        }
+        assert_eq!([Undecided, Hold, Last, Free].map(SchedCredits::places_on_credits), [false, false, true, true]);
+        assert_eq!([Undecided, Hold, Last, Free].map(SchedCredits::moves_off_paying), [true, false, true, false]);
+    }
+
+    /// A 0.25.0 build reads `hold` and `free` as they are and anything
+    /// else as `last`, and writes what it read: a choice that passed
+    /// through one is kept or falls back to undecided, never to another
+    /// choice.
+    #[test]
+    fn a_credits_choice_rewritten_by_0_25_0_never_turns_into_spending() {
+        use SchedCredits::{Free, Hold, Last, Undecided};
+        let older = |word: &str| match word {
+            "hold" => "hold",
+            "free" => "free",
+            _ => "last",
+        };
+        for (chosen, want) in [(Undecided, Undecided), (Hold, Hold), (Last, Undecided), (Free, Free)] {
+            let back = parse(&format!("sched.credits = {}\n", older(chosen.as_str())));
+            assert_eq!(back.sched.credits, want, "{chosen:?}");
+        }
+    }
+
+    #[test]
+    fn a_refusal_move_may_pay_only_where_a_person_chose() {
+        for (body, want) in [
+            ("", false),
+            ("sched.credits = last\n", false),
+            ("sched.credits = hold\n", false),
+            ("codex.allocation = live\n", true),
+            ("sched.credits = last-chosen\n", true),
+            ("sched.credits = free\n", true),
+        ] {
+            assert_eq!(parse(body).sched.refusal_moves_may_pay(), want, "{body:?}");
+        }
     }
 
     /// Defaults act on a confirmed refusal, while an explicit choice

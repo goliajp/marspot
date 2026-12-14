@@ -304,7 +304,7 @@ impl CoreApp {
         // keep showing what the file says, not what the click asked
         // for — a control that lies about having saved is worse than
         // one that does not move.
-        match marspot::settings::write(&next) {
+        match row.save(&next) {
             Ok(()) => {
                 marspot::settings::reload_if_changed();
                 lx_event!(
