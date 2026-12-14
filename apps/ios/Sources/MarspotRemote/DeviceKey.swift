@@ -67,14 +67,11 @@ public struct DeviceKey: DeviceSigner {
     }
 
     func sign(_ challenge: Data) async throws -> Data {
-        // the Secure Enclave can block on the biometric prompt
-        let signing = Task.detached {
-            try Task.checkCancellation()
-            let context = LAContext()
-            context.localizedReason = String(localized: "Unlock Marspot")
-            context.localizedFallbackTitle = ""
-            context.touchIDAuthenticationAllowableReuseDuration = 0
-            defer { context.invalidate() }
+        let context = LAContext()
+        context.localizedReason = String(localized: "Unlock Marspot")
+        context.localizedFallbackTitle = ""
+        context.touchIDAuthenticationAllowableReuseDuration = 0
+        return try await Self.approved(by: context) { context in
             let key = try SecureEnclave.P256.Signing.PrivateKey(
                 dataRepresentation: sealedKey, authenticationContext: context
             )
@@ -82,11 +79,30 @@ public struct DeviceKey: DeviceSigner {
             // rawRepresentation encodes the required fixed-width r || s
             return try key.signature(for: challenge).rawRepresentation
         }
-        return try await withTaskCancellationHandler {
-            try await signing.value
+    }
+
+    /// Run `sign` off the caller's actor, as the Secure Enclave can block on
+    /// the biometric prompt. Cancelling invalidates `context`, which
+    /// dismisses the prompt.
+    static func approved(
+        by context: LAContext,
+        _ sign: @escaping @Sendable (LAContext) throws -> Data
+    ) async throws -> Data {
+        // invalidating a context from another thread is how its prompt is ended
+        nonisolated(unsafe) let context = context
+        let signing = Task.detached {
+            defer { context.invalidate() }
+            try Task.checkCancellation()
+            return try sign(context)
+        }
+        let signature = await withTaskCancellationHandler {
+            await signing.result
         } onCancel: {
             signing.cancel()
+            context.invalidate()
         }
+        try Task.checkCancellation()
+        return try signature.get()
     }
 
     private init(id: UUID, key: SecureEnclave.P256.Signing.PrivateKey) {
