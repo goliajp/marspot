@@ -21,6 +21,8 @@ use crate::plugins::{claudecode, codex, gemini, helpers, kimi, peerbus, pidtree}
 
 #[path = "switch_prepare.rs"]
 mod preparation;
+#[path = "switch_screen.rs"]
+mod screen;
 use preparation::{Outcome, codex_source_agrees, prepare};
 #[cfg(test)]
 use preparation::{history_of, prepare_in, source_agrees};
@@ -98,16 +100,21 @@ const PREPARE_TIMEOUT: Duration = Duration::from_secs(60);
 pub fn switch_op(sid: u64, leaving: Leaving, to: Agent, to_profile: u8, to_home: PathBuf) -> Option<PtyOp> {
     let dir = ledger::dir();
     let ledger = Ledger::load(&dir, sid);
-    let shell_cwd = (to == Agent::Gemini).then(|| pidtree::proc_cwd(leaving.shell_pid)).flatten();
-    let shell_cwd = shell_cwd.as_deref().and_then(Path::to_str);
+    let shell_cwd = matches!(to, Agent::Gemini | Agent::Claude).then(|| pidtree::proc_cwd(leaving.shell_pid)).flatten();
+    let start_dir = shell_cwd.clone();
+    let shell_cwd = shell_cwd.as_deref().filter(|_| to == Agent::Gemini).and_then(Path::to_str);
     let resume = resumable(&ledger, to, &to_home, shell_cwd);
     let gemini_model =
         resume.as_deref().filter(|_| to == Agent::Gemini).and_then(|id| carried::gemini_model(&dir, sid, id));
     let flags = super::launch_flags::for_start(Some(sid), to, leaving.cwd.as_deref());
     let line = command_with(to, &to_home, resume.as_deref(), gemini_model.as_deref(), &flags.words())?;
 
-    // What the person was typing, carried across the switch.
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let claude = (to == Agent::Claude).then(|| screen::claude_start(&home, sid, &leaving, to_profile, &to_home, start_dir.as_deref()));
+    let copy = claude.as_ref().and_then(|start| claudecode::handoff_trace(start, resume.as_deref()));
+    let doc = ledger::doc_path(&dir, sid);
 
+    // What the person was typing, carried across the switch.
     let held = pty_op::Job::new();
 
     let job = pty_op::Job::new();
@@ -156,12 +163,15 @@ pub fn switch_op(sid: u64, leaving: Leaving, to: Agent, to_profile: u8, to_home:
     };
     let submitted = Arc::new(Mutex::new(None::<Ledger>));
     let record_target: pty_op::CallFn = {
-        let (dir, job, submitted) = (dir.clone(), Arc::clone(&job), Arc::clone(&submitted));
+        let (dir, job, submitted, copy, to_home) = (dir.clone(), Arc::clone(&job), Arc::clone(&submitted), copy.clone(), to_home.clone());
         Arc::new(move || {
             if let Some(profile) = by_hand {
                 super::handed::handed(super::handed::Handed { sid, to, profile, at: claudecode::rooms::unix_now() });
             }
-            let Some((Outcome { next, .. }, moved)) = pending.lock().unwrap().take() else { return Ok(()) };
+            let Some((Outcome { mut next, .. }, mut moved)) = pending.lock().unwrap().take() else { return Ok(()) };
+            if let Some(id) = screen::follow_copy(&mut next, copy.as_ref(), &to_home) {
+                moved.resumed = Some(id);
+            }
             helpers::moved(moved, shell_pid, predicate);
             let mut started: Ledger = next.clone();
             if job.text().is_some() {
@@ -179,7 +189,7 @@ pub fn switch_op(sid: u64, leaving: Leaving, to: Agent, to_profile: u8, to_home:
         }
         Ok(())
     });
-    flags.op(
+    let op = flags.op(
         PtyOp::new("handoff.switch")
             .hold_screen(true)
             .badge(format!("→ {}", target_name(to, to_profile)))
@@ -222,14 +232,22 @@ pub fn switch_op(sid: u64, leaving: Leaving, to: Agent, to_profile: u8, to_home:
             // Then make sure what drew is the agent, before typing at it.
             .step(Step::await_process(leaving.shell_pid, predicate).timeout(Duration::from_secs(5)))
             .step(Step::call(record_target).named("record_target"))
-            .step(Step::paste_job(job).skip_if_empty(2).named("hand_over"))
+            // nothing typed into a question: claude asking which account
+            // to go on as had Enter choose "Exit Claude Code"
+            .step(screen::at_box(to, doc.clone(), "box_before_paste"))
+            .step(Step::paste_job(job).skip_if_empty(3).named("hand_over"))
             .step(Step::settle(Duration::from_millis(300)).named("paste_settle"))
+            .step(screen::at_box(to, doc, "box_before_submit"))
             .step(Step::send(b"\r".to_vec()).named("submit"))
             .step(Step::call(commit).named("commit_ledger"))
             // The handover has gone; their half-written line comes
             // back to the new agent's composer, unsent.
             .step(Step::restore_composer(held)),
-    )
+    )?;
+    Some(match claude {
+        Some(start) => screen::arm_claude(op, start, copy),
+        None => op,
+    })
 }
 
 /// The card over a pane whose conversation goes to `target` (agent and
@@ -249,3 +267,11 @@ fn handoff_card(leaving: &Leaving, target: &str) -> pty_op::card::Card {
 #[cfg(test)]
 #[path = "switch_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "switch_screen_tests.rs"]
+mod screen_tests;
+
+#[cfg(test)]
+#[path = "switch_screen_agents_tests.rs"]
+mod screen_agents_tests;

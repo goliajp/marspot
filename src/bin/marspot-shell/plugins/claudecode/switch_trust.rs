@@ -35,7 +35,10 @@ use crate::plugins::pty_op::{self, PtyOp, answer::Answerer};
 pub(super) mod copy_trace;
 #[path = "switch_answers.rs"]
 mod switch_answers;
-pub(super) use copy_trace::CopyTrace;
+#[path = "switch_trust_handoff.rs"]
+mod handoff;
+pub(in crate::plugins) use handoff::{HandoffStart, arm_handoff, handoff_trace};
+pub(in crate::plugins) use copy_trace::{COPY_SHOWS_WITHIN, CopyTrace};
 pub(super) use switch_answers::answers;
 
 pub(super) fn config_of(home: &Path, profile: u8) -> PathBuf {
@@ -206,6 +209,11 @@ pub(super) fn bypass_in(config: &Path, uuid: &str, screen: Option<&str>) -> bool
 /// dialogs answered after it; `copy` judges the Enter that copies the
 /// session to the new account.
 pub(super) fn arm(op: PtyOp, b: Before, copy: Option<CopyTrace>) -> PtyOp {
+    arm_before(op, b, copy, "resume")
+}
+
+/// [`arm`] with the key carried before the step named `line`.
+fn arm_before(op: PtyOp, b: Before, copy: Option<CopyTrace>, line: &str) -> PtyOp {
     let trusted = Arc::new(AtomicBool::new(false));
     let carry_step = {
         let (trusted, home, dir, to) = (Arc::clone(&trusted), b.home.clone(), b.dir.clone(), b.to);
@@ -216,7 +224,7 @@ pub(super) fn arm(op: PtyOp, b: Before, copy: Option<CopyTrace>) -> PtyOp {
         .named("carry_trust")
     };
     let mut op = op.answering(Answerer::new(answers(Some(PathBuf::from(&b.dir)), trusted, b.bypass, copy)));
-    let at = op.index_of("resume").unwrap_or(op.steps.len());
+    let at = op.index_of(line).unwrap_or(op.steps.len());
     op.steps.insert(at, carry_step);
     op
 }

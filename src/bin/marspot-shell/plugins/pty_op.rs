@@ -89,6 +89,12 @@ pub trait OpEnv: Send {
     /// the grid so the program's own suggestion and the messages
     /// already sent are not taken for it.
     fn pane_unsent(&self, sid: u64) -> Option<String>;
+    /// Whether the cursor is in an agent's input box on the screen the
+    /// output `span` draws (a held pane), or on the live screen; `None`:
+    /// could not tell, which stops the run.  See [`input_box`].
+    fn input_box_up(&self, _sid: u64, _span: Option<(u64, u64)>) -> Option<bool> {
+        None
+    }
 
     /// Did this pane's own agent report submitting this text?
     ///
@@ -264,6 +270,9 @@ pub enum StepKind {
     /// Run a quick effect, failing the run with its error.  For
     /// committing a decision only once the steps before it worked.
     Call(CallFn),
+    /// Fail the run unless the pane's program is at its input box, with
+    /// the note `note` makes of the screen (`input_box.rs`).
+    AtInputBox { note: NoteFn },
     /// Wait until the program in the pane has taken the terminal over
     /// and is reading input: alt screen on, bracketed paste on, in a
     /// frame published after this step began.
@@ -347,6 +356,8 @@ pub enum StepKind {
 
 /// A quick effect run on the tick — see [`StepKind::Call`].
 pub type CallFn = Arc<dyn Fn() -> Result<(), String> + Send + Sync>;
+/// What to tell the person when the screen (`None`: unreadable) shows no input box.
+pub type NoteFn = Arc<dyn Fn(Option<&str>) -> String + Send + Sync>;
 
 /// One step: what to do, how long it may take, and what to call it in
 /// the log.
@@ -890,6 +901,7 @@ impl OpRunner {
                     true
                 }
             },
+            StepKind::AtInputBox { note } => self.at_input_box(host, step.label, &note),
             StepKind::Call(f) => {
                 if let Err(err) = f() {
                     self.finish(host, OpOutcome::Failed { step: self.at, label: step.label, err });
@@ -914,63 +926,7 @@ impl OpRunner {
                 self.finish(host, OpOutcome::Done);
                 true
             }
-            StepKind::CaptureComposer { job, ours } => {
-                // A screen we cannot read means we do not know whether
-                // anything was there, and the only safe reading of
-                // "do not know" is "nothing" -- pasting a guess into
-                // someone's input box is worse than losing a line they
-                // can retype. It is logged either way so the choice is
-                // visible afterwards.
-                let unsent = self.env.pane_unsent(sid);
-                // Ours is not theirs. Taken off the front rather than
-                // matched whole, because the person may have started
-                // typing after it -- that part is theirs and travels.
-                let unsent = match (&unsent, &ours) {
-                    (Some(t), Some(ours)) if t.trim_start().starts_with(ours.as_str()) => {
-                        let rest = t.trim_start()[ours.len()..].trim();
-                        host.log(
-                            LogLevel::Info,
-                            &format!("{}.composer_ours", self.op.name),
-                            &format!(
-                                "pane {sid}: {} chars of it were ours and are not carried",
-                                ours.chars().count()
-                            ),
-                        );
-                        (!rest.is_empty()).then(|| rest.to_string())
-                    }
-                    _ => unsent,
-                };
-                // Someone else's message is not the person's unsent text,
-                // however much it looks like it from the grid.
-                let unsent = match &unsent {
-                    Some(t) if delivered_not_typed(t) => {
-                        host.log(
-                            LogLevel::Info,
-                            &format!("{}.composer_delivered", self.op.name),
-                            &format!(
-                                "pane {sid}: the composer holds a message delivered to it, \
-                                 not typed; not carried"
-                            ),
-                        );
-                        None
-                    }
-                    _ => unsent,
-                };
-                match &unsent {
-                    Some(t) => host.log(
-                        LogLevel::Info,
-                        &format!("{}.composer_held", self.op.name),
-                        &format!("pane {sid}: holding {} unsent chars", t.chars().count()),
-                    ),
-                    None => host.log(
-                        LogLevel::Info,
-                        &format!("{}.composer_empty", self.op.name),
-                        &format!("pane {sid}: nothing unsent to carry across"),
-                    ),
-                }
-                job.finish(Ok(unsent));
-                true
-            }
+            StepKind::CaptureComposer { job, ours } => self.capture_composer(host, &job, ours.as_deref()),
             StepKind::PasteJob { job, skip_empty } => {
                 let Some(text) = job.text() else {
                     if let Some(steps) = skip_empty {
@@ -1472,6 +1428,8 @@ pub use submit::SubmitState;
 use submit::{SUBMIT_ECHO_GRACE, SUBMIT_MAX_RETURNS, SUBMIT_QUIET, SUBMIT_VERIFY_AFTER, submit_deadline};
 mod quiet;
 pub(in crate::plugins) use quiet::composer_on_screen;
+mod capture;
+pub mod input_box;
 mod exit_watch;
 mod real_env;
 mod terminate;
@@ -1480,6 +1438,8 @@ mod typing;
 mod wake;
 pub use typing::{Origin, PtyIo, Typed};
 pub use real_env::RealEnv;
+#[cfg(test)]
+pub(in crate::plugins) use {input_box::box_up, real_env::screen_of};
 mod after_typed;
 mod composer_line;
 use composer_line::{contains, delivered_not_typed, line_is_still_in_the_composer, submit_needle};

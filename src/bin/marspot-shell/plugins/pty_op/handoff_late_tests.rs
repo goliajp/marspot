@@ -3,7 +3,7 @@
 //! the ledger is committed, so the turns not yet handed over are
 //! handed over again by the next switch.  A switch the person asked for
 //! leaves the pane to the new agent's plugin as placed by hand only once
-//! the new agent is up.
+//! the new agent is up at its input box.
 
 use super::*;
 use crate::plugins::handoff::{handed, switch_op, Agent, Leaving};
@@ -33,6 +33,8 @@ fn drive(r: &mut OpRunner, host: &Host, state: &FakeState, late: bool) {
                 *state.out_len.lock().unwrap() += 400;
                 painted += 400;
             }
+            // the frame it drew ends at its input box
+            "await_process" => *state.screen.lock().unwrap() = "────────\n❯ \n────────\n".into(),
             _ => {}
         }
         r.on_tick(host);

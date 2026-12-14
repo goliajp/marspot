@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1662"  # scope the handoff transcript import to tests
+shell   = "0.7.1670"  # a handoff reads the copy its wait found, without another scan
 core    = "0.12.1000"  # show when a codex conversation is shared or mismatched
 session = "0.11.570"  # marspot-term: an unset sched.credits acts as last (not used by session)

@@ -102,6 +102,15 @@ impl OpEnv for RealEnv {
     fn pane_unsent(&self, sid: u64) -> Option<String> {
         marspot::pane_read::composer(sid).ok()?
     }
+    fn input_box_up(&self, sid: u64, span: Option<(u64, u64)>) -> Option<bool> {
+        let Some((from, to)) = span else {
+            return marspot::pane_read::composer_box_now(sid).ok().map(|b| b.is_some());
+        };
+        let entry = marspot_term::session_registry::read_session_entry(sid).ok()?;
+        let dir = marspot_term::paths::sessions_dir().join(sid.to_string());
+        let bytes = marspot_term::bytelog::span(&dir, from, to).ok()?;
+        Some(super::input_box::box_up(&bytes, entry.cols, entry.rows))
+    }
 
     fn last_input(&self, sid: u64) -> Option<SystemTime> {
         crate::pane_control::hub()?.last_input(sid)
@@ -114,7 +123,7 @@ impl OpEnv for RealEnv {
 /// `bytes` drawn on a blank terminal of this size, as text, one row
 /// a line. Clusters are left as their first codepoint: the box is
 /// found by its rules and prompt glyph.
-pub(super) fn screen_of(bytes: &[u8], cols: u16, rows: u16) -> String {
+pub(in crate::plugins) fn screen_of(bytes: &[u8], cols: u16, rows: u16) -> String {
     let mut term = marspot_term::terminal::Terminal::new(cols.max(1), rows.max(1));
     term.feed(bytes);
     let grid = term.grid();

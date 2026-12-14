@@ -284,7 +284,7 @@ impl OpRunner {
         }
     }
 
-    fn stop_on_dialog(&mut self, host: &dyn PaneSessionHost, err: String) -> bool {
+    pub(super) fn stop_on_dialog(&mut self, host: &dyn PaneSessionHost, err: String) -> bool {
         let sid = host.shelld_session_id();
         host.log(LogLevel::Info, &format!("{}.dialog", self.op.name), &format!("sid={sid} {err}"));
         let label = self.op.steps.get(self.at).map_or("end", |s| s.label);
