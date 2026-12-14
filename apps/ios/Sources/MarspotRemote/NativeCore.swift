@@ -120,6 +120,12 @@ final class NativeCore {
     }
 }
 
+/// The core's reconnect backoff in milliseconds; negative once the attempts are used up.
+func reconnectDelay(attempt: Int, spread: Double) -> Int64 {
+    guard attempt >= 0, attempt <= Int(UInt32.max) else { return -1 }
+    return mr_reconnect_delay_ms(UInt32(attempt), spread)
+}
+
 enum RemoteError: LocalizedError {
     case invalidStudioIdentity
     case invalidPairingKey

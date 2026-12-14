@@ -1,6 +1,8 @@
 package com.marspot.remote
 
+import android.app.Activity
 import android.app.Application
+import android.content.Context
 import android.os.Bundle
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.view.WindowManager
@@ -9,134 +11,232 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.lifecycleScope
 import java.io.IOException
 import java.security.GeneralSecurityException
+import java.security.SecureRandom
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MarspotApplication : Application() {
-    internal var connectionRequest: ConnectionRequest? by mutableStateOf(null)
-    internal var connection: RemoteConnection? by mutableStateOf(null)
-    internal var isUnlocking by mutableStateOf(false)
-    internal var wasDisconnected by mutableStateOf(false)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var job: Job? = null
+    private var coldStarted = false
+    private val trust by lazy { PlatformTrust() }
 
-    internal fun connectionClosed(ended: RemoteConnection) {
-        mainExecutor.execute {
-            ended.close()
-            if (connection === ended) {
-                connection = null
-                wasDisconnected = true
-            }
+    /** The activity a biometric prompt can show in, while one is resumed. */
+    internal var activity: Activity? = null
+
+    internal var phase: Phase by mutableStateOf(Phase.Unpaired)
+        private set
+    internal var messages by mutableIntStateOf(0)
+        private set
+
+    internal val controller by lazy {
+        RemoteController(
+            access = SessionAccess(
+                keys = lazy { DeviceKeyStore(this) },
+                activity = { activity },
+                openTransport = { studio -> RelayTransport.open(studio, trust) },
+            ),
+            store = PreferencesStudioStore(this),
+            delayFor = { attempt -> reconnectDelay(attempt) },
+            sleep = { delay(it) },
+            describe = { failureText(this, it) },
+            onPhase = { phase = it },
+            onMessage = { messages++ },
+        )
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        phase = controller.phase
+    }
+
+    /** A cold start opens the paired studio once, as if unlocked. */
+    internal fun coldStart() {
+        if (coldStarted) return
+        coldStarted = true
+        if (controller.phase == Phase.Locked) launchOnce { controller.unlock() }
+    }
+
+    internal fun unlock() = launchOnce { controller.unlock() }
+
+    internal fun pair(code: String) = launchOnce { controller.pair(code) }
+
+    internal fun forget() {
+        val running = job
+        scope.launch {
+            running?.cancel()
+            running?.join()
+            controller.forget()
+            messages = 0
         }
+    }
+
+    private fun launchOnce(action: suspend () -> Unit) {
+        if (job?.isActive == true) return
+        job = scope.launch { action() }
     }
 }
 
 class MainActivity : ComponentActivity() {
-    private var status: UnlockStatus by mutableStateOf(UnlockStatus.Locked)
-    private var attemptedRequest: ConnectionRequest? by mutableStateOf(null)
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val app = application as MarspotApplication
         setContent {
-            val request = app.connectionRequest
-            val currentStatus = if (request === attemptedRequest) status else UnlockStatus.Locked
-            val connectionStatus = when {
-                app.connection != null -> R.string.connection_ready
-                app.isUnlocking -> R.string.connection_unlocking
-                request == null && app.wasDisconnected -> R.string.connection_disconnected
-                request == null -> R.string.connection_unavailable
-                else -> currentStatus.message
-            }
             MaterialTheme {
-                ColdStartScreen(
-                    status = connectionStatus,
-                    canUnlock = request != null && app.connection == null && !app.isUnlocking && currentStatus.canUnlock,
-                    onUnlock = { request?.let { unlock(app, it) } },
+                RemoteScreen(
+                    phase = app.phase,
+                    paired = app.controller.studio != null,
+                    messages = app.messages,
+                    onPair = app::pair,
+                    onUnlock = app::unlock,
+                    onForget = app::forget,
                 )
             }
         }
     }
 
-    private fun unlock(app: MarspotApplication, request: ConnectionRequest) {
-        if (app.isUnlocking || app.connection != null || app.connectionRequest !== request) return
-        app.isUnlocking = true
-        attemptedRequest = request
-        status = UnlockStatus.Locked
-        lifecycleScope.launch {
-            try {
-                val keys = DeviceKeyStore(this@MainActivity)
-                val connection = RemoteConnection.open(
-                    request, keys, BiometricSigner(this@MainActivity, keys), app::connectionClosed,
-                )
-                if (app.connectionRequest === request) {
-                    app.connection = connection
-                    app.connectionRequest = null
-                    app.wasDisconnected = false
-                } else {
-                    connection.close()
-                }
-            } catch (error: BiometricAuthenticationException) {
-                status = when {
-                    error.wasCancelled -> UnlockStatus.Locked
-                    error.isLockedOut -> UnlockStatus.BiometricsLocked
-                    else -> UnlockStatus.AuthenticationFailed
-                }
-            } catch (error: BiometricUnavailableException) {
-                status = if (error.needsEnrollment) UnlockStatus.Repair else UnlockStatus.BiometricsUnavailable
-            } catch (_: KeyPermanentlyInvalidatedException) {
-                status = UnlockStatus.Repair
-            } catch (_: DeviceKeyUnavailableException) {
-                status = UnlockStatus.Repair
-            } catch (_: GeneralSecurityException) {
-                status = UnlockStatus.ConnectionFailed
-            } catch (_: IOException) {
-                status = UnlockStatus.ConnectionFailed
-            } catch (_: RemoteClientException) {
-                status = UnlockStatus.ConnectionFailed
-            } finally {
-                app.isUnlocking = false
-            }
-        }
+    override fun onResume() {
+        super.onResume()
+        val app = application as MarspotApplication
+        app.activity = this
+        app.coldStart()
+    }
+
+    override fun onPause() {
+        val app = application as MarspotApplication
+        if (app.activity === this) app.activity = null
+        super.onPause()
     }
 }
 
-private enum class UnlockStatus(val message: Int) {
-    Locked(R.string.connection_locked),
-    Repair(R.string.device_key_unavailable),
-    BiometricsUnavailable(R.string.biometric_unavailable),
-    BiometricsLocked(R.string.biometric_locked),
-    AuthenticationFailed(R.string.biometric_failed),
-    ConnectionFailed(R.string.connection_failed);
+private class PreferencesStudioStore(context: Context) : StudioStore {
+    private val preferences = context.getSharedPreferences("paired-studio", Context.MODE_PRIVATE)
 
-    val canUnlock: Boolean
-        get() = this != Repair
+    override fun load(): PairedStudio? = PairedStudio.from { preferences.getString(it, null) }
+
+    override fun save(studio: PairedStudio) {
+        val editor = preferences.edit().clear()
+        studio.fields().forEach { (key, value) -> editor.putString(key, value) }
+        check(editor.commit()) { "Could not keep the paired studio" }
+    }
+
+    override fun clear() {
+        check(preferences.edit().clear().commit()) { "Could not forget the paired studio" }
+    }
+}
+
+private val spread = SecureRandom()
+
+private fun reconnectDelay(attempt: Int): Long? =
+    reconnectDelayMs(attempt, spread.nextDouble()).takeIf { it >= 0 }
+
+/** Null when the person cancelled and nothing needs saying. */
+private fun failureText(context: Context, error: Throwable): String? = when (error) {
+    is BiometricAuthenticationException -> when {
+        error.wasCancelled -> null
+        error.isLockedOut -> context.getString(R.string.biometric_locked)
+        else -> context.getString(R.string.biometric_failed)
+    }
+    is BiometricUnavailableException -> context.getString(
+        if (error.needsEnrollment) R.string.device_key_unavailable else R.string.biometric_unavailable,
+    )
+    is KeyPermanentlyInvalidatedException, is DeviceKeyUnavailableException ->
+        context.getString(R.string.device_key_unavailable)
+    is LinkException -> linkFailureText(error)
+    is RemoteClientException -> when (error.status) {
+        1 -> context.getString(R.string.pairing_code_invalid)
+        14 -> context.getString(R.string.pairing_code_expired)
+        else -> context.getString(R.string.connection_failed)
+    }
+    is IOException, is GeneralSecurityException ->
+        context.getString(R.string.connection_failed) + error.message?.let { ": $it" }.orEmpty()
+    else -> context.getString(R.string.connection_failed)
 }
 
 @Composable
-private fun ColdStartScreen(status: Int, canUnlock: Boolean, onUnlock: () -> Unit) {
+private fun RemoteScreen(
+    phase: Phase,
+    paired: Boolean,
+    messages: Int,
+    onPair: (String) -> Unit,
+    onUnlock: () -> Unit,
+    onForget: () -> Unit,
+) {
     Column(
         modifier = Modifier.fillMaxSize().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
     ) {
         Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
-        Button(onClick = onUnlock, enabled = canUnlock) {
-            Text(stringResource(R.string.unlock))
+        val working = phase is Phase.Pairing || phase is Phase.Connecting || phase is Phase.Reconnecting ||
+            phase is Phase.Waiting
+        if (working) CircularProgressIndicator()
+        Text(phaseText(phase, messages), modifier = Modifier.testTag("phase"))
+        when {
+            !paired -> PairingForm(enabled = !working, onPair = onPair)
+            else -> {
+                if (!working && phase !is Phase.Connected) {
+                    Button(onClick = onUnlock) { Text(stringResource(R.string.unlock)) }
+                }
+                // also ends a connection or a reconnect that is still running
+                TextButton(onClick = onForget, modifier = Modifier.testTag("forget")) {
+                    Text(stringResource(R.string.forget_studio))
+                }
+            }
         }
-        Text(stringResource(status))
     }
+}
+
+@Composable
+private fun PairingForm(enabled: Boolean, onPair: (String) -> Unit) {
+    var code by rememberSaveable { mutableStateOf("") }
+    OutlinedTextField(
+        value = code,
+        onValueChange = { code = it },
+        label = { Text(stringResource(R.string.pairing_code)) },
+        singleLine = true,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth().testTag("pairing-code"),
+    )
+    Button(onClick = { onPair(code) }, enabled = enabled && code.isNotBlank()) {
+        Text(stringResource(R.string.pair))
+    }
+}
+
+@Composable
+private fun phaseText(phase: Phase, messages: Int): String = when (phase) {
+    Phase.Unpaired -> stringResource(R.string.pairing_prompt)
+    Phase.Pairing -> stringResource(R.string.pairing)
+    Phase.Locked -> stringResource(R.string.connection_locked)
+    is Phase.Connecting -> stringResource(R.string.connection_unlocking)
+    Phase.Connected -> stringResource(R.string.connection_ready, messages)
+    is Phase.Reconnecting -> stringResource(R.string.connection_resuming)
+    is Phase.Waiting -> stringResource(R.string.connection_waiting, phase.reason, (phase.delayMs + 999) / 1000)
+    is Phase.Failed -> phase.reason
 }

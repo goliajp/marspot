@@ -4,6 +4,7 @@
 //! (`client`), and a decoded message as JSON for the web page (`json`).
 //! The web page loads it as wasm through `abi`.
 
+pub mod backoff;
 pub mod client;
 pub mod handshake;
 pub mod json;
@@ -19,6 +20,12 @@ mod bridge;
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "native-ffi"))]
 pub mod native;
+
+#[cfg(all(not(target_arch = "wasm32"), feature = "native-ffi"))]
+pub mod link;
+
+#[cfg(all(not(target_arch = "wasm32"), feature = "native-ffi"))]
+pub mod link_abi;
 
 pub use client::Client;
 
