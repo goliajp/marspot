@@ -56,6 +56,44 @@ uint32_t mr_native_expand(MarspotRemoteClient *, double now_ms, const uint8_t *s
 // at the end of a stream.
 uint32_t mr_native_receive(MarspotRemoteClient *, double now_ms, const uint8_t *, size_t);
 
+// The relay call: grpcx WebTransport to the relay from the pairing code,
+// one Device call for the studio's route. Each message sent or received is
+// one handshake message or one record, as the functions above make and take.
+typedef struct RemoteLink MarspotRemoteLink;
+
+// The host judges the relay's certificate chain with the platform's trust
+// store and the host name: return 0 to trust it, nonzero to refuse, writing
+// up to reason_cap bytes of UTF-8 reason and their count at reason_len.
+// der and der_len hold count DER certificates, leaf first. Called on a
+// connection thread; context stays the host's until mr_link_free returns.
+typedef uint32_t (*MarspotCertCheck)(void *context, const uint8_t *const *der,
+                                     const size_t *der_len, size_t count,
+                                     const uint8_t *name, size_t name_len, uint8_t *reason,
+                                     size_t reason_cap, size_t *reason_len);
+
+// Link statuses: 0 success, 1 malformed input, 20 the studio is offline,
+// 21 the studio refused the device, 22 the host refused the certificate,
+// 23 the relay or studio ended the call, 24 the network failed or the link
+// was closed. Statuses 20, 23 and 24 can mend by waiting.
+MarspotRemoteLink *mr_link_new(MarspotCertCheck check, void *context);
+// Free only once no call is running on the link.
+void mr_link_free(MarspotRemoteLink *link);
+// relay is the UTF-8 host:port, route the 16-byte route. Blocks while the
+// name resolves; a TLS failure surfaces on the first receive.
+uint32_t mr_link_connect(const MarspotRemoteLink *, const uint8_t *relay, size_t relay_len,
+                         const uint8_t *route, size_t route_len);
+// Send blocks while the call holds its share of unsent bytes.
+uint32_t mr_link_send(const MarspotRemoteLink *, const uint8_t *message, size_t len);
+// One thread receives. The message, or the reason the call ended, is then
+// at mr_link_received until the next receive.
+uint32_t mr_link_receive(const MarspotRemoteLink *);
+const uint8_t *mr_link_received(const MarspotRemoteLink *, size_t *len);
+// Why the last connect or send failed, for the thread that sends.
+const uint8_t *mr_link_failure(const MarspotRemoteLink *, size_t *len);
+// Ends the call from any thread; a blocked receive or send returns.
+void mr_link_close(const MarspotRemoteLink *);
+uint8_t mr_link_retryable(uint32_t status);
+
 #ifdef __cplusplus
 }
 #endif
