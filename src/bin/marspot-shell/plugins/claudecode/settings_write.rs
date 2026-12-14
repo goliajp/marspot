@@ -20,7 +20,25 @@ static NEXT_TMP: AtomicU64 = AtomicU64::new(0);
 /// it.  Each call has a temp file of its own, written to disk before the
 /// rename, so a reader of the file only ever sees one whole text.
 pub(crate) fn write_through_symlink(path: &Path, text: &str) -> std::io::Result<()> {
-    replace(path, None, text).map(|_| ())
+    replace(path, None, text, || Ok(())).map(|_| ())
+}
+
+/// `f` with every link on the way followed, also one that leads to a
+/// file not made yet, so that no writer puts a file in a link's place;
+/// None when a directory on the way is missing or the links loop.
+pub(crate) fn resolved(f: &Path) -> Option<std::path::PathBuf> {
+    let mut f = f.to_path_buf();
+    for _ in 0..8 {
+        if let Ok(real) = f.canonicalize() {
+            return Some(real);
+        }
+        match fs::read_link(&f) {
+            // a relative target is relative to the link's directory
+            Ok(to) => f = f.parent()?.join(to),
+            Err(_) => return Some(f.parent()?.canonicalize().ok()?.join(f.file_name()?)),
+        }
+    }
+    None
 }
 
 /// What `replace_unless_changed` found.
@@ -37,16 +55,19 @@ pub(crate) enum Replaced {
 /// one was made from.  Claude Code writes these files too, and a key it
 /// added after `read` would be lost to the rename.  The file is read
 /// again just before the rename, so the window left is that of one read.
-pub(crate) fn replace_unless_changed(path: &Path, read: Option<&str>, text: &str) -> std::io::Result<Replaced> {
-    replace(path, Some(read), text)
+/// `first` runs once the new text is on disk, before that read; when it
+/// fails the file is left as it is.
+pub(crate) fn replace_unless_changed(path: &Path, read: Option<&str>, text: &str, first: impl FnOnce() -> std::io::Result<()>) -> std::io::Result<Replaced> {
+    replace(path, Some(read), text, first)
 }
 
-fn replace(path: &Path, expect: Option<Option<&str>>, text: &str) -> std::io::Result<Replaced> {
+fn replace(path: &Path, expect: Option<Option<&str>>, text: &str, first: impl FnOnce() -> std::io::Result<()>) -> std::io::Result<Replaced> {
     let _one = WRITING.lock().unwrap_or_else(|p| p.into_inner());
     let dir = path.parent().unwrap_or(Path::new("."));
     let n = NEXT_TMP.fetch_add(1, Ordering::Relaxed);
     let tmp = dir.join(format!(".marspot-settings-{}-{n}.tmp", std::process::id()));
     let written = write_synced(&tmp, path, text).and_then(|()| {
+        first()?;
         #[cfg(test)]
         BEFORE_RENAME.with(|h| {
             if let Some(change) = h.borrow_mut().as_mut() {
@@ -99,15 +120,18 @@ mod tests {
         let file = d.join("settings.json");
         fs::write(&file, "{\"a\": 1}").unwrap();
         let changed = Replaced::Changed(Some("{\"a\": 1}".into()));
-        assert_eq!(replace_unless_changed(&file, Some("{}"), "{\"b\": 2}").unwrap(), changed);
+        assert_eq!(replace_unless_changed(&file, Some("{}"), "{\"b\": 2}", || Ok(())).unwrap(), changed);
         assert_eq!(fs::read_to_string(&file).unwrap(), "{\"a\": 1}");
-        assert_eq!(replace_unless_changed(&file, None, "{}").unwrap(), changed, "it was read as missing");
-        assert_eq!(replace_unless_changed(&file, Some("{\"a\": 1}"), "{\"b\": 2}").unwrap(), Replaced::Done);
+        assert_eq!(replace_unless_changed(&file, None, "{}", || Ok(())).unwrap(), changed, "it was read as missing");
+        let refused = replace_unless_changed(&file, Some("{\"a\": 1}"), "{\"b\": 2}", || Err(std::io::Error::other("no")));
+        assert!(refused.is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "{\"a\": 1}");
+        assert_eq!(replace_unless_changed(&file, Some("{\"a\": 1}"), "{\"b\": 2}", || Ok(())).unwrap(), Replaced::Done);
         assert_eq!(fs::read_to_string(&file).unwrap(), "{\"b\": 2}");
         let gone = d.join("gone.json");
-        assert_eq!(replace_unless_changed(&gone, Some("{}"), "{}").unwrap(), Replaced::Changed(None));
+        assert_eq!(replace_unless_changed(&gone, Some("{}"), "{}", || Ok(())).unwrap(), Replaced::Changed(None));
         assert!(!gone.exists());
-        assert_eq!(replace_unless_changed(&gone, None, "{}").unwrap(), Replaced::Done);
+        assert_eq!(replace_unless_changed(&gone, None, "{}", || Ok(())).unwrap(), Replaced::Done);
         let tmps = fs::read_dir(&d).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().ends_with(".tmp")).count();
         assert_eq!(tmps, 0, "no temp file is left behind");
         fs::remove_dir_all(&d).unwrap();

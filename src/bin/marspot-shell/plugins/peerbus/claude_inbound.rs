@@ -1,4 +1,4 @@
-//! Claude Code's `crossSessionInbound` setting, kept at "accept" in
+//! Claude Code's `crossSessionInbound` setting, put at "accept" once in
 //! every Claude Code settings file of this machine's accounts.
 //!
 //! Left unset, Claude Code holds a message from another session for
@@ -10,7 +10,8 @@
 //! names for delivering those without review.
 //!
 //! A file that already names a value is the person's choice and stays
-//! as it is.  A project's `settings.json` or `settings.local.json` in
+//! as it is, and one the key was taken out of is left without it
+//! (`claude_inbound_seen`).  A project's `settings.json` or `settings.local.json` in
 //! its `.claude` directory may only tighten the user's value in
 //! Claude Code, so one that sets anything but "accept" holds every
 //! message in sessions started there; those files are reported, never
@@ -27,7 +28,8 @@ use marspot_peer::json::{self, Value};
 
 use crate::plugins::claudecode::Replaced;
 
-use super::claude_hooks::pretty;
+use super::claude_hooks::{pretty, reports_turn_start};
+use super::claude_inbound_seen::{Mark, Seen};
 
 pub(super) const KEY: &str = "crossSessionInbound";
 const ACCEPT: &str = "accept";
@@ -49,17 +51,31 @@ const PROFILE_DOMAIN: &str = "com.anthropic.claudecode";
 /// A managed plist larger than this is not read.
 const MAX_PROFILE_BYTES: u64 = 1 << 20;
 
-/// The user settings brought to "accept" where they name nothing, and
-/// what the project settings of the sessions seen say.  Returns lines
-/// worth logging.
-pub(super) fn reconcile() -> Vec<String> {
+/// The user settings brought to "accept" where they never named
+/// anything, and what the project settings of the sessions seen say.
+/// Returns lines worth logging, and the files settled enough for hooks:
+/// those holding the key or marspot's hooks, or with a line in the
+/// record.  Runs before the hooks of the same pass go in, so an entry
+/// found here was left by an earlier one.
+pub(super) fn reconcile() -> (Vec<String>, Vec<PathBuf>) {
     let mut notes = Vec::new();
+    let mut cleared = Vec::new();
     // a sandbox shares the developer's HOME, and these are the
     // developer's own settings
     if std::env::var_os("MARSPOT_DEV_SANDBOX").is_none() {
-        for path in crate::plugins::claudecode::cc_settings_files() {
-            if let Some(note) = reconcile_file(&path) {
+        let files = crate::plugins::claudecode::cc_settings_files();
+        let record = super::records::private_dir().map(|d| d.join("claude-inbound.tsv"));
+        let mut seen = record.as_ref().ok().map(|f| Seen::load(f));
+        for path in files {
+            let note = match &mut seen {
+                Some(seen) => reconcile_file(&path, seen),
+                None => Some(format!("{KEY} left out, no directory for its record: {}", record.as_ref().err().map_or_else(String::new, ToString::to_string))),
+            };
+            if let Some(note) = note {
                 notes.push(format!("{}: {note}", path.display()));
+            }
+            if settled(&path, seen.as_ref()) {
+                cleared.push(path);
             }
         }
     }
@@ -68,7 +84,17 @@ pub(super) fn reconcile() -> Vec<String> {
     notes.extend(managed_notes(Path::new(MANAGED_DIR)));
     let user = std::env::var("USER").ok();
     notes.extend(profile_notes(Path::new(MANAGED_PREFS_DIR), user.as_deref()));
-    notes
+    (notes, cleared)
+}
+
+/// Hooks may go into `path`: a later look at it cannot take them for
+/// the trace of a key that was taken out.
+fn settled(path: &Path, seen: Option<&Seen>) -> bool {
+    if seen.is_some_and(|s| matches!(s.get(path), Ok(Some(_)))) {
+        return true;
+    }
+    let v = std::fs::read_to_string(path).ok().and_then(|t| json::parse(&t).ok());
+    v.is_some_and(|v| v.get(KEY).is_some() || reports_turn_start(&v))
 }
 
 /// One line for each plist of Claude Code's domain under `dir`, the
@@ -142,8 +168,8 @@ pub(super) fn managed_notes(dir: &Path) -> Vec<String> {
 }
 
 /// The user settings file at `path` with the key set to "accept" when
-/// it names no value; a missing file counts as an empty one.
-pub(super) fn reconcile_file(path: &Path) -> Option<String> {
+/// it names no value and never did; a missing file counts as an empty one.
+pub(super) fn reconcile_file(path: &Path, seen: &mut Seen) -> Option<String> {
     let mut read = match std::fs::read_to_string(path) {
         Ok(text) => Some(text),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
@@ -152,36 +178,89 @@ pub(super) fn reconcile_file(path: &Path) -> Option<String> {
     // claude code writes the same file; what it wrote meanwhile is
     // merged with again rather than replaced
     for _ in 0..ATTEMPTS {
-        let new_text = match with_accept(read.as_deref().unwrap_or("{}\n")) {
-            Ok(text) => text,
+        let text = read.as_deref().unwrap_or("{}\n");
+        let v = match settings(text) {
+            Ok(v) => v,
             Err(note) => return note,
         };
-        match crate::plugins::claudecode::replace_unless_changed(path, read.as_deref(), &new_text) {
+        if let Some(value) = v.get(KEY) {
+            // a removal later on is told by this line
+            let kept = seen.set(path, Mark::Seen).err().map(|why| format!("{KEY} is there but not recorded: {why}"));
+            return match value.str() {
+                Some(ACCEPT) => kept,
+                _ => Some(format!("{KEY} is {} here, left as the person set it", value.to_json())),
+            };
+        }
+        if locked(path) {
+            return Some(format!("locked against changes, {KEY} left out"));
+        }
+        if let Some(why) = left_out(path, &v, seen) {
+            return Some(why);
+        }
+        let record = || seen.set(path, Mark::Seen).map_err(|why| std::io::Error::other(format!("not recorded: {why}")));
+        let outcome = crate::plugins::claudecode::replace_unless_changed(path, read.as_deref(), &with_accept(v, text), record);
+        let (why, again) = match outcome {
             Ok(Replaced::Done) => return Some(format!("{KEY} set to accept")),
-            Ok(Replaced::Changed(now)) => read = now,
-            Err(e) => return Some(format!("could not be written, {KEY} left out: {e}")),
+            Ok(Replaced::Changed(now)) => {
+                read = now;
+                (format!("changed by another writer on each of {ATTEMPTS} tries; {KEY} left out until the next pass"), true)
+            }
+            Err(e) => (format!("could not be written, {KEY} left out: {e}"), false),
+        };
+        // the line written for this try says again that marspot never wrote it
+        if let Err(e) = seen.set(path, Mark::Unwritten) {
+            return Some(format!("{why}; not tried again: {e}"));
+        }
+        if !again {
+            return Some(why);
         }
     }
     Some(format!("changed by another writer on each of {ATTEMPTS} tries; {KEY} left out until the next pass"))
 }
 
-/// `text` with the key set to "accept", or why it is not written: a
-/// note worth logging, or none when there is nothing to do.
-fn with_accept(text: &str) -> Result<String, Option<String>> {
-    let mut v = json::parse(text).map_err(|_| None)?;
-    if !matches!(v, Value::Obj(_)) {
-        return Err(Some(format!("not the shape of Claude Code settings; {KEY} left out")));
+/// The file at `path` takes no rename over it (Finder's Locked, or an
+/// append-only flag): trying would only rewrite the record every pass.
+fn locked(path: &Path) -> bool {
+    use std::os::macos::fs::MetadataExt;
+    const FLAGS: u32 = libc::UF_IMMUTABLE | libc::UF_APPEND | libc::SF_IMMUTABLE | libc::SF_APPEND;
+    std::fs::metadata(path).is_ok_and(|m| m.st_flags() & FLAGS != 0)
+}
+
+/// Why the key does not go into the settings `v` at `path`, which lack
+/// it; None when it does.
+fn left_out(path: &Path, v: &Value, seen: &mut Seen) -> Option<String> {
+    match seen.get(path) {
+        Err(why) => Some(format!("{KEY} left out, the record of where it was added cannot be read ({why}); removing that file lets marspot add the key and its hooks again")),
+        Ok(Some(Mark::Seen)) => Some(format!("{KEY} is recorded as added here before and is absent; marspot leaves it out")),
+        Ok(Some(Mark::Unwritten)) => None,
+        // builds that leave this entry see to the key too, so the key
+        // may have been taken out and its record lost
+        Ok(None) if reports_turn_start(v) => {
+            let lost = seen.set(path, Mark::Seen).err().map_or_else(String::new, |why| format!(" ({why})"));
+            Some(format!("{KEY} left out, marspot's hooks are here already and no record says whether the key was taken out{lost}"))
+        }
+        Ok(None) => None,
     }
-    match v.get(KEY) {
-        Some(Value::Str(s)) if s == ACCEPT => return Err(None),
-        Some(other) => return Err(Some(format!("{KEY} is {} here, left as the person set it", other.to_json()))),
-        None => v.set(KEY, Value::from(ACCEPT)),
+}
+
+/// The settings object in `text`, or a note worth logging; none for a
+/// file that does not parse.
+fn settings(text: &str) -> Result<Value, Option<String>> {
+    match json::parse(text) {
+        Ok(v @ Value::Obj(_)) => Ok(v),
+        Ok(_) => Err(Some(format!("not the shape of Claude Code settings; {KEY} left out"))),
+        Err(_) => Err(None),
     }
+}
+
+/// The text of the settings `v`, read from `text`, with the key added.
+fn with_accept(mut v: Value, text: &str) -> String {
+    v.set(KEY, Value::from(ACCEPT));
     let mut new_text = pretty(&v);
     if text.ends_with('\n') {
         new_text.push('\n');
     }
-    Ok(new_text)
+    new_text
 }
 
 /// A Claude session runs in `dir`: its project settings are looked at
@@ -218,265 +297,5 @@ fn stricter(f: &Path) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn dir() -> PathBuf {
-        let d = std::env::temp_dir().join(format!("pb-inbound-{}", marspot_peer::rand::hex(6)));
-        std::fs::create_dir_all(&d).unwrap();
-        d
-    }
-
-    #[test]
-    fn the_key_is_added_beside_everything_else_once() {
-        let d = dir();
-        let f = d.join("settings.json");
-        let before = "{\n  \"model\": \"opus\",\n  \"env\": {\n    \"A\": \"1\"\n  },\n  \"hooks\": {}\n}\n";
-        std::fs::write(&f, before).unwrap();
-        assert_eq!(reconcile_file(&f).as_deref(), Some("crossSessionInbound set to accept"));
-        let text = std::fs::read_to_string(&f).unwrap();
-        assert_eq!(text, "{\n  \"model\": \"opus\",\n  \"env\": {\n    \"A\": \"1\"\n  },\n  \"hooks\": {},\n  \"crossSessionInbound\": \"accept\"\n}\n");
-        let modified = std::fs::metadata(&f).unwrap().modified().unwrap();
-        assert_eq!(reconcile_file(&f), None, "already accept: not written again");
-        assert_eq!(std::fs::read_to_string(&f).unwrap(), text);
-        assert_eq!(std::fs::metadata(&f).unwrap().modified().unwrap(), modified);
-        std::fs::remove_dir_all(&d).unwrap();
-    }
-
-    #[test]
-    fn a_value_the_person_set_is_left_alone() {
-        let d = dir();
-        let f = d.join("settings.json");
-        for set in ["{\"crossSessionInbound\": \"hold\"}", "{\"crossSessionInbound\": \"refuse\"}\n", "{\"crossSessionInbound\": 1}", "[1]", "{ \"model\": "] {
-            std::fs::write(&f, set).unwrap();
-            let note = reconcile_file(&f);
-            assert_eq!(std::fs::read_to_string(&f).unwrap(), set);
-            if set.starts_with("{\"cross") {
-                assert!(note.as_deref().is_some_and(|n| n.contains("left as the person set it")), "{note:?}");
-            }
-        }
-        std::fs::remove_dir_all(&d).unwrap();
-    }
-
-    /// The profiles' files are links to one shared file: it is written
-    /// through the link, which stays a link.
-    #[test]
-    fn a_profile_link_is_written_through() {
-        let d = dir();
-        let shared = d.join("shared.json");
-        std::fs::write(&shared, "{\n  \"model\": \"opus\"\n}\n").unwrap();
-        let profile = d.join("profile-1");
-        std::fs::create_dir_all(&profile).unwrap();
-        let link = profile.join("settings.json");
-        std::os::unix::fs::symlink(&shared, &link).unwrap();
-        let real = link.canonicalize().unwrap();
-        assert_eq!(reconcile_file(&real).as_deref(), Some("crossSessionInbound set to accept"));
-        assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
-        let v = json::parse(&std::fs::read_to_string(&link).unwrap()).unwrap();
-        assert_eq!((v.str_at("model"), v.str_at(KEY)), (Some("opus"), Some("accept")));
-        std::fs::remove_dir_all(&d).unwrap();
-    }
-
-    /// Makes the directory writable again and removes it, also when the
-    /// test panics before its end.
-    struct Writable(PathBuf);
-
-    impl Drop for Writable {
-        fn drop(&mut self) {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o700));
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-
-    /// The note is logged with the file's path in front of it.
-    #[test]
-    fn a_file_that_cannot_be_written_says_why() {
-        use std::os::unix::fs::PermissionsExt;
-        let d = Writable(dir());
-        let f = d.0.join("settings.json");
-        std::fs::write(&f, "{}\n").unwrap();
-        std::fs::set_permissions(&d.0, std::fs::Permissions::from_mode(0o500)).unwrap();
-        let note = reconcile_file(&f);
-        let left = std::fs::read_to_string(&f);
-        drop(d);
-        assert!(note.as_deref().is_some_and(|n| n.starts_with("could not be written, crossSessionInbound left out: ") && n.contains("ermission denied")), "{note:?}");
-        assert_eq!(left.unwrap(), "{}\n");
-    }
-
-    /// `change` runs where another writer could change the file: after
-    /// the temp file is written, before the check that precedes the
-    /// rename.  Cleared again when the test ends, panic or not.
-    struct BeforeRename;
-
-    impl BeforeRename {
-        fn set(change: impl FnMut(&Path) + 'static) -> BeforeRename {
-            crate::plugins::claudecode::BEFORE_RENAME.with(|h| *h.borrow_mut() = Some(Box::new(change)));
-            BeforeRename
-        }
-    }
-
-    impl Drop for BeforeRename {
-        fn drop(&mut self) {
-            crate::plugins::claudecode::BEFORE_RENAME.with(|h| *h.borrow_mut() = None);
-        }
-    }
-
-    #[test]
-    fn a_write_by_another_writer_is_merged_with_on_the_next_try() {
-        let d = dir();
-        let f = d.join("settings.json");
-        std::fs::write(&f, "{\n  \"model\": \"opus\"\n}\n").unwrap();
-        let tries = std::rc::Rc::new(std::cell::Cell::new(0));
-        let seen = tries.clone();
-        let hook = BeforeRename::set(move |p| {
-            seen.set(seen.get() + 1);
-            if seen.get() == 1 {
-                std::fs::write(p, "{\n  \"model\": \"opus\",\n  \"theme\": \"dark\"\n}\n").unwrap();
-            }
-        });
-        let note = reconcile_file(&f);
-        drop(hook);
-        assert_eq!(note.as_deref(), Some("crossSessionInbound set to accept"));
-        assert_eq!(tries.get(), 2, "one try lost to the other writer, the second one taken");
-        let text = std::fs::read_to_string(&f).unwrap();
-        assert_eq!(text, "{\n  \"model\": \"opus\",\n  \"theme\": \"dark\",\n  \"crossSessionInbound\": \"accept\"\n}\n");
-        let left: Vec<_> = std::fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name()).collect();
-        assert_eq!(left, [std::ffi::OsString::from("settings.json")], "no temp file is left behind");
-        std::fs::remove_dir_all(&d).unwrap();
-    }
-
-    #[test]
-    fn a_file_changed_on_every_try_is_left_alone_with_a_note() {
-        let d = dir();
-        let f = d.join("settings.json");
-        std::fs::write(&f, "{}\n").unwrap();
-        let tries = std::rc::Rc::new(std::cell::Cell::new(0));
-        let seen = tries.clone();
-        let hook = BeforeRename::set(move |p| {
-            seen.set(seen.get() + 1);
-            std::fs::write(p, format!("{{\"n\": {}}}\n", seen.get())).unwrap();
-        });
-        let note = reconcile_file(&f);
-        drop(hook);
-        assert_eq!(note.as_deref(), Some("changed by another writer on each of 3 tries; crossSessionInbound left out until the next pass"));
-        assert_eq!(tries.get(), ATTEMPTS);
-        assert_eq!(std::fs::read_to_string(&f).unwrap(), "{\"n\": 3}\n", "what the other writer wrote last");
-        let left: Vec<_> = std::fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name()).collect();
-        assert_eq!(left, [std::ffi::OsString::from("settings.json")], "no temp file is left behind");
-        std::fs::remove_dir_all(&d).unwrap();
-    }
-
-    #[test]
-    fn a_missing_file_is_started_with_the_key() {
-        let d = dir();
-        let f = d.join("settings.json");
-        assert_eq!(reconcile_file(&f).as_deref(), Some("crossSessionInbound set to accept"));
-        assert_eq!(std::fs::read_to_string(&f).unwrap(), "{\n  \"crossSessionInbound\": \"accept\"\n}\n");
-        std::fs::remove_dir_all(&d).unwrap();
-    }
-
-    #[test]
-    fn a_stricter_managed_policy_is_reported_and_not_edited() {
-        let d = dir();
-        assert!(managed_notes(&d).is_empty(), "no managed settings here");
-        let main = d.join("managed-settings.json");
-        std::fs::write(&main, "{\"crossSessionInbound\": \"hold\"}").unwrap();
-        let drop_ins = d.join("managed-settings.d");
-        std::fs::create_dir_all(&drop_ins).unwrap();
-        std::fs::write(drop_ins.join("20-open.json"), "{\"crossSessionInbound\": \"accept\"}").unwrap();
-        std::fs::write(drop_ins.join("10-shut.json"), "{\"crossSessionInbound\": \"refuse\"}").unwrap();
-        std::fs::write(drop_ins.join("notes.txt"), "{\"crossSessionInbound\": \"refuse\"}").unwrap();
-        let notes = managed_notes(&d);
-        assert_eq!(notes.len(), 2, "{notes:?}");
-        assert!(notes[0].starts_with(&main.display().to_string()) && notes[0].contains("\"hold\" in the machine's managed settings"), "{notes:?}");
-        assert!(notes[1].starts_with(&drop_ins.join("10-shut.json").display().to_string()) && notes[1].contains("\"refuse\""), "{notes:?}");
-        assert_eq!(std::fs::read_to_string(&main).unwrap(), "{\"crossSessionInbound\": \"hold\"}");
-        std::fs::remove_dir_all(&d).unwrap();
-    }
-
-    /// `json` written as a plist of the binary form a profile installs.
-    fn binary_plist(f: &Path, json: &str) {
-        let src = f.with_extension("json");
-        std::fs::write(&src, json).unwrap();
-        let st = std::process::Command::new("/usr/bin/plutil").args(["-convert", "binary1", "-o"]).arg(f).arg(&src).status().unwrap();
-        assert!(st.success());
-        std::fs::remove_file(&src).unwrap();
-    }
-
-    #[test]
-    fn a_stricter_configuration_profile_is_reported_and_not_edited() {
-        let d = dir();
-        assert!(profile_notes(&d, Some("me")).is_empty(), "no profile here");
-        let machine = d.join("com.anthropic.claudecode.plist");
-        binary_plist(&machine, r#"{"crossSessionInbound": "refuse", "permissions": {"deny": ["SendMessage"]}}"#);
-        std::fs::create_dir_all(d.join("me")).unwrap();
-        let mine = d.join("me").join("com.anthropic.claudecode.plist");
-        let xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict><key>crossSessionInbound</key><string>hold</string></dict></plist>\n";
-        std::fs::write(&mine, xml).unwrap();
-        std::fs::create_dir_all(d.join("other")).unwrap();
-        binary_plist(&d.join("other").join("com.anthropic.claudecode.plist"), r#"{"crossSessionInbound": "refuse"}"#);
-        let before = std::fs::read(&machine).unwrap();
-        let notes = profile_notes(&d, Some("me"));
-        assert_eq!(notes.len(), 2, "the machine's and this user's, not another user's: {notes:?}");
-        assert!(notes[0].starts_with(&machine.display().to_string()) && notes[0].contains("\"refuse\" in a configuration profile"), "{notes:?}");
-        assert!(notes[1].starts_with(&mine.display().to_string()) && notes[1].contains("\"hold\""), "{notes:?}");
-        assert_eq!(std::fs::read(&machine).unwrap(), before);
-        assert_eq!(std::fs::read_to_string(&mine).unwrap(), xml);
-        for user in [None, Some(""), Some(".."), Some("me/..")] {
-            assert_eq!(profile_notes(&d, user).len(), 1, "{user:?}: the machine's only");
-        }
-        std::fs::remove_dir_all(&d).unwrap();
-    }
-
-    #[test]
-    fn a_profile_naming_accept_or_nothing_says_nothing() {
-        let d = dir();
-        let f = d.join("com.anthropic.claudecode.plist");
-        for json in [r#"{"crossSessionInbound": "accept"}"#, r#"{"permissions": {"deny": ["Bash"]}}"#] {
-            binary_plist(&f, json);
-            assert!(profile_notes(&d, None).is_empty(), "{json}");
-        }
-        std::fs::remove_dir_all(&d).unwrap();
-    }
-
-    /// A managed plist that cannot be read as an object is reported rather
-    /// than taken as no value.
-    #[test]
-    fn a_profile_that_is_not_an_object_or_too_large_is_reported() {
-        let d = dir();
-        let f = d.join("com.anthropic.claudecode.plist");
-        let cases: [(&[u8], &str); 3] = [(b"not a plist", "plutil: "), (b"[\"accept\"]", "not an object"), (&[b' '; (MAX_PROFILE_BYTES + 1) as usize], "more than 1048576")];
-        for (bytes, why) in cases {
-            if bytes.starts_with(b"[") {
-                binary_plist(&f, std::str::from_utf8(bytes).unwrap());
-            } else {
-                std::fs::write(&f, bytes).unwrap();
-            }
-            let notes = profile_notes(&d, None);
-            assert_eq!(notes.len(), 1, "{why}");
-            assert!(notes[0].contains("cannot be read (") && notes[0].contains(why), "{notes:?}");
-        }
-        std::fs::remove_file(&f).unwrap();
-        std::fs::create_dir_all(&f).unwrap();
-        assert!(profile_notes(&d, None)[0].contains("not a file"));
-        std::fs::remove_dir_all(&d).unwrap();
-    }
-
-    #[test]
-    fn a_stricter_project_is_reported_and_not_edited() {
-        let d = dir();
-        let (strict, lenient, plain) = (d.join("strict"), d.join("lenient"), d.join("plain"));
-        for p in [&strict, &lenient, &plain] {
-            std::fs::create_dir_all(p.join(".claude")).unwrap();
-        }
-        std::fs::write(strict.join(".claude").join("settings.local.json"), "{\"crossSessionInbound\": \"refuse\"}").unwrap();
-        std::fs::write(lenient.join(".claude").join("settings.json"), "{\"crossSessionInbound\": \"accept\"}").unwrap();
-        std::fs::write(plain.join(".claude").join("settings.json"), "{\"model\": \"opus\"}").unwrap();
-        let notes = project_notes(&[strict.clone(), lenient, plain]);
-        assert_eq!(notes.len(), 1, "{notes:?}");
-        assert!(notes[0].starts_with(&strict.join(".claude").join("settings.local.json").display().to_string()) && notes[0].contains("\"refuse\""), "{notes:?}");
-        assert_eq!(std::fs::read_to_string(strict.join(".claude").join("settings.local.json")).unwrap(), "{\"crossSessionInbound\": \"refuse\"}");
-        std::fs::remove_dir_all(&d).unwrap();
-    }
-}
+#[path = "claude_inbound_tests.rs"]
+mod tests;

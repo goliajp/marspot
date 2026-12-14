@@ -247,6 +247,9 @@ pub(crate) const STATE_MAP: &[Entry] = &[
     e("handoff/<id>.ledger", Draft, "handoff ledger (switch)", "one per pane", true),
     e("handoff/<id>.md", Draft, "handoff ledger (switch)", "one per pane", true),
     e("handoff/<id>.model", Draft, "handoff carried (switch)", "one per pane", true),
+    // not rebuilt once lost: the Claude settings files where a missing key was taken out
+    e("peerbus/claude-inbound.tsv", Draft, "peerbus claude_inbound_seen (config_apply)", "256 files", true),
+    e("peerbus/claude-inbound.tsv.new", Runtime, "peerbus claude_inbound_seen (atomic replace)", "one, renamed over it", false),
     e("peerbus/titles.tsv", Derived, "peerbus title (messaging)", "one row per pane", true),
     // the relay is marspot-peer, another binary
     e("peerbus/<n>-in.sock", Runtime, "peerbus inbox relay", "one per relay", true),
