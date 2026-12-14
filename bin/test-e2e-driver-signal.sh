@@ -100,11 +100,14 @@ done
 check "exit 130 (got $rc)" test "$rc" -eq 130
 check "the second suite was never started" bash -c "! grep -q 'test-second.sh' '$S/ssh.log'"
 check "the remote process group was told to stop" grep -q 'kill -TERM -- -.*marspot-e2e-.*\.pgid' "$S/ssh.log"
-check "the suite's sandbox was reaped" grep -qE 'kill-sandbox-marspot.sh --state-dir /tmp/msp-e2e-[0-9]+-1$' "$S/ssh.log"
+check "the suite's sandbox was reaped, and its capture of tccd's log" \
+  grep -qE 'kill-sandbox-marspot.sh --state-dir /tmp/msp-e2e-[0-9]+-1; .*_tcc-stream.sh drop /tmp/msp-e2e-[0-9]+-1.before$' "$S/ssh.log"
+check "and any capture of the run no hold stopped" grep -qE '_tcc-stream.sh drop /tmp/msp-e2e-[0-9]+-; ' "$S/ssh.log"
 check "the suite was stopped" gone "$(cat "$S/suite.pid")"
 check "the sandbox was cleaned inside the lock" grep -q 'kill-sandbox held=1' "$S/events"
 check "bench-lock let go only after that cleanup" before "$S/events" 'kill-sandbox held=1' 'bench-lock released'
 check "a stopped run still unregisters the sandbox's bundles in the lock" before "$S/events" 'lsregister held=1 drop' 'bench-lock released'
+check "and stops the capture of tccd's log in the lock" before "$S/events" 'tcc-stream held=1 drop .*/tmp/msp-e2e-[0-9]*-1.before$' 'bench-lock released'
 check "the before snapshot was taken inside the lock" grep -q 'suite-clean snap held=1' "$S/events"
 check "the stopped run skipped the check" bash -c "! grep -q 'suite-clean check' '$S/events'"
 check "the local lock was removed" test ! -e "$LOCK"
@@ -139,6 +142,7 @@ PATH="$S/stubs:$PATH" HOST=stub.invalid REMOTE_NAME="$NAME" timeout 60 \
 check "exit 1 (got $rc)" test "$rc" -eq 1
 check "the check ran inside the lock, after the cleanup" before "$S/events" 'kill-sandbox held=1' 'suite-clean check held=1'
 check "bench-lock let go only after the check" before "$S/events" 'suite-clean check held=1' 'bench-lock released'
+check "and after the capture of tccd's log was stopped" before "$S/events" 'tcc-stream held=1 drop' 'bench-lock released'
 check "the sandbox's bundles were unregistered inside the lock, after the stop" \
   before "$S/events" 'kill-sandbox held=1' 'lsregister held=1 drop .*/tmp/msp-e2e-[0-9]*-1$'
 check "and before the check" before "$S/events" 'lsregister held=1 drop' 'suite-clean check held=1'

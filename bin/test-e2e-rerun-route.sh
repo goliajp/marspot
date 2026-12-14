@@ -60,7 +60,7 @@ source "$ROOT/bin/_lock-mark.sh"
 source "$ROOT/bin/_e2e-lock-kind.sh"
 MAX_WAIT=3600 BUILD_TIMEOUT=1800 SUITE_TIMEOUT=900
 
-LOAD=$'window: alone\nunread: tcc log: log show did not finish\nclean=2'
+LOAD=$'window: alone\nunread: tcc capture: before the run: the log stream did not start within 10 s\nclean=2'
 is() { test "$(rerun_class "$2")" = "$1"; }
 echo "class: why the check could not be read"
 check "a log query out of time is load" is load "$LOAD"
@@ -140,7 +140,7 @@ check "exit 0 (got $rc)" test "$rc" -eq 0
 check "the first run held gui on the window host" \
   grep -q '^bench-lock holding gui nested=0 --max-wait 2 --until +15m marspot-job e2e test-first.sh --key marspot:e2e:test-first$' "$S/events"
 check "the rerun is said, with its class and where" \
-  grep -q '==> isolated rerun: .* test-first.sh on stub.invalid: first run unreadable (load: tcc log: log show did not finish); .*running it again on the bench host under bench$' "$S/driver.log"
+  grep -q '==> isolated rerun: .* test-first.sh on stub.invalid: first run unreadable (load: tcc capture: before the run: the log stream did not start within 10 s); .*running it again on the bench host under bench$' "$S/driver.log"
 check "then bench, its note and key" \
   grep -q '^bench-lock holding bench nested=0 --max-wait 1800 --until +45m marspot-job isolated rerun test-first.sh --key marspot:e2e:isolated-bench-test-first$' "$S/events"
 check "on the bench host, in the bench copy, built in the hold, from the run dir" \
@@ -154,7 +154,7 @@ check "the suite passed on the bench host's rerun" \
 check "the second suite held gui on the window host" \
   grep -q '^bench-lock holding gui nested=0 --max-wait 2 --until +15m marspot-job e2e test-second.sh --key marspot:e2e:test-second$' "$S/events"
 check "a row went into the record with the bench host" \
-  grep -qE '^\| [0-9-]+ [0-9:]+ JST \| test-first.sh on stub.invalid \| load: tcc log: log show did not finish \| .*load1 at rerun not read \| bench on bench.invalid: PASS  [0-9]+s  test-first.sh \|$' "$(rec)"
+  grep -qE '^\| [0-9-]+ [0-9:]+ JST \| test-first.sh on stub.invalid \| load: tcc capture: before the run: the log stream did not start within 10 s \| .*load1 at rerun not read \| bench on bench.invalid: PASS  [0-9]+s  test-first.sh \|$' "$(rec)"
 check "one row only" test "$(grep -c 'test-first.sh on' "$(rec)")" -eq 1
 check "the bench copy's local lock is gone" test ! -e "/tmp/marspot-bench-remote.$COPY.lock.d"
 ((failed > before_case)) && dump lock-bench
@@ -176,7 +176,7 @@ drive
 check "exit 0 (got $rc)" test "$rc" -eq 0
 check "the rerun held gui on the same host" grep -q 'holding gui nested=0 --max-wait 1800 .*isolated rerun test-first.sh' "$S/events"
 check "nothing went to the bench host" not on bench.invalid '.'
-check "the record says screen and gui" grep -qE '\| screen: tcc log: .* \| gui on stub.invalid: PASS' "$(rec)"
+check "the record says screen and gui" grep -qE '\| screen: tcc capture: .* \| gui on stub.invalid: PASS' "$(rec)"
 ((failed > before_case)) && dump lock-screen
 
 echo "bench-undecided: the bench host's rerun gets no bench hold"

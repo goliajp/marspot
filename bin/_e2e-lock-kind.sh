@@ -166,7 +166,7 @@ rerun_bench_lock() {
 # lines, bin/_e2e-suite-clean.py) that say the host was too slow: a log
 # query or the sandbox's stop that did not finish in its time, the Dock
 # logging a line later than the probe waited for
-RERUN_LOAD_RE="^(tcc log: log show did not finish|dock log: log show gave no output|stop: the stop of the sandbox exited 124"
+RERUN_LOAD_RE="^(tcc capture: before the run: the log stream did not start within 10 s|dock log: log show gave no output|stop: the stop of the sandbox exited 124"
 RERUN_LOAD_RE+="|dock: tiles at once: the suite's tile at .* came before the Dock logged the probe's tile gone"
 RERUN_LOAD_RE+="|dock probe (before|after) the suite: the Dock logged no tile (removal|for the probe) within 15 s)"
 # The reasons that name another job's window, app, Dock tile, Dock or lock

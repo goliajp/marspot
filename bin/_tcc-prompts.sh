@@ -1,8 +1,9 @@
 #!/bin/bash
-# bin/_tcc-prompts.sh START PATH_PREFIX — the system permission requests
-# tccd handled for one copy of the app since START ("YYYY-MM-DD HH:MM:SS",
-# local time), and which of them it decided to ask the user about, read
-# from the unified log.
+# bin/_tcc-prompts.sh FILE START END PATH_PREFIX — the system permission
+# requests tccd handled for one copy of the app, and which of them it
+# decided to ask the user about, read from a live capture of tccd's log:
+# FILE, and the answers START and END of `bin/_tcc-stream.sh start` and
+# `end`, which made it.
 #
 # A request is the app's when its attribution names a process running
 # from under PATH_PREFIX, as the responsible process or the requesting
@@ -23,65 +24,12 @@
 #           (no record and only a preflight, service policy, entitlement)
 #
 # Prints one line per request that is not policy ("prompt|stored <time>
-# <service> ...") and last "requests=N prompts=P stored=S".
-# Exit 0 when it could read the log; 2 when it cannot see: `log show`
-# failed, tccd logged no request from any process in the window (the
-# witness that the log is readable at all), or an attribution was
-# redacted, in which case a request of the app's could hide behind it.
+# <service> ...") and last "requests=N prompts=P stored=S witness=R", R the
+# requests of every process.
+# Exit 0 when the capture has every request; 2, with why, when it cannot
+# see: a witness request of the capture is not in it whole, the stream
+# reported a loss, a request does not say whose it is (its attribution lost
+# or redacted), or one of the app's lacks its result.
 set -uo pipefail
-start="${1:?usage: $0 START PATH_PREFIX}"
-prefix="${2:?usage: $0 START PATH_PREFIX}"
-/usr/bin/log show --start "$start" --style ndjson \
-  --predicate 'process == "tccd" AND eventMessage BEGINSWITH "AUTHREQ_"' |
-  /usr/bin/python3 -c '
-import json, re, sys
-prefix = sys.argv[1]
-ours_re = re.compile(r"(?:responsible_path|binary_path)=" + re.escape(prefix))
-reqs = {}
-redacted = False
-for line in sys.stdin:
-    try:
-        e = json.loads(line)
-    except ValueError:
-        continue
-    msg = e.get("eventMessage", "")
-    if "<private>" in msg:
-        redacted = True
-    mid = re.search(r"msgID=([^,]+)", msg)
-    if not mid:
-        continue
-    r = reqs.setdefault(mid.group(1), {"t": e.get("timestamp", "?")[:19], "ours": False,
-                                       "prompt": False, "svc": "?", "result": None})
-    if ours_re.search(msg):
-        r["ours"] = True
-    if msg.startswith("AUTHREQ_PROMPTING"):
-        r["prompt"] = True
-    svc = re.search(r"service=(\w+)", msg)
-    if svc:
-        r["svc"] = svc.group(1)
-    res = re.search(r"authValue=(\d+), authReason=(\d+)", msg)
-    if res:
-        r["result"] = (int(res.group(1)), int(res.group(2)))
-ours = [r for r in reqs.values() if r["ours"]]
-prompts = stored = 0
-for r in ours:
-    t, svc = r["t"], r["svc"]
-    if r["prompt"]:
-        prompts += 1
-        print(f"prompt {t}  {svc}")
-    elif r["result"] and r["result"][1] in (2, 3, 4, 6, 7):
-        stored += 1
-        v, why = r["result"]
-        print(f"stored {t}  {svc}  authValue={v} authReason={why}")
-print(f"requests={len(ours)} prompts={prompts} stored={stored} witness={len(reqs)}")
-sys.exit(2 if redacted or not reqs else 0)
-' "$prefix"
-st=("${PIPESTATUS[@]}")
-if [[ ${st[0]} != 0 ]]; then
-  echo "log show exited ${st[0]}: cannot see" >&2
-  exit 2
-fi
-if [[ ${st[1]} == 2 ]]; then
-  echo "no readable tccd request from any process since $start: cannot see" >&2
-fi
-exit "${st[1]}"
+usage="usage: $0 FILE START END PATH_PREFIX"
+exec /usr/bin/python3 "$(dirname "$0")/_e2e_tcc.py" prompts "${1:?$usage}" "${2:?$usage}" "${3:?$usage}" "${4:?$usage}"

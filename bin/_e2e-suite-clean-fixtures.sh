@@ -54,6 +54,19 @@ TCC_LISTEN_PROMPT="$(ndjson "$(attribution 404.1 "$OTHER" "$BUILD")" "$(ctx 404.
   "AUTHREQ_PROMPTING: msgID=404.1, service=kTCCServiceListenEvent" "$(result 404.1)")"
 TCC_LISTEN_ASK="$(ndjson "AUTHREQ_CTX: msgID=405.1, function=<private>, service=kTCCServiceListenEvent, preflight=no, query=1," \
   "$(attribution 405.1 "$OTHER" "$BUILD")" "$(result 405.1)")"
+# the request bin/_tcc-stream.sh makes at each end of its capture: pid
+witness() {
+  local py=/Applications/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python
+  ndjson "$(ctx "$1.1" kTCCServiceListenEvent)" "$(attribution "$1.1" /usr/libexec/sshd-keygen-wrapper "$py")" "$(result "$1.1")"
+}
+# a capture as bin/_tcc-stream.sh leaves it: the banner, the witness of each end, between them
+# the log lines of each argument
+capture() {
+  echo 'Filtering the log data using "process == "tccd""'
+  witness 8001
+  [[ $# -eq 0 ]] || printf '%s\n' "$@"
+  witness 8002
+}
 TCC_ACCESSING="$(ndjson "$(ctx 402.1 kTCCServiceListenEvent)" "$(attribution 402.1 "$OTHER" "$LANDER")")"
 ME=$'4000\theavy\tholding since 2026-11-27 10:00:00\tsh -c stopped=; ...'
 SOMEONE=$'5000\theavy\tholding since 2026-11-27 09:59:00\tcargo build'
@@ -74,7 +87,7 @@ OURS_TILE="Marspot /private/tmp/msp-e2e-1-1-lander/Marspot.app com.goliajp.marsp
 base() {
   local d="$T/$1"
   mkdir -p "$d/in"
-  printf 'start=2026-11-27 10:00:00\nstart_epoch=1700000000\nfg=1\npersistent=2\nrecent=1\nothers_snap=\ndock_live=1\ntcc_live=1\n' >"$d/before"
+  printf 'start=2026-11-27 10:00:00\nstart_epoch=1700000000\nfg=1\npersistent=2\nrecent=1\nothers_snap=\ndock_live=1\ntcc_start=witness=8001\n' >"$d/before"
   echo 'fg_set=["com.apple.finder"]' >>"$d/before"
   printf 'fg_paths={"com.apple.finder": ["%s"]}\n' "$FINDER_PATH" >>"$d/before"
   echo "persistent_entries=$(entries A B)" >>"$d/before"
@@ -88,7 +101,8 @@ base() {
   tiles A B >"$d/in/persistent.txt"
   tiles C >"$d/in/recent.txt"
   { echo "$HEADER"; opened "$APP_URL" 00.996; launch 01.000; remove 05.000; } >"$d/in/dock.log"
-  printf '%s\n{"count":2,"finished":1}\n' "$TCC_OTHER" >"$d/in/tcc.ndjson"
+  capture "$TCC_OTHER" >"$d/in/tcc.ndjson"
+  echo witness=8002 >"$d/in/tcc-end.txt"
   printf '%s\n' "$ME" >"$d/in/status.txt"
   # our own take, logged a second before the snap
   printf '1699999999\theavy\t0\ttook\tsh -c stopped=; ...\t/w\n' >"$d/in/lock.log"

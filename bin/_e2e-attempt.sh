@@ -42,8 +42,9 @@ run_suite() {
   if [[ $left_ls =~ (^|$'\n')suite_rc=([0-9]+) ]]; then
     suite_rc=${BASH_REMATCH[2]}
   fi
-  # the Dock's lines are shown on a pass too: what a suite did to it is read here and nowhere else
-  (( left_rc != 0 )) || grep -E '^dock' <<<"$left_ls" | sed 's/^/    /' || true
+  # the Dock's lines and the count of TCC requests are shown on a pass too: what a suite did
+  # there is read here and nowhere else
+  (( left_rc != 0 )) || grep -E '^(dock|tcc:)' <<<"$left_ls" | sed 's/^/    /' || true
   (( left_rc != 0 )) || return 0
   echo "  runner after $suite:"
   printf '%s\n' "$left_ls" | sed 's/^/    /'
