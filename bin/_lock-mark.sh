@@ -44,6 +44,11 @@ lock_until() {
 #   marspot:e2e:isolated-bench-SUITE its solo rerun under bench on the
 #                                    bench host, built in the hold
 #   marspot:e2e:embed-launchd        bin/test-embed-launchd.sh
+#   marspot:mobile:build-ios, :build-android
+#                                    bin/test-mobile-ios.sh's and
+#                                    bin/test-mobile-android.sh's builds
+#   marspot:e2e:test-mobile-ios, :test-mobile-android
+#                                    their simulator and emulator runs
 #   marspot:release:update-test      bin/test-release-update.sh
 #   marspot:release:fresh-install    bin/test-fresh-install.sh
 #   marspot:fixtures:appkit          bin/appkit-fixtures.sh
