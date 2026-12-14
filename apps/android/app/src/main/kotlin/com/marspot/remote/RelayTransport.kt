@@ -9,14 +9,17 @@ import kotlinx.coroutines.suspendCancellableCoroutine
  * pairing code, one Device call for the studio's route. The relay's
  * certificate chain is judged by [PlatformTrust].
  */
-internal class RelayTransport private constructor(private val handle: Long) : RemoteTransport {
+internal class RelayTransport private constructor(
+    private val handle: Long,
+    private val native: NativeLink,
+) : RemoteTransport {
     private val lock = Any()
     private var users = 0
     private var closed = false
 
-    override suspend fun send(message: ByteArray) = blocking { LinkJni.send(it, message) }
+    override suspend fun send(message: ByteArray) = blocking { native.send(it, message) }
 
-    override suspend fun receive(): ByteArray = blocking { LinkJni.receive(it) }
+    override suspend fun receive(): ByteArray = blocking { native.receive(it) }
 
     /** Ends the call; a send or receive waiting on another thread fails. */
     override fun close() {
@@ -26,7 +29,7 @@ internal class RelayTransport private constructor(private val handle: Long) : Re
             users++
         }
         try {
-            LinkJni.close(handle)
+            native.close(handle)
         } finally {
             release()
         }
@@ -60,17 +63,20 @@ internal class RelayTransport private constructor(private val handle: Long) : Re
             users--
             closed && users == 0
         }
-        if (free) LinkJni.free(handle)
+        if (free) native.free(handle)
     }
 
     companion object {
         private const val CLOSED = 24
 
-        /** A connect that fails or is cancelled closes and frees the link. */
-        suspend fun open(studio: StudioEndpoint, trust: PlatformTrust): RelayTransport {
-            val transport = RelayTransport(LinkJni.create(trust))
+        suspend fun open(studio: StudioEndpoint, trust: PlatformTrust): RelayTransport =
+            open(studio, LinkJni.create(trust), LinkJni)
+
+        /** Takes over [handle]: a connect that fails or is cancelled closes and frees it. */
+        internal suspend fun open(studio: StudioEndpoint, handle: Long, native: NativeLink): RelayTransport {
+            val transport = RelayTransport(handle, native)
             try {
-                transport.blocking { LinkJni.connect(it, studio.relay.encodeToByteArray(), studio.route) }
+                transport.blocking { native.connect(it, studio.relay.encodeToByteArray(), studio.route) }
             } catch (error: Throwable) {
                 transport.close()
                 throw error
@@ -80,15 +86,24 @@ internal class RelayTransport private constructor(private val handle: Long) : Re
     }
 }
 
-private object LinkJni {
+/** The native core's relay link calls, on a handle until [free]. */
+internal interface NativeLink {
+    fun free(handle: Long)
+    fun connect(handle: Long, relay: ByteArray, route: ByteArray)
+    fun send(handle: Long, message: ByteArray)
+    fun receive(handle: Long): ByteArray
+    fun close(handle: Long)
+}
+
+private object LinkJni : NativeLink {
     init {
         System.loadLibrary("marspot_remote_jni")
     }
 
     external fun create(trust: PlatformTrust): Long
-    external fun free(handle: Long)
-    external fun connect(handle: Long, relay: ByteArray, route: ByteArray)
-    external fun send(handle: Long, message: ByteArray)
-    external fun receive(handle: Long): ByteArray
-    external fun close(handle: Long)
+    external override fun free(handle: Long)
+    external override fun connect(handle: Long, relay: ByteArray, route: ByteArray)
+    external override fun send(handle: Long, message: ByteArray)
+    external override fun receive(handle: Long): ByteArray
+    external override fun close(handle: Long)
 }

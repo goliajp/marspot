@@ -131,7 +131,7 @@ internal class RemoteConnection private constructor(
             keys: DeviceKeyStore,
             signer: BiometricSigner,
             onClose: (RemoteConnection) -> Unit,
-        ): RemoteConnection = open(
+        ): RemoteConnection = authenticate(
             RemoteClient(),
             request.openTransport,
             { challenge -> signer.sign(request.deviceKeyAlias, challenge) },
@@ -160,7 +160,7 @@ internal class RemoteConnection private constructor(
                 client.close()
                 throw error
             }
-            val connection = open(
+            val connection = authenticate(
                 client,
                 { request.openTransport(studio) },
                 { challenge -> signer.sign(request.deviceKeyAlias, challenge) },
@@ -171,7 +171,8 @@ internal class RemoteConnection private constructor(
             return PairedConnection(studio, connection)
         }
 
-        private suspend fun open(
+        /** Takes over [client]: it is closed unless a connection is returned. */
+        internal suspend fun authenticate(
             client: RemoteClient,
             openTransport: suspend () -> RemoteTransport,
             sign: suspend (ByteArray) -> ByteArray,

@@ -3,8 +3,16 @@ import Foundation
 import LocalAuthentication
 import Security
 
+/// What a handshake needs of the device: its ID and its P-256 signing key.
+protocol DeviceSigner: Sendable {
+    var id: UUID { get }
+    var publicKey: Data { get }
+    /// The fixed-width `r || s` signature over `challenge`.
+    func sign(_ challenge: Data) async throws -> Data
+}
+
 /// A paired device's stable ID and its Secure Enclave signing key.
-public struct DeviceKey: Sendable {
+public struct DeviceKey: DeviceSigner {
     public let id: UUID
     public let publicKey: Data
     private let sealedKey: Data

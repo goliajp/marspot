@@ -68,6 +68,15 @@ public final class RemoteSession {
         device: DeviceKey,
         pairingKey: Data? = nil
     ) async throws -> RemoteSession {
+        try await connect(over: link, studioIdentity: studioIdentity, signer: device, pairingKey: pairingKey)
+    }
+
+    static func connect(
+        over link: any RemoteLink,
+        studioIdentity: Data,
+        signer device: any DeviceSigner,
+        pairingKey: Data? = nil
+    ) async throws -> RemoteSession {
         try await connect(over: link, device: device) { core, ephemeral in
             var input = try handshakeInput(studioIdentity, ephemeral, device, pairingKey)
             defer { input.resetBytes(in: input.indices) }
@@ -95,7 +104,7 @@ public final class RemoteSession {
 
     private static func connect(
         over link: any RemoteLink,
-        device: DeviceKey,
+        device: any DeviceSigner,
         preparedCore: NativeCore? = nil,
         begin: (NativeCore, Curve25519.KeyAgreement.PrivateKey) throws -> Data
     ) async throws -> RemoteSession {
@@ -214,7 +223,7 @@ public final class RemoteSession {
     private static func handshakeInput(
         _ studio: Data,
         _ ephemeral: Curve25519.KeyAgreement.PrivateKey,
-        _ device: DeviceKey,
+        _ device: any DeviceSigner,
         _ pairingKey: Data?
     ) throws -> Data {
         guard studio.count == 32 else { throw RemoteError.invalidStudioIdentity }
@@ -233,7 +242,7 @@ public final class RemoteSession {
         return input
     }
 
-    private static func deviceID(_ device: DeviceKey) -> Data {
+    private static func deviceID(_ device: any DeviceSigner) -> Data {
         withUnsafeBytes(of: device.id.uuid) { Data($0) }
     }
 

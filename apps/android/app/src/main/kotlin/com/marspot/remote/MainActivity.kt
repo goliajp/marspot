@@ -33,7 +33,6 @@ import androidx.compose.ui.unit.dp
 import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.SecureRandom
-import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -45,6 +44,7 @@ class MarspotApplication : Application() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var job: Job? = null
     private var coldStarted = false
+    private val trust by lazy { PlatformTrust() }
 
     /** The activity a biometric prompt can show in, while one is resumed. */
     internal var activity: Activity? = null
@@ -56,7 +56,11 @@ class MarspotApplication : Application() {
 
     internal val controller by lazy {
         RemoteController(
-            access = AndroidStudioAccess(this),
+            access = SessionAccess(
+                keys = lazy { DeviceKeyStore(this) },
+                activity = { activity },
+                openTransport = { studio -> RelayTransport.open(studio, trust) },
+            ),
             store = PreferencesStudioStore(this),
             delayFor = { attempt -> reconnectDelay(attempt) },
             sleep = { delay(it) },
@@ -128,67 +132,6 @@ class MainActivity : ComponentActivity() {
         val app = application as MarspotApplication
         if (app.activity === this) app.activity = null
         super.onPause()
-    }
-}
-
-/** The real calls behind the controller: Keystore keys, biometrics, the relay link. */
-private class AndroidStudioAccess(private val app: MarspotApplication) : StudioAccess<RemoteConnection> {
-    private val keys by lazy { DeviceKeyStore(app) }
-    private val trust by lazy { PlatformTrust() }
-
-    private fun signer(): BiometricSigner {
-        val activity = app.activity ?: throw IOException("Open Marspot to approve with biometrics")
-        return BiometricSigner(activity, keys)
-    }
-
-    override suspend fun pair(code: String): Pair<PairedStudio, RemoteConnection> {
-        val alias = "marspot-device-${UUID.randomUUID()}"
-        val deviceId = ByteArray(16).also { SecureRandom().nextBytes(it) }
-        keys.enroll(alias)
-        try {
-            val request = PairingRequest(deviceId, alias) { endpoint -> RelayTransport.open(endpoint, trust) }
-            val paired = RemoteConnection.pair(code, request, keys, signer()) {}
-            follow(paired.connection)
-            return PairedStudio(paired.studio, deviceId, alias) to paired.connection
-        } catch (error: Throwable) {
-            keys.forget(alias)
-            throw error
-        }
-    }
-
-    override suspend fun open(studio: PairedStudio): RemoteConnection {
-        val request = ConnectionRequest(
-            studioIdentity = studio.endpoint.identity,
-            deviceId = studio.deviceId,
-            deviceKeyAlias = studio.deviceKeyAlias,
-            openTransport = { RelayTransport.open(studio.endpoint, trust) },
-        )
-        return RemoteConnection.open(request, keys, signer()) {}.also { follow(it) }
-    }
-
-    override suspend fun resume(
-        previous: RemoteConnection,
-        studio: PairedStudio,
-        resumed: (RemoteConnection) -> Unit,
-    ): RemoteConnection {
-        val connection = previous.resume(RelayTransport.open(studio.endpoint, trust))
-        resumed(connection)
-        // a link failure here leaves the connection disconnected and resumable;
-        // the controller resumes or closes it
-        connection.subscribe()
-        return connection
-    }
-
-    override fun forget(studio: PairedStudio) = keys.forget(studio.deviceKeyAlias)
-
-    // the pane list is what the app follows once connected
-    private suspend fun follow(connection: RemoteConnection) {
-        try {
-            connection.subscribe()
-        } catch (error: Throwable) {
-            connection.close()
-            throw error
-        }
     }
 }
 
