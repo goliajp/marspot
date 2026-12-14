@@ -11,6 +11,20 @@ protocol DeviceSigner: Sendable {
     func sign(_ challenge: Data) async throws -> Data
 }
 
+/// Where device keys are made and kept. The simulator refuses keys that
+/// need biometrics, so a test there supplies its own.
+struct DeviceKeys: Sendable {
+    var create: @Sendable () throws -> any DeviceSigner
+    var load: @Sendable (UUID) throws -> any DeviceSigner
+    var remove: @Sendable (UUID) throws -> Void
+
+    static let secureEnclave = DeviceKeys(
+        create: { try DeviceKey.create() },
+        load: { try DeviceKey.load(id: $0) },
+        remove: { try DeviceKey.remove(id: $0) }
+    )
+}
+
 /// A paired device's stable ID and its Secure Enclave signing key.
 public struct DeviceKey: DeviceSigner {
     public let id: UUID

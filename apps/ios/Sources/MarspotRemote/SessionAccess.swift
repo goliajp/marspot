@@ -5,33 +5,38 @@ import Foundation
 /// Once connected the app follows the pane list.
 @MainActor
 public final class SessionAccess: StudioAccess {
+    private let keys: DeviceKeys
     private let openLink: @MainActor (RemoteStudio) async throws -> any RemoteLink
 
     public convenience init(trust: PlatformTrust = PlatformTrust()) {
         self.init { try await RelayLink.open($0, trust: trust) }
     }
 
-    /// Run the sessions over the calls `openLink` opens.
-    init(openLink: @escaping @MainActor (RemoteStudio) async throws -> any RemoteLink) {
+    /// Run the sessions over the calls `openLink` opens, proved by `keys`.
+    init(
+        keys: DeviceKeys = .secureEnclave,
+        openLink: @escaping @MainActor (RemoteStudio) async throws -> any RemoteLink
+    ) {
+        self.keys = keys
         self.openLink = openLink
     }
 
     public func pair(code: String) async throws -> (PairedStudio, RemoteSession) {
-        let device = try DeviceKey.create()
+        let device = try keys.create()
         do {
-            let (studio, session) = try await RemoteSession.pair(code: code, device: device, openLink: openLink)
+            let (studio, session) = try await RemoteSession.pair(code: code, signer: device, openLink: openLink)
             try await follow(session)
             return (PairedStudio(studio: studio, deviceID: device.id), session)
         } catch {
-            try? DeviceKey.remove(id: device.id)
+            try? keys.remove(device.id)
             throw error
         }
     }
 
     public func open(_ studio: PairedStudio) async throws -> RemoteSession {
-        let device = try DeviceKey.load(id: studio.deviceID)
+        let device = try keys.load(studio.deviceID)
         let link = try await openLink(studio.studio)
-        let session = try await RemoteSession.connect(over: link, studioIdentity: studio.identity, device: device)
+        let session = try await RemoteSession.connect(over: link, studioIdentity: studio.identity, signer: device)
         try await follow(session)
         return session
     }
@@ -59,7 +64,7 @@ public final class SessionAccess: StudioAccess {
     }
 
     public func forget(_ studio: PairedStudio) {
-        try? DeviceKey.remove(id: studio.deviceID)
+        try? keys.remove(studio.deviceID)
     }
 
     private func follow(_ session: RemoteSession) async throws {

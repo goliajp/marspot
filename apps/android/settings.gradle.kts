@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Marspot"
 include(":app")
+include(":e2e")

@@ -91,6 +91,14 @@ public final class RemoteSession {
         device: DeviceKey,
         openLink: (RemoteStudio) async throws -> any RemoteLink
     ) async throws -> (studio: RemoteStudio, session: RemoteSession) {
+        try await pair(code: code, signer: device, openLink: openLink)
+    }
+
+    static func pair(
+        code: String,
+        signer device: any DeviceSigner,
+        openLink: (RemoteStudio) async throws -> any RemoteLink
+    ) async throws -> (studio: RemoteStudio, session: RemoteSession) {
         let core = try NativeCore()
         let studio = try core.pairingOffer(code)
         let link = try await openLink(studio)

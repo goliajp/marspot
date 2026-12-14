@@ -1,0 +1,176 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+		E2E000000000000000000001 /* MarspotRemote in Frameworks */ = {isa = PBXBuildFile; productRef = E2E000000000000000000002 /* MarspotRemote */; };
+
+		E2E000000000000000000003 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E2E000000000000000000004 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E2E000000000000000000005;
+			remoteInfo = RemoteHost;
+		};
+
+		E2E000000000000000000006 /* RemoteHost.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = RemoteHost.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		E2E000000000000000000007 /* RemoteHostTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RemoteHostTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+
+		E2E000000000000000000008 /* Host */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Host; sourceTree = "<group>"; };
+		E2E000000000000000000009 /* Tests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Tests; sourceTree = "<group>"; };
+
+		E2E00000000000000000000A /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E2E000000000000000000001 /* MarspotRemote in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E2E00000000000000000000B /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		E2E00000000000000000000C /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+
+		E2E00000000000000000000D /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				E2E000000000000000000006 /* RemoteHost.app */,
+				E2E000000000000000000007 /* RemoteHostTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		E2E00000000000000000000E = {
+			isa = PBXGroup;
+			children = (
+				E2E000000000000000000008 /* Host */,
+				E2E000000000000000000009 /* Tests */,
+				E2E00000000000000000000D /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+
+		E2E000000000000000000005 /* RemoteHost */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E2E00000000000000000000F;
+			buildPhases = (
+				E2E00000000000000000000B /* Sources */,
+				E2E00000000000000000000A /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				E2E000000000000000000008 /* Host */,
+			);
+			name = RemoteHost;
+			packageProductDependencies = (
+				E2E000000000000000000002 /* MarspotRemote */,
+			);
+			productName = RemoteHost;
+			productReference = E2E000000000000000000006 /* RemoteHost.app */;
+			productType = "com.apple.product-type.application";
+		};
+		E2E000000000000000000010 /* RemoteHostTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E2E000000000000000000011;
+			buildPhases = (
+				E2E00000000000000000000C /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				E2E000000000000000000012 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				E2E000000000000000000009 /* Tests */,
+			);
+			name = RemoteHostTests;
+			productName = RemoteHostTests;
+			productReference = E2E000000000000000000007 /* RemoteHostTests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+
+		E2E000000000000000000004 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				TargetAttributes = {
+					E2E000000000000000000010 = {
+						TestTargetID = E2E000000000000000000005;
+					};
+				};
+			};
+			buildConfigurationList = E2E000000000000000000013;
+			developmentRegion = en;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = E2E00000000000000000000E;
+			packageReferences = (
+				E2E000000000000000000014 /* XCLocalSwiftPackageReference ".." */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = E2E00000000000000000000D /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				E2E000000000000000000005 /* RemoteHost */,
+				E2E000000000000000000010 /* RemoteHostTests */,
+			);
+		};
+
+		E2E000000000000000000012 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = E2E000000000000000000005 /* RemoteHost */;
+			targetProxy = E2E000000000000000000003 /* PBXContainerItemProxy */;
+		};
+
+		E2E000000000000000000015 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		E2E000000000000000000016 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Face ID approves this device to your Mac";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.marspot.remote.e2e;
+			};
+			name = Debug;
+		};
+		E2E000000000000000000017 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = com.marspot.remote.e2e.tests;
+				TEST_TARGET_NAME = RemoteHost;
+			};
+			name = Debug;
+		};
+
+		E2E000000000000000000013 = {isa = XCConfigurationList; buildConfigurations = (E2E000000000000000000015 /* Debug */, ); defaultConfigurationName = Debug; };
+		E2E00000000000000000000F = {isa = XCConfigurationList; buildConfigurations = (E2E000000000000000000016 /* Debug */, ); defaultConfigurationName = Debug; };
+		E2E000000000000000000011 = {isa = XCConfigurationList; buildConfigurations = (E2E000000000000000000017 /* Debug */, ); defaultConfigurationName = Debug; };
+
+		E2E000000000000000000014 /* XCLocalSwiftPackageReference ".." */ = {isa = XCLocalSwiftPackageReference; relativePath = ..; };
+		E2E000000000000000000002 /* MarspotRemote */ = {isa = XCSwiftPackageProductDependency; productName = MarspotRemote; };
+	};
+	rootObject = E2E000000000000000000004 /* Project object */;
+}
