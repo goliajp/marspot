@@ -12,20 +12,30 @@ use crate::plugins::codex::Pays;
 use crate::plugins::claudecode::rooms::unix_now;
 use crate::plugins::handoff::Agent;
 
-/// What a piece of work may do where only paid credits are left.
+/// What a piece of work may do where only paid credits are left.  Only
+/// Codex accounts are ever weighed for it: on another agent's work the
+/// value has no effect.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::plugins) enum Credits {
-    /// It never spends them, whatever the setting says.
-    Never,
-    /// It would, and the setting does not allow it.
-    Held,
+    /// A person chose that helpers may spend them.
     Allowed,
+    /// Nobody chose so: a Codex start is refused where it would spend them.
+    Held,
+    /// A person's own pane the keeper opens again: it goes where it went
+    /// before the setting existed, never refused for credits and never
+    /// placed on them.
+    Kept,
 }
 
 impl Credits {
-    /// For a Codex helper under the setting `s`.
+    /// For a helper or a run under the setting `s`.
     pub(in crate::plugins) fn of(s: SchedCredits) -> Credits {
         if s.places_on_credits() { Credits::Allowed } else { Credits::Held }
+    }
+
+    /// For a helper or a run under the setting in force.
+    pub(in crate::plugins) fn now() -> Credits {
+        Credits::of(marspot::settings::get().sched.credits)
     }
 }
 
@@ -41,11 +51,11 @@ pub(super) fn mark(r: &mut [Recovery], homes: &[(u8, PathBuf)], model: Option<&s
 /// Account `n` of `agent` where work as `want` says could run on paid
 /// credits it may not spend, for an account no rule weighed: one asked
 /// for by its number, a resumed conversation's, or the only one there
-/// is.  Only work that may spend credits passes on an account not known
-/// to leave them alone: a fresh week reading with enough left for its
+/// is.  Work whose credits are held passes only on an account known to
+/// leave them alone: a fresh week reading with enough left for its
 /// hours, or a balance of 0.
 pub(in crate::plugins) fn held_on(agent: Agent, n: u8, model: Option<&str>, want: &Want) -> Option<Recovery> {
-    if agent != Agent::Codex || want.credits == Credits::Allowed {
+    if agent != Agent::Codex || want.credits != Credits::Held {
         return None;
     }
     let now = unix_now();
@@ -59,8 +69,7 @@ pub(in crate::plugins) fn held_on(agent: Agent, n: u8, model: Option<&str>, want
         Pays::Stale => Limit::Stale,
         Pays::Week => Limit::UsedUp,
     };
-    // work that never spends credits gains nothing from the setting
-    Some(Recovery { why: Some(why), limit, credits: want.credits == Credits::Held, ..r })
+    Some(Recovery { why: Some(why), limit, credits: true, ..r })
 }
 
 /// Why account `r`, asked for by its number, is refused.
@@ -84,6 +93,35 @@ pub(in crate::plugins) fn held_text(r: &[Recovery]) -> String {
         free = t(Msg::CreditsFree),
         row = t(Msg::CodexSchedCredits),
     )
+}
+
+/// Codex usage feeds for the tests of what a start may do with credits.
+#[cfg(test)]
+pub(in crate::plugins) mod fixture {
+    use crate::plugins::claudecode::rooms::unix_now;
+    use crate::plugins::usage::iso_utc;
+
+    /// A wallet that would pay: switched on, spending by itself, with a
+    /// balance, read `age` seconds ago.
+    pub(in crate::plugins) fn spendable(age: i64) -> String {
+        format!(r#"{{"enabled":true,"balance":12,"spend":"auto","observed_at":{}}}"#, unix_now() - age)
+    }
+
+    /// The row of account `name` (`Codex`, `Codex 2`), its week `used`
+    /// as read `age` seconds ago, with `credits`: a wallet, or `null`.
+    pub(in crate::plugins) fn row(name: &str, age: i64, used: f64, credits: &str) -> String {
+        let status = if used >= 1.0 { "rejected" } else { "allowed" };
+        let at = iso_utc(unix_now() - age);
+        format!(r#"{{"name":"{name}","status":"{status}","utilization_7d":{used},"reset_7d":99999999999,"collected_at":"{at}","credits":{credits}}}"#)
+    }
+
+    /// The feed of `rows`, written now.
+    pub(in crate::plugins) fn write(rows: &[String]) {
+        let feed = marspot::cc_usage::own_codex_feed_path();
+        std::fs::create_dir_all(feed.parent().unwrap()).unwrap();
+        let at = iso_utc(unix_now());
+        std::fs::write(&feed, format!(r#"{{"generated_at":"{at}","accounts":[{}]}}"#, rows.join(","))).unwrap();
+    }
 }
 
 #[cfg(test)]

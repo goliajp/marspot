@@ -44,9 +44,10 @@ pub(in crate::plugins) struct Want {
 
 impl Want {
     /// `hours` of work on a model the caller `named` or one filled in
-    /// for it; no stop, no batch.
-    pub fn new(hours: f64, named: bool) -> Want {
-        Want { credits: Credits::Never, hours, stop_at: None, prefer: None, claimable: Vec::new(), named, cwd: None, run: None }
+    /// for it, that may do with paid credits what `credits` says; no
+    /// stop, no batch.
+    pub fn new(credits: Credits, hours: f64, named: bool) -> Want {
+        Want { credits, hours, stop_at: None, prefer: None, claimable: Vec::new(), named, cwd: None, run: None }
     }
 }
 

@@ -51,7 +51,7 @@ fn pick_with(a: &Accounts, busy: &[u8], want: &Want, placed: &mut Placed) -> Pic
 /// Work that needs 8.1 points of Fable at its speed, as the reported
 /// helper did.
 fn want() -> Want {
-    Want::new(0.081 / RHO0, true)
+    Want::new(Credits::Held, 0.081 / RHO0, true)
 }
 
 /// P1 to P7 rejected; P8 and P9 each with a Fable pane, and 2.3 and 5.2

@@ -9,7 +9,7 @@ use super::super::notify::Stop;
 use super::super::table::Event;
 use super::super::tests::{shared_at, temp};
 use super::tests::{boxed, written};
-use crate::plugins::usage::for_helpers::Want;
+use crate::plugins::usage::for_helpers::{Credits, Want};
 use super::*;
 
 const ACCESS_SIG: &str = "ACCESS-SIG-0123";
@@ -294,7 +294,7 @@ fn container_codex_default_home_is_an_account() {
     env.set("HOME", dir.display().to_string()).set("MARSPOT_STATE_DIR", dir.join("state"));
     week_left_on_default();
     let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    let (a, l, _) = login::pick(AgentKind::Codex, None, None, Want::new(0.5, true), 30, until).unwrap_or_else(|r| panic!("{}", r.message));
+    let (a, l, _) = login::pick(AgentKind::Codex, None, None, Want::new(Credits::Held, 0.5, true), 30, until).unwrap_or_else(|r| panic!("{}", r.message));
     assert_eq!((a.n, a.home.clone()), (0, dir.join(".codex")));
     assert!(l.expires_at().is_some());
     assert!(login::of_label(AgentKind::Codex, &a.label()).is_some(), "found again by its label");
@@ -312,7 +312,7 @@ fn container_codex_default_home_keeps_the_helpers_stop() {
     env.set("HOME", dir.display().to_string()).set("MARSPOT_STATE_DIR", dir.join("state"));
     week_left_on_default();
     let until = || std::time::Instant::now() + std::time::Duration::from_secs(5);
-    let pick = |stop_at| login::pick(AgentKind::Codex, None, None, Want { stop_at, ..Want::new(0.5, true) }, 30, until());
+    let pick = |stop_at| login::pick(AgentKind::Codex, None, None, Want { stop_at, ..Want::new(Credits::Held, 0.5, true) }, 30, until());
     let (a, _, own) = pick(Some(0.6)).unwrap_or_else(|r| panic!("{}", r.message));
     assert_eq!((a.n, own), (0, Some(0.6)));
     let (_, _, none) = pick(None).unwrap_or_else(|r| panic!("{}", r.message));

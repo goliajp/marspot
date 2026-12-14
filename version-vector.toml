@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1673"  # the Japanese credits cost line says only panes on credits move
+shell   = "0.7.1674"  # helpers, runs and kept helper panes take paid credits from the setting; a person's kept pane is not gated
 core    = "0.12.1001"  # the Japanese credits cost line says only panes on credits move
 session = "0.11.570"  # marspot-term: an unset sched.credits acts as last (not used by session)

@@ -13,7 +13,7 @@ use crate::plugins::{LogLevel, PluginHost};
 use crate::plugins::handoff::launch_line::{self, Launch, Resume};
 use crate::plugins::handoff::{self, Agent};
 use crate::plugins::pty_op;
-use crate::plugins::usage::for_helpers::{self, HELPER_HOURS, Pick, Want};
+use crate::plugins::usage::for_helpers::{self, Credits, HELPER_HOURS, Pick, Want};
 
 pub(super) fn agent_of(key: &str) -> Option<Agent> {
     [Agent::Claude, Agent::Codex, Agent::Gemini, Agent::Kimi].into_iter().find(|a| a.key() == key)
@@ -70,11 +70,18 @@ pub(crate) enum NoStart {
 /// On the keeper's thread: choosing the account may wait on a lock.
 pub(super) fn start_op(k: &Kept, sid: u64, shell: marspot_proc::ProcId) -> Result<pty_op::PtyOp, NoStart> {
     let agent = agent_of(&k.agent).ok_or(NoStart::Line)?;
+    let want = Want::new(credits_of(k), HELPER_HOURS, k.model.is_some());
     let home = match k.profile {
         // an account nobody is logged in to is refused here; the keeper
         // asks again with a growing wait (`KeptPlugin::wait_for_account`)
-        Some(n) => handoff::named(agent, n).map_err(NoStart::Account)?,
-        None => match for_helpers::pick_account(agent, k.model.as_deref(), Want::new(HELPER_HOURS, k.model.is_some())) {
+        Some(n) => {
+            let home = handoff::named(agent, n).map_err(NoStart::Account)?;
+            if let Some(r) = for_helpers::credits::held_on(agent, n, k.model.as_deref(), &want) {
+                return Err(NoStart::Account(for_helpers::credits::held_there_text(agent.key(), k.model.as_deref(), &r)));
+            }
+            home
+        }
+        None => match for_helpers::pick_account(agent, k.model.as_deref(), want) {
             Pick::Account(a) => a.dir,
             // every account refuses it now or nobody is logged in to
             // one: asked again on the same growing wait
@@ -111,6 +118,13 @@ pub(super) fn start_op(k: &Kept, sid: u64, shell: marspot_proc::ProcId) -> Resul
             .step(pty_op::Step::await_process(pid, looks).timeout(Duration::from_secs(30))),
     )
     .ok_or(NoStart::Line)
+}
+
+/// What `k`'s agent may do where only paid credits are left: a pane
+/// under no other pane is a person's and keeps what it had; a helper's
+/// shadow pane goes by the setting, as the helper did.
+fn credits_of(k: &Kept) -> Credits {
+    if k.extra.parent.is_none() { Credits::Kept } else { Credits::now() }
 }
 
 /// The card over a kept pane its agent is started in again.

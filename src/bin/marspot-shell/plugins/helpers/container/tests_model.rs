@@ -7,7 +7,7 @@ use marspot_peer::control::{AgentKind, ErrorCode};
 use marspot_term::test_env::{EnvGuard, TempDir};
 
 use super::{login, records};
-use crate::plugins::usage::for_helpers::Want;
+use crate::plugins::usage::for_helpers::{Credits, Want};
 
 const MODEL: &str = "claude-fable-5-2";
 
@@ -45,10 +45,10 @@ fn spent_home(tag: &str) -> (TempDir, EnvGuard) {
 fn container_helper_on_an_inherited_model_that_fits_nowhere_falls_back() {
     let (_dir, _env) = spent_home("cim");
     let until = || Instant::now() + Duration::from_secs(20);
-    let named = login::pick(AgentKind::Claude, None, Some(MODEL), Want::new(0.5, true), 30, until());
+    let named = login::pick(AgentKind::Claude, None, Some(MODEL), Want::new(Credits::Held, 0.5, true), 30, until());
     let Err(r) = named else { panic!("a named model no account has left was taken") };
     assert_eq!(r.code, ErrorCode::NoAccount, "{}", r.message);
-    let (a, l, _) = login::pick(AgentKind::Claude, None, Some(MODEL), Want::new(0.5, false), 30, until()).unwrap_or_else(|r| panic!("the filled-in model did not fall back: {}", r.message));
+    let (a, l, _) = login::pick(AgentKind::Claude, None, Some(MODEL), Want::new(Credits::Held, 0.5, false), 30, until()).unwrap_or_else(|r| panic!("the filled-in model did not fall back: {}", r.message));
     assert!([1, 2].contains(&a.n), "{}", a.n);
     assert!(l.expires_at().is_some(), "its login is handed on");
 }
@@ -61,7 +61,7 @@ fn container_helper_gets_the_stop_a_host_helper_would() {
     let (_dir, _env) = spent_home("cst");
     let until = || Instant::now() + Duration::from_secs(20);
     let plain = "claude-opus-4-7";
-    let pick = |asked, stop_at| login::pick(AgentKind::Claude, asked, Some(plain), Want { stop_at, ..Want::new(0.5, true) }, 30, until());
+    let pick = |asked, stop_at| login::pick(AgentKind::Claude, asked, Some(plain), Want { stop_at, ..Want::new(Credits::Held, 0.5, true) }, 30, until());
     let (_, _, planned) = pick(None, None).unwrap_or_else(|r| panic!("{}", r.message));
     assert!(planned.is_some_and(|s| s > 0.0 && s <= 0.95), "{planned:?}");
     let (_, _, own) = pick(None, Some(0.6)).unwrap_or_else(|r| panic!("{}", r.message));

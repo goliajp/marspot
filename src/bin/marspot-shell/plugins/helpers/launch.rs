@@ -83,8 +83,7 @@ fn named_account(agent: AgentKind, n: u8) -> Result<Account, Reject> {
 /// its stop where it names one (95% at most), and whether its caller
 /// named the model (`named`) or it was filled in for it.
 pub(super) fn want_of(a: &HelperStartArgs, named: bool) -> Want {
-    let credits = if a.agent == AgentKind::Codex { Credits::of(marspot::settings::get().sched.credits) } else { Credits::Never };
-    Want { credits, stop_at: a.stop_at.map(|p| f64::from(p.min(95)) / 100.0), cwd: a.cwd.clone(), ..Want::new(f64::from(a.budget_minutes) / 60.0, named) }
+    Want { stop_at: a.stop_at.map(|p| f64::from(p.min(95)) / 100.0), cwd: a.cwd.clone(), ..Want::new(Credits::now(), f64::from(a.budget_minutes) / 60.0, named) }
 }
 
 /// The call with a model filled in, when it asked for none and the
@@ -278,7 +277,7 @@ mod default_model_tests {
         for (k, name) in [(AgentKind::Claude, ".claude"), (AgentKind::Codex, ".codex"), (AgentKind::Gemini, ".gemini"), (AgentKind::Kimi, ".kimi-code")] {
             let ten = dir.join(format!("{name}-profile-10"));
             std::fs::create_dir_all(&ten).unwrap();
-            let want = || Want::new(0.5, true);
+            let want = || Want::new(Credits::Held, 0.5, true);
             let err = pick_account(k, Some(10), None, want()).expect_err("nobody is logged in to P10");
             assert!(err.message.contains("P10 is not logged in") && err.message.contains("log in first"), "{}", err.message);
             assert!(err.message.contains(&format!("={} ", ten.display())), "names the command: {}", err.message);
@@ -304,14 +303,13 @@ mod default_model_tests {
         ] {
             marspot::settings::set_for_thread(marspot::settings::parse(body));
             assert_eq!(of(AgentKind::Codex), want, "{body:?}");
-            assert_eq!(of(AgentKind::Claude), Credits::Never, "{body:?}");
+            assert_eq!(of(AgentKind::Claude), want, "inert, but from the setting: {body:?}");
         }
     }
 
     /// An account asked for by its number, and the only one there is, are
     /// not a way around the setting: with its week used up and credits
-    /// left, a helper there is refused until a person chose, and work
-    /// that never spends credits is refused there without the hint.
+    /// left, a helper there is refused until a person chose.
     #[test]
     fn helpers_an_account_nothing_picked_is_refused_on_held_credits() {
         use crate::plugins::usage::login_read::signed_in::fixture::log_in;
@@ -324,7 +322,7 @@ mod default_model_tests {
         let write = |name: &str, used: f64| {
             std::fs::write(&feed, format!(r#"{{"generated_at":"{at}","accounts":[{{"name":"{name}","status":"allowed","utilization_7d":{used},"reset_7d":99999999999,"credits":{{"enabled":true,"balance":12,"spend":"auto"}}}}]}}"#)).unwrap();
         };
-        let pick = |asked, credits| pick_account(AgentKind::Codex, asked, None, Want { credits, ..Want::new(0.5, false) }).map(|(a, ..)| a.n).map_err(|r| r.message);
+        let pick = |asked, credits| pick_account(AgentKind::Codex, asked, None, Want { credits, ..Want::new(Credits::Held, 0.5, false) }).map(|(a, ..)| a.n).map_err(|r| r.message);
         write("Codex", 1.0);
         let refused = pick(None, Credits::Held).expect_err("the default home on credits");
         assert!(refused.contains("A helper could run on paid credits there (default)"), "{refused}");
@@ -340,8 +338,6 @@ mod default_model_tests {
         assert!(refused.starts_with("that codex account does not take the default model now; it takes work again: P2 at "), "{refused}");
         assert!(refused.contains("A helper could run on paid credits there (P2)") && refused.contains("\"Codex paid credits\""), "{refused}");
         assert_eq!(pick(Some(2), Credits::Allowed), Ok(2));
-        let never = pick(Some(2), Credits::Never).expect_err("work that never spends credits is refused there too");
-        assert!(never.contains("its week is used up") && !never.contains("Settings"), "{never}");
         write("Codex 2", 0.5);
         assert_eq!(pick(Some(2), Credits::Held), Ok(2), "week left");
     }

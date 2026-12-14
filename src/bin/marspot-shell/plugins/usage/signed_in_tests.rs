@@ -5,7 +5,7 @@ use marspot_term::test_env::{EnvGuard, TempDir};
 use super::fixture::{log_in, log_out};
 use super::*;
 use crate::plugins::handoff::{self, Pick as Row};
-use crate::plugins::usage::for_helpers::{self, HELPER_HOURS, Limit, Pick, Want};
+use crate::plugins::usage::for_helpers::{self, Credits, HELPER_HOURS, Limit, Pick, Want};
 
 const ALL: [Agent; 4] = [Agent::Claude, Agent::Codex, Agent::Gemini, Agent::Kimi];
 
@@ -50,7 +50,7 @@ fn own(a: Agent, current: Option<u8>) -> Vec<u8> {
 }
 
 fn picked(a: Agent) -> Pick {
-    for_helpers::pick_account(a, None, Want::new(HELPER_HOURS, false))
+    for_helpers::pick_account(a, None, Want::new(Credits::Held, HELPER_HOURS, false))
 }
 
 fn number(p: &Pick) -> Option<u8> {

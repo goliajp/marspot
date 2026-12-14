@@ -43,7 +43,7 @@ fn renewing(week_used: f64, hours: f64) -> Room {
 
 /// `choose` on `a` read as the core reads rooms, with `placed`.
 fn pick(agent: Agent, homes: &[(u8, PathBuf)], a: &Accounts, model: Option<&str>, placed: &mut Placed, now: i64) -> Pick {
-    choose(agent, homes, a, &rooms_scene(&a.rooms, &a.resets, model, now), model, &Want::new(super::HELPER_HOURS, true), placed, now, None)
+    choose(agent, homes, a, &rooms_scene(&a.rooms, &a.resets, model, now), model, &Want::new(Credits::Held, super::HELPER_HOURS, true), placed, now, None)
 }
 
 fn number(p: &Pick) -> u8 {
@@ -211,7 +211,7 @@ fn codex_helper_credit_fallback_requires_a_live_spendable_wallet() {
         choose(Agent::Codex, &homes(2), &a, &scene, Some("astra"), want, &mut Placed::default(), 3600, None)
     };
     use marspot::settings::SchedCredits;
-    let codex_helper = |mode: SchedCredits| Want { credits: Credits::of(mode), ..Want::new(0.5, true) };
+    let codex_helper = |mode: SchedCredits| Want { credits: Credits::of(mode), ..Want::new(Credits::Held, 0.5, true) };
     // a choice of `last` or `free` uses credits once every week is spent
     let helper = codex_helper(SchedCredits::Last);
     for mode in [SchedCredits::Last, SchedCredits::Free] {
@@ -226,8 +226,8 @@ fn codex_helper_credit_fallback_requires_a_live_spendable_wallet() {
         let text = super::no_account_text("codex", Some("astra"), &r);
         assert!(text.ends_with(HELD_TEXT), "{mode:?}: {text}");
     }
-    // work that never spends credits, or asked for a stop, is not told of the setting
-    for want in [Want::new(0.5, true), Want { stop_at: Some(0.8), ..helper.clone() }, Want { stop_at: Some(0.8), ..codex_helper(SchedCredits::Hold) }] {
+    // a person's kept pane, or a helper that asked for a stop, is not told of the setting
+    for want in [Want::new(Credits::Kept, 0.5, true), Want { stop_at: Some(0.8), ..helper.clone() }, Want { stop_at: Some(0.8), ..codex_helper(SchedCredits::Hold) }] {
         let Pick::NoAccount(r) = choose_for(&want, body) else { panic!("{want:?} placed a helper on credits") };
         assert!(!super::no_account_text("codex", Some("astra"), &r).contains("credits"), "{r:?}");
     }
@@ -252,7 +252,7 @@ fn codex_helpers_go_back_to_the_week_once_it_renews() {
     env.set("MARSPOT_STATE_DIR", dir.path());
     let path = marspot::cc_usage::own_codex_feed_path();
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    let want = Want { credits: Credits::Allowed, ..Want::new(0.5, true) };
+    let want = Want { credits: Credits::Allowed, ..Want::new(Credits::Held, 0.5, true) };
     let at = |text: &str, now: i64| {
         std::fs::write(&path, text).unwrap();
         let a = codex_accounts(&[1, 2], marspot::cc_usage::parse_codex(text), now);

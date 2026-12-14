@@ -204,7 +204,8 @@ pub(in crate::plugins) fn choose(
         shadow_helper(class, rate, to, now).used_if(|n| open(&n), now, &by)
     });
     let to = routed.or(to);
-    let paid = if to.is_none() && agent == Agent::Codex && want.credits == Credits::Allowed && want.stop_at.is_none() {
+    // a run is held off credits where no plan is left, whatever the setting
+    let paid = if to.is_none() && agent == Agent::Codex && want.credits == Credits::Allowed && want.stop_at.is_none() && want.run.is_none() {
         std::fs::read_to_string(marspot::cc_usage::own_codex_feed_path()).ok()
             .and_then(|body| codex::credit_profile(&body, homes, model, placed, now))
     } else { None };
@@ -280,7 +281,7 @@ pub(in crate::plugins) fn claude_all_refused(model: Option<&str>) -> Option<Vec<
     let (accounts, usage) = helper_pick::claude_accounts(&numbers, now);
     let scene = helper_pick::claude_scene(&numbers, &accounts.rooms, usage.as_ref(), now);
     let model = feed_model(Agent::Claude, model);
-    match choose(Agent::Claude, &homes, &accounts, &scene, model.as_deref(), &Want::new(HELPER_HOURS, true), &mut Placed::default(), now, None) {
+    match choose(Agent::Claude, &homes, &accounts, &scene, model.as_deref(), &Want::new(Credits::now(), HELPER_HOURS, true), &mut Placed::default(), now, None) {
         Pick::NoAccount(r) => Some(r),
         Pick::Account(_) => None,
     }
