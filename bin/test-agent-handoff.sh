@@ -13,7 +13,8 @@
 # accounts and end their sessions.  Stand-ins take their place and do
 # what this depends on them doing: say which session they are on
 # (Claude's `sessions/<pid>.json` and Codex's terminal title),
-# write their history in each CLI's own shape, and record input.
+# write their history in each CLI's own shape, wait at each CLI's input
+# box, and record input.
 #
 # What is asserted, per switch:
 #   - the agent that was running is gone, the other one is up under the
@@ -114,6 +115,9 @@ cat > "$SB/agent-stub.c" <<STUB
 #include <unistd.h>
 #include <sys/stat.h>
 #include <sys/time.h>
+#include <sys/ioctl.h>
+#include <signal.h>
+#include <termios.h>
 
 static void mkdirs(const char *path) {
     char tmp[4096];
@@ -123,6 +127,32 @@ static void mkdirs(const char *path) {
     }
     mkdir(tmp, 0755);
 }
+
+// The switch types nothing until the cursor is in the agent's input
+// box, read off the screen.  Drawn as each CLI draws it: claude a
+// prompt between two rules, codex a shaded composer; a footer under
+// both, the cursor after the prompt.  Typing is not echoed, as in the
+// real CLIs, whose raw mode keeps it inside the box.
+static void shade(int w, const char *text, int width) {
+    printf("\\033[48;2;30;30;30m%s", text);
+    for (int i = width; i < w; i++) putchar(' ');
+    printf("\\033[49m\\r\\n");
+}
+static void rule(int w) {
+    printf("\\033[38;2;136;136;136m");
+    for (int i = 0; i < w; i++) printf("\u2500");
+    printf("\\033[39m\\r\\n");
+}
+static void input_box(int claude) {
+    struct winsize ws;
+    int w = ioctl(1, TIOCGWINSZ, &ws) == 0 ? ws.ws_col : 0;
+    if (claude) { rule(w); printf("\u276f \\r\\n"); rule(w); }
+    else { shade(w, "", 0); shade(w, "\u203a ", 2); shade(w, "", 0); }
+    printf("  ? for shortcuts\\033[2A\\r\\033[2C");
+    fflush(stdout);
+}
+static struct termios tty;
+static void untty(int sig) { tcsetattr(0, TCSANOW, &tty); _exit(128 + sig); }
 
 static void esc(FILE *f, const char *s) {
     for (; *s; s++) {
@@ -189,7 +219,12 @@ int main(int argc, char **argv) {
     // A first frame's worth of output: the switch waits for kilobytes
     // before it counts the screen as drawn.
     for (int i = 0; i < 60; i++) printf("%s stand-in ready, session %s ..........\\n", name, id);
-    fflush(stdout);
+    if (tcgetattr(0, &tty) != 0) return 9;
+    struct termios quiet = tty;
+    quiet.c_lflag &= ~ECHO;
+    tcsetattr(0, TCSANOW, &quiet);
+    signal(SIGTERM, untty);
+    input_box(claude);
 
     char line[8192], prev[64] = "";
     for (int n = 1; fgets(line, sizeof line, stdin); n++) {
@@ -245,7 +280,8 @@ int main(int argc, char **argv) {
             fprintf(h, "\\"}]}}}\\n{\\"type\\":\\"turn_context\\",\\"payload\\":{\\"cwd\\":\\"%s\\",\\"model\\":\\"stub\\"}}\\n", cwd);
         }
         fclose(h);
-        printf("%s: got it\\n", name); fflush(stdout);
+        printf("\\033[2B\\r\\n%s: got it\\r\\n", name);
+        input_box(claude);
     }
     return 0;
 }
