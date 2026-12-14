@@ -232,3 +232,22 @@ fn settings_are_looked_for_only_in_account_directories() {
     let real = home.path().canonicalize().unwrap();
     assert_eq!(settings_files_in(home.path()), [".claude", ".claude-profile-2"].map(|d| real.join(d).join("settings.json")));
 }
+
+/// A profile's link to a shared file that is not there yet names the
+/// file it leads to, followed from the link's own directory, so that no
+/// writer puts a file in the link's place.
+#[test]
+fn a_link_to_a_file_not_made_yet_names_where_it_leads() {
+    let home = marspot_term::test_env::TempDir::new("cc-settings-links");
+    for name in [".claude", ".claude-profile-1", ".claude-profile-2", ".claude-profile-3", "shared"] {
+        fs::create_dir(home.join(name)).unwrap();
+    }
+    let link = |at: &str, to: &str| std::os::unix::fs::symlink(to, home.join(at).join("settings.json")).unwrap();
+    link(".claude-profile-1", "../shared/settings.json");
+    link(".claude", "../.claude-profile-1/settings.json");
+    link(".claude-profile-2", "../gone/settings.json");
+    link(".claude-profile-3", "settings.json");
+    let real = home.path().canonicalize().unwrap();
+    assert_eq!(settings_files_in(home.path()), [real.join("shared/settings.json")], "a chain, a missing directory, a loop");
+    assert!(home.join(".claude").join("settings.json").is_symlink());
+}

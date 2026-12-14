@@ -12,7 +12,7 @@ pub(in crate::plugins) use marspot_peer::mail::letter::SHELL_SENDER as SENDER;
 ///
 /// marspot is no session and has no permission mode, so the frame
 /// states none; Claude Code delivers such a message where
-/// `crossSessionInbound` is "accept", which marspot keeps in the
+/// `crossSessionInbound` is "accept", which marspot puts in the
 /// accounts' settings. The reply address sits beside the inbox and
 /// nothing listens on it; the message asks for no reply.
 pub(in crate::plugins) fn frame_line(inbox: &str, body: &str) -> String {

@@ -23,8 +23,9 @@ impl super::worker::Worker {
     /// Logged when the outcome changes, not on every look: a file left
     /// alone says so again each pass.
     pub(super) fn reconcile_hooks(&mut self) {
-        let mut notes = reconcile();
-        notes.extend(super::claude_inbound::reconcile());
+        // before the hooks: theirs in a file tell it an earlier pass was there
+        let (mut notes, cleared) = super::claude_inbound::reconcile();
+        notes.extend(reconcile(&cleared));
         notes.extend(super::codex_config::reconcile());
         notes.extend(super::codex_locks::reconcile());
         notes.extend(super::gemini_config::reconcile());
@@ -65,8 +66,10 @@ pub(super) fn config_files() -> Vec<PathBuf> {
 pub(super) const HOOKS: &[(&str, &str)] = &[("PreToolUse", "SendMessage"), ("PostToolUse", "ListAgents|SendMessage"), ("Stop", ""), ("UserPromptSubmit", "")];
 
 /// Install or repoint the hooks in every settings file, or take them
-/// out while marspot-peer is not installed.  Returns lines worth logging.
-pub(super) fn reconcile() -> Vec<String> {
+/// out while marspot-peer is not installed.  Hooks go only into the
+/// files of `cleared`, those the key pass has settled.  Returns lines
+/// worth logging.
+fn reconcile(cleared: &[PathBuf]) -> Vec<String> {
     // a sandbox shares the developer's HOME, and these are the
     // developer's own settings
     if std::env::var_os("MARSPOT_DEV_SANDBOX").is_some() {
@@ -79,6 +82,7 @@ pub(super) fn reconcile() -> Vec<String> {
     }
     for path in crate::plugins::claudecode::cc_settings_files() {
         let note = match &command {
+            Some(_) if !cleared.contains(&path) => None,
             Some(command) => reconcile_file(&path, command),
             None => remove_from_file(&path),
         };
@@ -118,13 +122,14 @@ fn remove_from_file(path: &Path) -> Option<String> {
 /// `edit` applied to the settings at `path`, and the file written when
 /// it changed anything; `create`: a missing file counts as an empty one.
 fn edit_file(path: &Path, create: bool, edit: impl FnOnce(&mut Value) -> bool, done: &str) -> Option<String> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
+    let read = match std::fs::read_to_string(path) {
+        Ok(text) => Some(text),
         // a config dir with no settings file yet, as after a fresh
         // install of Claude Code: the hooks start one
-        Err(e) if create && e.kind() == std::io::ErrorKind::NotFound => "{}\n".to_string(),
+        Err(e) if create && e.kind() == std::io::ErrorKind::NotFound => None,
         Err(_) => return None,
     };
+    let text = read.clone().unwrap_or_else(|| "{}\n".to_string());
     let mut v = json::parse(&text).ok()?;
     // another program's file: the edits touch objects only
     let hooks_fit = v.get("hooks").is_none_or(|h| {
@@ -140,8 +145,11 @@ fn edit_file(path: &Path, create: bool, edit: impl FnOnce(&mut Value) -> bool, d
     if text.ends_with('\n') {
         new_text.push('\n');
     }
-    match crate::plugins::claudecode::write_through_symlink(path, &new_text) {
-        Ok(()) => Some(done.into()),
+    // what another writer saved meanwhile, a key taken out among it, is
+    // not written over
+    match crate::plugins::claudecode::replace_unless_changed(path, read.as_deref(), &new_text, || Ok(())) {
+        Ok(crate::plugins::claudecode::Replaced::Done) => Some(done.into()),
+        Ok(crate::plugins::claudecode::Replaced::Changed(_)) => Some("changed meanwhile, hooks left for the next pass".into()),
         Err(e) => Some(e.to_string()),
     }
 }
@@ -196,6 +204,11 @@ pub(super) fn with_hooks(v: &mut Value, wanted: &[(&str, &str)], command: &str) 
         }
     }
     changed
+}
+
+/// `v` has our entry for `UserPromptSubmit`.
+pub(super) fn reports_turn_start(v: &Value) -> bool {
+    v.at(&["hooks", "UserPromptSubmit"]).is_some_and(|l| matches!(l, Value::Arr(a) if a.iter().any(is_ours)))
 }
 
 /// An entry whose commands are ours.

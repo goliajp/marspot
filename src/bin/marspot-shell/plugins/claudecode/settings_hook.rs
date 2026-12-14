@@ -28,7 +28,7 @@ use std::path::{Path, PathBuf};
 
 use marspot_term::agent::AgentKind;
 
-use super::write_through_symlink;
+use super::{Replaced, replace_unless_changed};
 
 /// The shell binary version that first understood `--cc-statusline`.
 ///
@@ -54,17 +54,10 @@ pub(super) fn settings_files_in(home: &Path) -> Vec<PathBuf> {
     dirs.extend(AgentKind::Claude.profile_dirs(home).into_iter().map(|(_, d)| d));
     let mut out: Vec<PathBuf> = Vec::new();
     for d in dirs {
-        let f = d.join("settings.json");
         // A config dir with no settings file yet is how every fresh
         // install of Claude Code looks; it is named all the same, so
         // that what belongs in the file can be put there.
-        let real = match f.canonicalize() {
-            Ok(real) => real,
-            Err(_) => match d.canonicalize() {
-                Ok(dir) => dir.join("settings.json"),
-                Err(_) => continue,
-            },
-        };
+        let Some(real) = super::settings_write::resolved(&d.join("settings.json")) else { continue };
         if !out.contains(&real) {
             out.push(real);
         }
@@ -280,10 +273,10 @@ pub(crate) fn reconcile_statusline_in(
     let mut notes = Vec::new();
     for path in files {
         let path = path.as_path();
-        let text = match fs::read_to_string(path) {
-            Ok(text) => text,
+        let (text, read) = match fs::read_to_string(path) {
+            Ok(text) => (text.clone(), Some(text)),
             // no file yet: there is one to write only when the hook is wanted
-            Err(e) if want && e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) if want && e.kind() == std::io::ErrorKind::NotFound => (String::new(), None),
             Err(_) => continue,
         };
         let span = status_line_span(&text);
@@ -361,8 +354,11 @@ pub(crate) fn reconcile_statusline_in(
             notes.push(format!("{}: edit refused — would not parse", path.display()));
             continue;
         }
-        if let Err(e) = write_through_symlink(path, &new_text) {
-            notes.push(format!("{}: {e}", path.display()));
+        // what another writer saved meanwhile is not written over
+        match replace_unless_changed(path, read.as_deref(), &new_text, || Ok(())) {
+            Ok(Replaced::Done) => {}
+            Ok(Replaced::Changed(_)) => notes.push(format!("{}: changed meanwhile, left for the next pass", path.display())),
+            Err(e) => notes.push(format!("{}: {e}", path.display())),
         }
     }
     notes
