@@ -26,10 +26,12 @@ class FingerprintSetup {
         tap("MORE")
         tap("I AGREE")
         sees("Touch the sensor")
-        repeat(20) {
-            if (device.hasObject(By.text("Fingerprint added"))) return@repeat
-            studio("finger/match")
-            Thread.sleep(700)
+        run touching@{
+            repeat(20) {
+                if (device.hasObject(By.text("Fingerprint added"))) return@touching
+                studio("finger/match")
+                Thread.sleep(700)
+            }
         }
         tap("DONE")
         device.pressHome()
