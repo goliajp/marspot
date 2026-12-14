@@ -273,7 +273,7 @@ mod default_model_tests {
         let feed = marspot::cc_usage::own_codex_feed_path();
         std::fs::create_dir_all(feed.parent().unwrap()).unwrap();
         let at = crate::plugins::usage::iso_utc(crate::plugins::claudecode::rooms::unix_now());
-        std::fs::write(&feed, format!(r#"{{"generated_at":"{at}","accounts":[{{"name":"Codex 10","status":"allowed","utilization_7d":0.1,"reset_7d":99999999999}}]}}"#)).unwrap();
+        std::fs::write(&feed, format!(r#"{{"generated_at":"{at}","accounts":[{{"name":"Codex 10","status":"allowed","utilization_7d":0.1,"reset_7d":99999999999,"collected_at":"{at}"}}]}}"#)).unwrap();
         for (k, name) in [(AgentKind::Claude, ".claude"), (AgentKind::Codex, ".codex"), (AgentKind::Gemini, ".gemini"), (AgentKind::Kimi, ".kimi-code")] {
             let ten = dir.join(format!("{name}-profile-10"));
             std::fs::create_dir_all(&ten).unwrap();
@@ -318,9 +318,10 @@ mod default_model_tests {
         env.set("HOME", dir.path()).set("MARSPOT_STATE_DIR", dir.join("state"));
         let feed = marspot::cc_usage::own_codex_feed_path();
         std::fs::create_dir_all(feed.parent().unwrap()).unwrap();
-        let at = crate::plugins::usage::iso_utc(crate::plugins::claudecode::rooms::unix_now());
+        let now = crate::plugins::claudecode::rooms::unix_now();
+        let at = crate::plugins::usage::iso_utc(now);
         let write = |name: &str, used: f64| {
-            std::fs::write(&feed, format!(r#"{{"generated_at":"{at}","accounts":[{{"name":"{name}","status":"allowed","utilization_7d":{used},"reset_7d":99999999999,"credits":{{"enabled":true,"balance":12,"spend":"auto"}}}}]}}"#)).unwrap();
+            std::fs::write(&feed, format!(r#"{{"generated_at":"{at}","accounts":[{{"name":"{name}","status":"allowed","utilization_7d":{used},"reset_7d":99999999999,"collected_at":"{at}","credits":{{"enabled":true,"balance":12,"spend":"auto","observed_at":{now}}}}}]}}"#)).unwrap();
         };
         let pick = |asked, credits| pick_account(AgentKind::Codex, asked, None, Want { credits, ..Want::new(Credits::Held, 0.5, false) }).map(|(a, ..)| a.n).map_err(|r| r.message);
         write("Codex", 1.0);
@@ -340,6 +341,29 @@ mod default_model_tests {
         assert_eq!(pick(Some(2), Credits::Allowed), Ok(2));
         write("Codex 2", 0.5);
         assert_eq!(pick(Some(2), Credits::Held), Ok(2), "week left");
+    }
+
+    /// A resume of a conversation a helper had on P2 puts the new helper
+    /// on P2, and P2 is weighed as an account asked for: its week used up
+    /// and its credits held, the helper is refused with the hint.
+    #[test]
+    fn held_resume_on_p2_spendable_is_refused() {
+        use crate::plugins::usage::for_helpers::credits::fixture;
+        use crate::plugins::usage::login_read::signed_in::fixture::log_in;
+        let dir = marspot_term::test_env::TempDir::new("resume-held");
+        let mut env = marspot_term::test_env::EnvGuard::new();
+        env.set("HOME", dir.path()).set("MARSPOT_STATE_DIR", dir.join("state"));
+        let two = dir.join(".codex-profile-2");
+        std::fs::create_dir_all(&two).unwrap();
+        log_in(Agent::Codex, &two, "two");
+        marspot::settings::set_for_thread(marspot::settings::parse(""));
+        fixture::write(&[fixture::row("Codex 2", 60, 1.0, &fixture::spendable(60))]);
+        let choice = super::super::resume::Choice::Conv { id: "c".into(), cwd: Some("/w".into()), account: Some("P2".into()), from: Some("h".into()) };
+        let (_, placed) = super::super::resume::placed(&args(AgentKind::Codex, None, None, Isolation::Host), "/w".into(), Some(&choice));
+        let a = placed.expect("placed on the conversation's account");
+        assert_eq!(a.profile, Some(2));
+        let err = pick_account(a.agent, a.profile, None, want_of(&a, false)).expect_err("P2 pays with credits");
+        assert!(err.message.contains("A helper could run on paid credits there (P2)") && err.message.contains("Settings"), "{}", err.message);
     }
 
     /// Only a Claude helper with no model, no account and no container

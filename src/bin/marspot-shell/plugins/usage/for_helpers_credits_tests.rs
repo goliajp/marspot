@@ -1,17 +1,15 @@
 use super::*;
 use marspot_term::test_env::{EnvGuard, TempDir};
 
-/// The codex usage feed with one account, read `age` seconds ago, its
-/// week `used` and its credits `balance`.
+/// The codex usage feed, written now, with one account whose week
+/// `used` and credits `balance` were read `age` seconds ago.
 fn write_feed(name: &str, age: i64, used: f64, balance: f64) {
-    let feed = marspot::cc_usage::own_codex_feed_path();
-    std::fs::create_dir_all(feed.parent().unwrap()).unwrap();
-    let at = crate::plugins::usage::iso_utc(unix_now() - age);
-    std::fs::write(&feed, format!(r#"{{"generated_at":"{at}","accounts":[{{"name":"{name}","status":"allowed","utilization_7d":{used},"reset_7d":99999999999,"credits":{{"enabled":true,"balance":{balance},"spend":"auto"}}}}]}}"#)).unwrap();
+    let wallet = format!(r#"{{"enabled":true,"balance":{balance},"spend":"auto","observed_at":{}}}"#, unix_now() - age);
+    fixture::write(&[fixture::row(name, age, used, &wallet)]);
 }
 
 fn held(hours: f64) -> Want {
-    Want { credits: Credits::Held, ..Want::new(Credits::Held, hours, false) }
+    Want::new(Credits::Held, hours, false)
 }
 
 /// An account no rule weighed passes only where it is known not to pay
@@ -26,9 +24,9 @@ fn credits_an_unweighed_account_passes_only_where_it_would_not_pay() {
     let on = |want: &Want| held_on(Agent::Codex, 2, None, want);
 
     write_feed("Codex 2", 2 * 3600, 0.1, 12.0);
-    let stale = on(&held(0.5)).expect("a feed two hours old says nothing of credits");
+    let stale = on(&held(0.5)).expect("a reading two hours old says nothing of credits");
     assert_eq!((stale.number, stale.limit, stale.credits), (2, Limit::Stale, true), "{stale:?}");
-    assert!(stale.why.as_deref().is_some_and(|w| w.contains("120 min ago")), "{stale:?}");
+    assert!(stale.why.as_deref().is_some_and(|w| w.contains("its last reading is 2 h old")), "{stale:?}");
 
     write_feed("Codex 2", 60, 0.9, 12.0);
     assert_eq!(on(&held(0.5)), None, "10% left covers half an hour");
@@ -41,10 +39,10 @@ fn credits_an_unweighed_account_passes_only_where_it_would_not_pay() {
     write_feed("Codex 2", 60, 0.5, 12.0);
     assert_eq!(on(&held(2.0)), None, "a fresh week with room");
 
-    for age in [60, 2 * 3600] {
-        write_feed("Codex 2", age, 1.0, 0.0);
-        assert_eq!(on(&held(2.0)), None, "no credits to spend, read {age} s ago");
-    }
+    write_feed("Codex 2", 60, 1.0, 0.0);
+    assert_eq!(on(&held(2.0)), None, "no credits to spend, read a minute ago");
+    write_feed("Codex 2", 2 * 3600, 1.0, 0.0);
+    assert!(on(&held(2.0)).is_some(), "a balance of 0 read two hours ago says nothing of now");
 
     write_feed("Codex 1", 60, 0.1, 12.0);
     let unread = on(&held(0.5)).expect("no reading of P2");
@@ -79,6 +77,9 @@ fn run_held_spendable_refused_with_hint() {
     let refused = run_pick().expect_err("the default home pays with credits");
     assert!(refused.contains("default at") && refused.contains("its week is used up"), "{refused}");
     assert!(refused.contains("A helper could run on paid credits there (default)") && refused.contains("Settings"), "{refused}");
+
+    fixture::write(&[fixture::row("Codex", 2 * 3600, 0.1, &fixture::spendable(60))]);
+    assert!(run_pick().is_err(), "a stale reading");
 
     fixture::write(&[fixture::row("Codex", 60, 0.5, &fixture::spendable(60))]);
     let picked = run_pick().unwrap_or_else(|r| panic!("{r}"));
@@ -124,4 +125,140 @@ fn run_allowed_no_plan_account_is_not_placed_on_credits() {
     assert!(refused.contains("P1") && refused.contains("P2"), "{refused}");
     let helper = pick_account(Agent::Codex, Some("gpt-6-astra"), Want::new(Credits::Allowed, 0.5, true));
     assert!(matches!(helper, Pick::Account(_)), "a helper the person allowed goes on credits there: {helper:?}");
+}
+
+/// Each state of a wallet, read at `NOW`: only a fresh wallet says
+/// either way, and only one that leaves nothing out says it would pay.
+#[test]
+fn spendable_table() {
+    use crate::plugins::codex::{Spendable, spendable};
+    const NOW: i64 = 1_795_000_000;
+    let fresh = NOW - 60;
+    let stale = NOW - 2 * 3600;
+    for (wallet, want) in [
+        (format!(r#"{{"enabled":true,"balance":12,"spend":"auto","observed_at":{fresh}}}"#), Spendable::Yes),
+        (format!(r#"{{"enabled":true,"balance":0,"unlimited":true,"spend":"auto","observed_at":{fresh}}}"#), Spendable::Yes),
+        (format!(r#"{{"enabled":false,"balance":12,"spend":"auto","observed_at":{fresh}}}"#), Spendable::No),
+        (format!(r#"{{"enabled":true,"balance":12,"spend":"asks","observed_at":{fresh}}}"#), Spendable::No),
+        (format!(r#"{{"enabled":true,"balance":12,"spend":"off","observed_at":{fresh}}}"#), Spendable::No),
+        (format!(r#"{{"enabled":true,"balance":0,"spend":"auto","observed_at":{fresh}}}"#), Spendable::No),
+        (format!(r#"{{"enabled":true,"balance":12,"spend":"auto","cap":{{"reached":true}},"observed_at":{fresh}}}"#), Spendable::No),
+        (format!(r#"{{"enabled":true,"balance":12,"spend":"auto","cap":{{"remaining_percent":0}},"observed_at":{fresh}}}"#), Spendable::No),
+        (format!(r#"{{"balance":12,"spend":"auto","observed_at":{fresh}}}"#), Spendable::Unknown),
+        (format!(r#"{{"enabled":true,"balance":12,"observed_at":{fresh}}}"#), Spendable::Unknown),
+        (format!(r#"{{"enabled":true,"spend":"auto","observed_at":{fresh}}}"#), Spendable::Unknown),
+        (r#"{"enabled":true,"balance":12,"spend":"auto"}"#.to_string(), Spendable::Unknown),
+        (format!(r#"{{"enabled":true,"balance":0,"spend":"auto","observed_at":{stale}}}"#), Spendable::Unknown),
+        (format!(r#"{{"enabled":false,"balance":12,"spend":"auto","observed_at":{stale}}}"#), Spendable::Unknown),
+        ("null".to_string(), Spendable::Unknown),
+    ] {
+        let v = marspot_peer::json::parse(&wallet).unwrap();
+        assert_eq!(spendable(Some(&v), NOW), want, "{wallet}");
+    }
+    assert_eq!(spendable(None, NOW), Spendable::Unknown, "no credits object");
+}
+
+/// A sandbox home with `profiles` codex accounts logged in (none: the
+/// default home alone), the setting unset.
+fn codex_world(tag: &str, profiles: &[u8]) -> (TempDir, EnvGuard) {
+    use crate::plugins::usage::login_read::signed_in::fixture::log_in;
+    let dir = TempDir::new(tag);
+    let home = dir.join("home");
+    let mut env = EnvGuard::new();
+    env.set("HOME", &home).set("MARSPOT_STATE_DIR", dir.join("state"));
+    std::fs::create_dir_all(home.join(".codex")).unwrap();
+    for n in profiles {
+        let p = home.join(format!(".codex-profile-{n}"));
+        std::fs::create_dir_all(&p).unwrap();
+        log_in(Agent::Codex, &p, &format!("p{n}"));
+    }
+    marspot::settings::set_for_thread(marspot::settings::parse(""));
+    (dir, env)
+}
+
+fn held_pick() -> crate::plugins::usage::for_helpers::Pick {
+    crate::plugins::usage::for_helpers::pick_account(Agent::Codex, None, Want::new(Credits::Held, 0.5, false))
+}
+
+fn number(p: &crate::plugins::usage::for_helpers::Pick) -> Option<u8> {
+    match p {
+        crate::plugins::usage::for_helpers::Pick::Account(a) => Some(a.number),
+        crate::plugins::usage::for_helpers::Pick::NoAccount(_) => None,
+    }
+}
+
+fn refusal(p: crate::plugins::usage::for_helpers::Pick) -> String {
+    match p {
+        crate::plugins::usage::for_helpers::Pick::NoAccount(r) => crate::plugins::usage::for_helpers::no_account_text("codex", None, &r),
+        crate::plugins::usage::for_helpers::Pick::Account(a) => panic!("started on {}", a.number),
+    }
+}
+
+/// With no model named, P1's week used up (its credits switched off) and
+/// no row for P2, the rule would take P2 as an account it has not read:
+/// a held helper is refused instead, with P2 named.
+#[test]
+fn held_helper_two_profiles_one_without_a_row_is_not_placed_there() {
+    let _w = codex_world("held-no-row", &[1, 2]);
+    let off = format!(r#"{{"enabled":false,"balance":12,"spend":"auto","observed_at":{}}}"#, unix_now() - 60);
+    fixture::write(&[fixture::row("Codex 1", 60, 1.0, &off)]);
+    for _ in 0..4 {
+        let why = refusal(held_pick());
+        assert!(why.contains("A helper could run on paid credits there (P2)"), "{why}");
+    }
+}
+
+/// The only home, its week used up, with a wallet read a minute ago that
+/// cannot pay: the helper starts.
+#[test]
+fn held_helper_default_home_week_used_no_wallet_fresh_starts() {
+    let _w = codex_world("held-no-wallet", &[]);
+    let off = format!(r#"{{"enabled":false,"balance":12,"spend":"auto","observed_at":{}}}"#, unix_now() - 60);
+    fixture::write(&[fixture::row("Codex", 60, 1.0, &off)]);
+    assert_eq!(number(&held_pick()), Some(0));
+}
+
+/// The same with the wallet read two hours ago: it may have been topped
+/// up since, so the helper is refused, told how old the reading is and
+/// how to allow credits.
+#[test]
+fn held_helper_default_home_week_used_wallet_stale_is_refused_with_hint() {
+    let _w = codex_world("held-wallet-stale", &[]);
+    let off = format!(r#"{{"enabled":false,"balance":12,"spend":"auto","observed_at":{}}}"#, unix_now() - 2 * 3600);
+    fixture::write(&[fixture::row("Codex", 60, 1.0, &off)]);
+    let why = refusal(held_pick());
+    assert!(why.contains("its credits' last reading is 2 h old"), "{why}");
+    assert!(why.contains("A helper could run on paid credits there (default)") && why.contains("Settings"), "{why}");
+}
+
+/// The same with a wallet that would pay.
+#[test]
+fn held_helper_default_home_week_used_wallet_spendable_is_refused_with_hint() {
+    let _w = codex_world("held-wallet-spendable", &[]);
+    fixture::write(&[fixture::row("Codex", 60, 1.0, &fixture::spendable(60))]);
+    let why = refusal(held_pick());
+    assert!(why.contains("its week is used up; its credits would pay for the helper"), "{why}");
+    assert!(why.contains("A helper could run on paid credits there (default)") && why.contains("Settings"), "{why}");
+}
+
+/// A feed written a minute ago whose row for P2 was last read two hours
+/// ago: the row's own time counts, so the week there is too old to say.
+#[test]
+fn held_helper_row_unread_under_new_generated_at_is_refused() {
+    let _w = codex_world("held-old-row", &[2]);
+    fixture::write(&[fixture::row("Codex 2", 2 * 3600, 0.1, &fixture::spendable(60))]);
+    let why = refusal(held_pick());
+    assert!(why.contains("its last reading is 2 h old") && why.contains("(P2)"), "{why}");
+}
+
+/// Every numbered account would pay: the helper is refused with each
+/// named, and is not put on the default home instead, though its week
+/// has room.
+#[test]
+fn held_helper_all_profiles_would_pay_is_refused_with_hint_not_default_home() {
+    let _w = codex_world("held-all-pay", &[1, 2]);
+    let wallet = fixture::spendable(60);
+    fixture::write(&[fixture::row("Codex", 60, 0.1, &wallet), fixture::row("Codex 1", 60, 1.0, &wallet), fixture::row("Codex 2", 60, 1.0, &wallet)]);
+    let why = refusal(held_pick());
+    assert!(why.contains("A helper could run on paid credits there (P1, P2)") && why.contains("Settings"), "{why}");
 }

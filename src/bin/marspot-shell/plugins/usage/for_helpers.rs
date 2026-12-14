@@ -87,7 +87,11 @@ pub(in crate::plugins) enum Pick {
 }
 
 /// [`pick_account`] among `homes` only.
-pub(in crate::plugins) fn pick_among(agent: Agent, homes: Vec<(u8, PathBuf)>, model: Option<&str>, mut want: Want) -> Pick {
+///
+/// Where a Codex start's credits are held, the homes it would pay on are
+/// taken out first, whatever rule would weigh them: each is named in the
+/// refusal, which never falls back to the default home.
+pub(in crate::plugins) fn pick_among(agent: Agent, mut homes: Vec<(u8, PathBuf)>, model: Option<&str>, mut want: Want) -> Pick {
     let now = unix_now();
     if homes.is_empty() && matches!(agent, Agent::Claude | Agent::Codex) {
         let home = default_home(agent);
@@ -95,6 +99,11 @@ pub(in crate::plugins) fn pick_among(agent: Agent, homes: Vec<(u8, PathBuf)>, mo
             Pick::Account(a) => credits::held_on(agent, a.number, model, &want).map_or(home, |r| Pick::NoAccount(vec![r])),
             Pick::NoAccount(_) => home,
         };
+    }
+    let mut paying = Vec::new();
+    homes.retain(|(n, _)| credits::held_on(agent, *n, model, &want).map(|r| paying.push(r)).is_none());
+    if homes.is_empty() {
+        return Pick::NoAccount(paying);
     }
     let numbers: Vec<u8> = homes.iter().map(|(n, _)| *n).collect();
     let model = feed_model(agent, model);
@@ -133,7 +142,13 @@ pub(in crate::plugins) fn pick_among(agent: Agent, homes: Vec<(u8, PathBuf)>, mo
     if let Some(lock) = &lock {
         helper_pick::leases::flush(pool, lock);
     }
-    pick
+    match pick {
+        Pick::NoAccount(mut r) => {
+            r.extend(paying);
+            Pick::NoAccount(r)
+        }
+        picked => picked,
+    }
 }
 
 /// The pick among `homes` by what `accounts` says and what the core

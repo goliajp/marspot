@@ -49,8 +49,10 @@ fn own(a: Agent, current: Option<u8>) -> Vec<u8> {
     rows.collect()
 }
 
+/// A helper's pick; these tests write no usage feed, so a codex start
+/// whose credits are held would be refused everywhere for that alone.
 fn picked(a: Agent) -> Pick {
-    for_helpers::pick_account(a, None, Want::new(Credits::Held, HELPER_HOURS, false))
+    for_helpers::pick_account(a, None, Want::new(Credits::Allowed, HELPER_HOURS, false))
 }
 
 fn number(p: &Pick) -> Option<u8> {

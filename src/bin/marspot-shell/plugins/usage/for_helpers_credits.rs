@@ -60,7 +60,7 @@ pub(in crate::plugins) fn held_on(agent: Agent, n: u8, model: Option<&str>, want
     }
     let now = unix_now();
     let body = std::fs::read_to_string(marspot::cc_usage::own_codex_feed_path()).ok();
-    let (pays, why) = crate::plugins::codex::helper_pays(body.as_deref(), n, want.hours, RHO0, now)?;
+    let (pays, why) = crate::plugins::codex::would_pay(body.as_deref(), n, want.hours, RHO0, now)?;
     let model = feed_model(agent, model);
     let usage = body.as_deref().and_then(marspot::cc_usage::parse_codex);
     let r = recoveries(&codex_accounts(&[n], usage, now), model.as_deref(), now).into_iter().next()?;

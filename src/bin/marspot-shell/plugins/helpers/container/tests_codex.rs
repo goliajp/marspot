@@ -283,7 +283,7 @@ fn week_left_on_default() {
     let feed = marspot::cc_usage::own_codex_feed_path();
     std::fs::create_dir_all(feed.parent().unwrap()).unwrap();
     let at = crate::plugins::usage::iso_utc(crate::plugins::claudecode::rooms::unix_now());
-    std::fs::write(&feed, format!(r#"{{"generated_at":"{at}","accounts":[{{"name":"Codex","status":"allowed","utilization_7d":0.1,"reset_7d":99999999999}}]}}"#)).unwrap();
+    std::fs::write(&feed, format!(r#"{{"generated_at":"{at}","accounts":[{{"name":"Codex","status":"allowed","utilization_7d":0.1,"reset_7d":99999999999,"collected_at":"{at}"}}]}}"#)).unwrap();
 }
 
 #[test]
@@ -317,6 +317,39 @@ fn container_codex_default_home_keeps_the_helpers_stop() {
     assert_eq!((a.n, own), (0, Some(0.6)));
     let (_, _, none) = pick(None).unwrap_or_else(|r| panic!("{}", r.message));
     assert_eq!(none, None);
+    drop(env);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A container helper whose credits are held, on the default home with
+/// its week used up and credits that would pay: refused, with the hint.
+#[test]
+fn held_container_default_home_spendable_is_refused() {
+    use crate::plugins::usage::for_helpers::credits::fixture;
+    let dir = temp("container-codex-held-default");
+    account(&dir.join(".codex"));
+    let mut env = marspot_term::test_env::EnvGuard::new();
+    env.set("HOME", dir.display().to_string()).set("MARSPOT_STATE_DIR", dir.join("state"));
+    fixture::write(&[fixture::row("Codex", 60, 1.0, &fixture::spendable(60))]);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let e = login::pick(AgentKind::Codex, None, None, Want::new(Credits::Held, 0.5, true), 30, until).err().expect("the default home pays with credits");
+    assert!(e.message.contains("A helper could run on paid credits there (default)") && e.message.contains("Settings"), "{}", e.message);
+    drop(env);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The same for P2, asked for by its number.
+#[test]
+fn held_container_asked_profile_spendable_is_refused() {
+    use crate::plugins::usage::for_helpers::credits::fixture;
+    let dir = temp("container-codex-held-asked");
+    account(&dir.join(".codex-profile-2"));
+    let mut env = marspot_term::test_env::EnvGuard::new();
+    env.set("HOME", dir.display().to_string()).set("MARSPOT_STATE_DIR", dir.join("state"));
+    fixture::write(&[fixture::row("Codex 2", 60, 1.0, &fixture::spendable(60))]);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let e = login::pick(AgentKind::Codex, Some(2), None, Want::new(Credits::Held, 0.5, true), 30, until).err().expect("P2 pays with credits");
+    assert!(e.message.contains("A helper could run on paid credits there (P2)") && e.message.contains("Settings"), "{}", e.message);
     drop(env);
     std::fs::remove_dir_all(&dir).unwrap();
 }

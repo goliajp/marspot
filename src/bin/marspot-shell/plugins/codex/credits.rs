@@ -188,7 +188,7 @@ pub(super) fn feed_balances(body: &str) -> Option<(i64, Vec<(u8, f64)>)> {
 /// What leaves a helper's account open to paying it with credits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::plugins) enum Pays {
-    /// The feed reads no week for the account.
+    /// The feed has no week reading for the account, or none with its time.
     Unread,
     /// Its week reading is too old to say.
     Stale,
@@ -196,41 +196,93 @@ pub(in crate::plugins) enum Pays {
     Week,
 }
 
+/// Whether an account's paid credits would take work, by the wallet its
+/// feed row carries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::plugins) enum Spendable {
+    /// Spendable: read fresh, switched on, spending by itself, with a
+    /// balance or no limit.
+    Yes,
+    /// Not spendable: read fresh, switched off, asking or refusing,
+    /// empty, or at its cap.
+    No,
+    /// No wallet, one read too long ago, or one that leaves out what
+    /// would say either.
+    Unknown,
+}
+
+/// What the `credits` object of a codex feed row, read at `now`, says of
+/// spending.  Only the wallet's own reading time counts, never the
+/// feed's.
+pub(in crate::plugins) fn spendable(credits: Option<&json::Value>, now: i64) -> Spendable {
+    use marspot_agent::types::account::Spend;
+    use marspot_agent::types::wallet::Cap;
+    use json::Value;
+    let Some(c) = credits.filter(|c| **c != Value::Null) else { return Spendable::Unknown };
+    if c.get("observed_at").and_then(Value::i64).is_none_or(|at| now - at > FRESH_S) {
+        return Spendable::Unknown;
+    }
+    let enabled = c.get("enabled").and_then(Value::bool);
+    let spend = c.str_at("spend").and_then(Spend::of_word).filter(|s| *s != Spend::Unknown);
+    let balance = match c.get("balance") {
+        Some(Value::Num(b)) => Some(*b),
+        _ => None,
+    };
+    let unlimited = c.get("unlimited").and_then(Value::bool) == Some(true);
+    let cap = c.get("cap").filter(|x| **x != Value::Null).map(Cap::of_feed);
+    let capped = cap.is_some_and(|c| c.reached == Some(true) || c.remaining_percent.is_some_and(|p| p <= 0.0) || c.reached_type.is_some());
+    if enabled == Some(false) || spend.is_some_and(|s| s != Spend::Auto) || (balance.is_some_and(|b| b <= 0.0) && !unlimited) || capped {
+        Spendable::No
+    } else if enabled == Some(true) && spend == Some(Spend::Auto) && (balance.is_some_and(|b| b > 0.0) || unlimited) {
+        Spendable::Yes
+    } else {
+        Spendable::Unknown
+    }
+}
+
+/// `seconds` as `N min` under an hour, else `N h`.
+fn age(seconds: i64) -> String {
+    if seconds < 3600 { format!("{} min", seconds.max(0) / 60) } else { format!("{} h", seconds / 3600) }
+}
+
 /// Why a helper of `hours`, using `rate` of a week an hour, started on
 /// account `profile` at `now` could spend paid credits, judged from the
-/// codex usage feed `body` by the rule a pane's move goes by
-/// ([`Acct::would_pay`]); None where it would not: its week, read
-/// fresh, has enough left for those hours, or its balance is known to
-/// be 0.
-pub(in crate::plugins) fn helper_pays(body: Option<&str>, profile: u8, hours: f64, rate: f64, now: i64) -> Option<(Pays, String)> {
+/// codex usage feed `body`; None where it would not: its wallet, read
+/// fresh, says it cannot spend, or its week, read fresh, has enough left
+/// for those hours (`need`, never under 5%).  The week's age is the row's
+/// own `collected_at`, never the feed's `generated_at`.
+pub(in crate::plugins) fn would_pay(body: Option<&str>, profile: u8, hours: f64, rate: f64, now: i64) -> Option<(Pays, String)> {
     use crate::plugins::claudecode::quota::Room;
-    let usage = body.and_then(marspot::cc_usage::parse_codex);
-    let read = crate::plugins::usage::for_helpers::codex_accounts(&[profile], usage, now);
-    let balance = body.and_then(feed_balances).and_then(|(at, list)| list.into_iter().find(|(n, _)| *n == profile).map(|(_, b)| (at, b)));
-    let week = read.rooms.first().and_then(|(_, room)| match room {
-        Room::Known { util_7d: Some(w), reset_7d, measured_at, .. } => Some((*w, *reset_7d, *measured_at)),
-        _ => None,
-    });
-    // an unread week is judged as a stale used-up one: only a balance of 0 clears it
-    let (week_used, renews, at) = week.unwrap_or((1.0, i64::MAX, i64::MIN / 2));
-    let a = Acct { profile, week_used, renews, at, open: true, balance, falling: false };
-    let need = super::stop_paying::need(hours, rate);
-    if !a.would_pay(now, need) {
+    let feed = body.and_then(|b| json::parse(b).ok());
+    let name = if profile == 0 { "Codex".to_string() } else { format!("Codex {profile}") };
+    let row = feed.as_ref().and_then(|v| v.get("accounts")).and_then(|a| a.arr().iter().find(|r| r.str_at("name") == Some(name.as_str())));
+    let credits = row.and_then(|r| r.get("credits"));
+    let wallet = spendable(credits, now);
+    if wallet == Spendable::No {
         return None;
     }
-    Some(match week {
-        None => (Pays::Unread, "the usage feed reads no week for it, so paid credits could pay for the helper".to_string()),
-        Some(_) if now - at > FRESH_S => {
-            (Pays::Stale, format!("its week was read {} min ago, too long ago to rule out paid credits paying for the helper", (now - at) / 60))
+    let read_at = row.and_then(|r| r.str_at("collected_at")).and_then(|t| marspot::cc_usage::parse_iso_utc(t.to_string()));
+    let usage = body.and_then(marspot::cc_usage::parse_codex);
+    let read = crate::plugins::usage::for_helpers::codex_accounts(&[profile], usage, now);
+    let week = read.rooms.first().and_then(|(_, room)| match room {
+        Room::Known { util_7d: Some(w), .. } => Some(*w),
+        _ => None,
+    });
+    let need = super::stop_paying::need(hours, rate);
+    let (pays, why) = match (week, read_at) {
+        (Some(used), Some(at)) if now - at <= FRESH_S && 1.0 - used >= need => return None,
+        (Some(_), Some(at)) if now - at > FRESH_S => (Pays::Stale, format!("its last reading is {} old, too old to rule out paid credits", age(now - at))),
+        (None, _) | (_, None) => (Pays::Unread, "it has not been read yet, so paid credits are not ruled out".to_string()),
+        (Some(used), Some(_)) if used >= SPENT => (Pays::Week, "its week is used up".to_string()),
+        (Some(used), Some(_)) => {
+            (Pays::Week, format!("{:.0}% of its week is left, under the {:.0}% a helper of {hours:.1} h needs", (1.0 - used) * 100.0, need * 100.0))
         }
-        Some(_) if a.exhausted(now) => (Pays::Week, "its week is used up, so paid credits would pay for the helper".to_string()),
-        Some(_) => (
-            Pays::Week,
-            format!(
-                "{:.0}% of its week is left, under the {:.0}% a helper of {hours:.1} h needs, so paid credits would pay for the rest",
-                (1.0 - week_used) * 100.0,
-                need * 100.0
-            ),
-        ),
-    })
+    };
+    let wallet_why = match (wallet, credits.and_then(|c| c.get("observed_at")).and_then(json::Value::i64)) {
+        (Spendable::Yes, _) => "its credits would pay for the helper".to_string(),
+        (_, Some(at)) if now - at > FRESH_S => format!("its credits' last reading is {} old, too old to rule them out", age(now - at)),
+        (_, Some(_)) => "its credits' reading does not say they cannot pay".to_string(),
+        (_, None) => "its credits have not been read yet".to_string(),
+    };
+    Some((pays, format!("{why}; {wallet_why}")))
 }
